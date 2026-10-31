@@ -66,6 +66,7 @@ namespace GameLauncher
 
             Log("Painel inicializado.", LogLevel.Info);
             RefreshStatus();
+            CheckEnvironmentAsync();
 
             if (!startHidden && (openSettings || !server.Env.Exists))
                 Shown += delegate { OpenSettings(); };
@@ -212,6 +213,7 @@ namespace GameLauncher
             menu.Items.Add("Parar servidor", null, async (s, e) => await StopAsync());
             menu.Items.Add("Abrir no navegador", null, delegate { OpenBrowser(); });
             menu.Items.Add("Configurações", null, delegate { ShowPanel(); OpenSettings(); });
+            menu.Items.Add("Diagnóstico de ambiente", null, delegate { ShowPanel(); OpenSettings(3); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Mostrar painel", null, delegate { ShowPanel(); });
             menu.Items.Add("Sair", null, delegate { ExitApplication(); });
@@ -293,9 +295,60 @@ namespace GameLauncher
             return server.Probe().Online == online;
         }
 
+        private async void CheckEnvironmentAsync()
+        {
+            PrerequisiteStatus st = await Task.Run(() => server.CheckPrerequisites());
+            if (IsDisposed) return;
+            if (!st.HasNode) Log("Aviso: Node.js não detectado no sistema.", LogLevel.Warn);
+            else if (!st.AreAllModulesInstalled) Log("Aviso: Dependências pendentes (npm install necessário).", LogLevel.Warn);
+        }
+
         private async Task StartAsync(bool hidden)
         {
             if (busy) return;
+
+            PrerequisiteStatus prereqs = await Task.Run(() => server.CheckPrerequisites());
+            if (!prereqs.HasNode)
+            {
+                DialogResult res = MessageBox.Show(this,
+                    "O Node.js não foi encontrado neste computador.\n\nDeseja que o GameLauncher instale o Node.js LTS automaticamente agora?",
+                    "Node.js Não Encontrado",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question);
+
+                if (res == DialogResult.Yes)
+                {
+                    bool ok = await InstallNodeJsAsync();
+                    if (!ok) return;
+                }
+                else
+                {
+                    Log("Inicialização cancelada: Node.js é obrigatório.", LogLevel.Warn);
+                    return;
+                }
+            }
+
+            prereqs = await Task.Run(() => server.CheckPrerequisites());
+            if (!prereqs.AreAllModulesInstalled)
+            {
+                DialogResult res = MessageBox.Show(this,
+                    "As dependências do projeto (node_modules) ainda não foram instaladas.\n\nDeseja executar o 'npm install' automaticamente agora?",
+                    "Instalar Dependências",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question);
+
+                if (res == DialogResult.Yes)
+                {
+                    bool ok = await InstallNpmAsync();
+                    if (!ok) Log("Aviso: Tentando iniciar mesmo com avisos de dependências...", LogLevel.Warn);
+                }
+                else
+                {
+                    Log("Inicialização cancelada: dependências não instaladas.", LogLevel.Warn);
+                    return;
+                }
+            }
+
             SetBusy(true);
             Log(hidden ? "Iniciando em segundo plano..." : "Iniciando com console...", LogLevel.Info);
 
@@ -308,6 +361,40 @@ namespace GameLauncher
             SetBusy(false);
             RefreshStatus();
             if (up) tray.ShowBalloonTip(2000, "GameLauncher", "Servidor online em " + server.Url, ToolTipIcon.Info);
+        }
+
+        public async Task<bool> InstallNodeJsAsync()
+        {
+            if (busy) return false;
+            SetBusy(true);
+            Log("Iniciando instalação do Node.js LTS...", LogLevel.Info);
+
+            Action<string> onOutput = line => {
+                if (InvokeRequired) BeginInvoke((Action)(() => Log(line, LogLevel.Info)));
+                else Log(line, LogLevel.Info);
+            };
+
+            bool ok = await Task.Run(() => server.InstallNodeJs(onOutput));
+            Log(ok ? "Node.js instalado com sucesso!" : "Falha na instalação do Node.js.", ok ? LogLevel.Ok : LogLevel.Error);
+            SetBusy(false);
+            return ok;
+        }
+
+        public async Task<bool> InstallNpmAsync()
+        {
+            if (busy) return false;
+            SetBusy(true);
+            Log("Iniciando instalação de pacotes npm...", LogLevel.Info);
+
+            Action<string> onOutput = line => {
+                if (InvokeRequired) BeginInvoke((Action)(() => Log(line, LogLevel.Info)));
+                else Log(line, LogLevel.Info);
+            };
+
+            bool ok = await Task.Run(() => server.InstallNpmDependencies(onOutput));
+            Log(ok ? "Pacotes instalados com sucesso!" : "Instalação concluída com avisos.", ok ? LogLevel.Ok : LogLevel.Warn);
+            SetBusy(false);
+            return ok;
         }
 
         private async Task StopAsync()
@@ -363,9 +450,9 @@ namespace GameLauncher
             }
         }
 
-        private void OpenSettings()
+        private void OpenSettings(int initialPage = 0)
         {
-            using (var dialog = new SettingsDialog(server, autoStart))
+            using (var dialog = new SettingsDialog(server, autoStart, initialPage))
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
 

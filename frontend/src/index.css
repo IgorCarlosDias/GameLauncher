@@ -1425,21 +1425,57 @@ img {
   box-sizing: border-box;
 }
 
-/* Fenda / Entalhe sutil da roda de scroll central de um mouse real */
-.real-mouse-deck::after {
-  content: "";
-  position: absolute;
-  top: 6px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 6px;
-  height: 22px;
-  background: linear-gradient(180deg, #2a2a3e 0%, #151522 100%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 4px;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8), 0 0 8px rgba(0, 0, 0, 0.5);
-  pointer-events: none;
+/* Coluna vertical de scroll wheel entre o botão esquerdo e direito */
+.real-mouse-scroll-column {
+  display: flex;
+  flex-direction: column;
+  justify-content: stretch;
+  gap: 4px;
+  width: 38px;
+  flex-shrink: 0;
   z-index: 2;
+  position: relative;
+}
+
+.real-mouse-scroll-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #242438 0%, #171724 100%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 0;
+  margin: 0;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.1), 0 2px 5px rgba(0, 0, 0, 0.4);
+  transition: all 100ms ease;
+}
+
+.real-mouse-scroll-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #30304a 0%, #202032 100%);
+  border-color: rgba(139, 92, 246, 0.4);
+  color: var(--accent-primary-hover);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.2), 0 0 8px rgba(139, 92, 246, 0.25);
+}
+
+.real-mouse-scroll-btn:active:not(:disabled) {
+  transform: scale(0.94);
+  background: linear-gradient(180deg, #13131c 0%, #0d0d14 100%);
+  border-color: rgba(6, 182, 212, 0.6);
+  color: var(--accent-cyan);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.8), 0 0 8px rgba(6, 182, 212, 0.35);
+}
+
+.real-mouse-scroll-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 
 .real-mouse-btn {

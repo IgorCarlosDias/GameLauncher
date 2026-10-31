@@ -4,12 +4,13 @@
   "devDependencies": {
     "concurrently": "^10.0.6"
   },
-  "version": "1.6.0",
+  "version": "1.6.1",
   "scripts": {
     "dev": "concurrently \"cd backend && node server.js\" \"cd frontend && npm run dev -- --host 0.0.0.0\"",
     "start": "concurrently \"cd backend && node server.js\" \"cd frontend && npm run preview -- --host 0.0.0.0\"",
     "build": "cd frontend && npm run build",
-    "lint": "cd frontend && npm run lint"
+    "lint": "cd frontend && npm run lint",
+    "install:all": "npm install && cd backend && npm install && cd ../frontend && npm install"
   },
   "description": "",
   "main": "index.js",

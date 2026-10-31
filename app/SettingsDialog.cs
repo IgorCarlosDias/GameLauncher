@@ -10,18 +10,21 @@ namespace GameLauncher
     internal sealed class SettingsDialog : Form
     {
         private readonly ServerController server;
-        private readonly Panel[] pages = new Panel[3];
-        private readonly FlatButton[] tabs = new FlatButton[3];
+        private readonly Panel[] pages = new Panel[4];
+        private readonly FlatButton[] tabs = new FlatButton[4];
 
         private InputBox ip, frontendPort, backendPort, gameFolder, token;
         private InputBox steamGridDb, steamApi, steamUser, supabaseUrl, supabaseKey, supabaseEmail, supabasePassword;
         private ToggleSwitch swFirewall, swAutoStart, swShortcut;
+        private Label lblNodeStatus, lblNpmStatus, lblModulesStatus;
+        private FlatButton btnInstallNode, btnInstallNpm, btnRecheck;
+        private TextBox txtEnvLog;
         private FlatButton btnSave;
         private Label status;
 
         public string Warning { get; private set; }
 
-        public SettingsDialog(ServerController server, bool autoStartEnabled)
+        public SettingsDialog(ServerController server, bool autoStartEnabled, int initialPage = 0)
         {
             this.server = server;
 
@@ -50,8 +53,9 @@ namespace GameLauncher
             BuildNetworkPage(pages[0]);
             BuildKeysPage(pages[1]);
             BuildSystemPage(pages[2], autoStartEnabled);
+            BuildEnvironmentPage(pages[3]);
             BuildFooter();
-            ShowPage(0);
+            ShowPage(initialPage);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -87,13 +91,13 @@ namespace GameLauncher
 
         private void BuildTabs()
         {
-            string[] titles = { "Rede e Jogos", "Chaves de API", "Sistema" };
+            string[] titles = { "Rede e Jogos", "Chaves de API", "Sistema", "Ambiente" };
             for (int i = 0; i < pages.Length; i++)
             {
                 int index = i;
                 tabs[i] = new FlatButton(titles[i], ButtonKind.Utility)
                 {
-                    Bounds = Theme.Area(22 + i * 118, 52, 112, 30),
+                    Bounds = Theme.Area(22 + i * 115, 52, 110, 30),
                     Font = Theme.SmallBold
                 };
                 tabs[i].Click += delegate { ShowPage(index); };
@@ -144,6 +148,182 @@ namespace GameLauncher
             swShortcut = AddSwitch(page, "Criar atalho do GameLauncher na Área de Trabalho", 88, false);
         }
 
+        private void BuildEnvironmentPage(Panel page)
+        {
+            page.Controls.Add(new Label
+            {
+                Text = "DIAGNÓSTICO DO AMBIENTE E DEPENDÊNCIAS",
+                ForeColor = Theme.Faint,
+                Font = Theme.TinyBold,
+                Bounds = Theme.Area(0, 0, 456, 16)
+            });
+
+            var pnlStatus = new Panel
+            {
+                Bounds = Theme.Area(0, 20, 456, 92),
+                BackColor = Theme.Card
+            };
+
+            lblNodeStatus = new Label
+            {
+                Text = "Node.js: Verificando...",
+                ForeColor = Theme.Text,
+                Font = Theme.SmallBold,
+                Bounds = Theme.Area(12, 10, 430, 22),
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+
+            lblNpmStatus = new Label
+            {
+                Text = "NPM: Verificando...",
+                ForeColor = Theme.Text,
+                Font = Theme.SmallBold,
+                Bounds = Theme.Area(12, 34, 430, 22),
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+
+            lblModulesStatus = new Label
+            {
+                Text = "Módulos (node_modules): Verificando...",
+                ForeColor = Theme.Text,
+                Font = Theme.Small,
+                Bounds = Theme.Area(12, 58, 430, 22),
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+
+            pnlStatus.Controls.AddRange(new Control[] { lblNodeStatus, lblNpmStatus, lblModulesStatus });
+            page.Controls.Add(pnlStatus);
+
+            btnInstallNode = new FlatButton("Instalar Node.js LTS", ButtonKind.Secondary)
+            {
+                Bounds = Theme.Area(0, 120, 146, 32),
+                Font = Theme.SmallBold
+            };
+            btnInstallNode.Click += async (s, e) => await RunInstallNodeAsync();
+
+            btnInstallNpm = new FlatButton("Instalar Dependências", ButtonKind.Secondary)
+            {
+                Bounds = Theme.Area(154, 120, 154, 32),
+                Font = Theme.SmallBold
+            };
+            btnInstallNpm.Click += async (s, e) => await RunInstallNpmAsync();
+
+            btnRecheck = new FlatButton("Verificar", ButtonKind.Utility)
+            {
+                Bounds = Theme.Area(316, 120, 140, 32),
+                Font = Theme.SmallBold
+            };
+            btnRecheck.Click += delegate { RefreshPrereqsUi(); };
+
+            page.Controls.AddRange(new Control[] { btnInstallNode, btnInstallNpm, btnRecheck });
+
+            page.Controls.Add(new Label
+            {
+                Text = "SAÍDA DA INSTALAÇÃO",
+                ForeColor = Theme.Faint,
+                Font = Theme.TinyBold,
+                Bounds = Theme.Area(0, 162, 456, 16)
+            });
+
+            txtEnvLog = new TextBox
+            {
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Vertical,
+                BackColor = Theme.Console,
+                ForeColor = Theme.TextSoft,
+                Font = Theme.Mono,
+                BorderStyle = BorderStyle.FixedSingle,
+                Bounds = Theme.Area(0, 182, 456, 174)
+            };
+            page.Controls.Add(txtEnvLog);
+
+            RefreshPrereqsUi();
+        }
+
+        private void RefreshPrereqsUi()
+        {
+            PrerequisiteStatus st = server.CheckPrerequisites();
+
+            if (st.HasNode)
+            {
+                lblNodeStatus.Text = "Node.js: " + st.NodeVersion + " (Instalado)";
+                lblNodeStatus.ForeColor = Theme.AccentText;
+                btnInstallNode.Text = "Reinstalar Node";
+            }
+            else
+            {
+                lblNodeStatus.Text = "Node.js: Não encontrado";
+                lblNodeStatus.ForeColor = Theme.DangerText;
+                btnInstallNode.Text = "Instalar Node.js LTS";
+            }
+
+            if (st.HasNpm)
+            {
+                lblNpmStatus.Text = "NPM: " + st.NpmVersion + " (Instalado)";
+                lblNpmStatus.ForeColor = Theme.AccentText;
+            }
+            else
+            {
+                lblNpmStatus.Text = "NPM: Não encontrado";
+                lblNpmStatus.ForeColor = Theme.DangerText;
+            }
+
+            string modulesInfo = string.Format("node_modules: Raiz: {0} | Backend: {1} | Frontend: {2}",
+                st.HasRootModules ? "OK" : "Ausente",
+                st.HasBackendModules ? "OK" : "Ausente",
+                st.HasFrontendModules ? "OK" : "Ausente");
+
+            lblModulesStatus.Text = modulesInfo;
+            lblModulesStatus.ForeColor = st.AreAllModulesInstalled ? Theme.AccentText : Theme.Warn;
+
+            btnInstallNpm.Enabled = st.HasNpm;
+        }
+
+        private async Task RunInstallNodeAsync()
+        {
+            btnInstallNode.Enabled = btnInstallNpm.Enabled = btnRecheck.Enabled = false;
+            txtEnvLog.Clear();
+            AppendEnvLog("=== Iniciando Instalação do Node.js LTS ===");
+
+            Action<string> onOutput = line => {
+                if (InvokeRequired) BeginInvoke(new Action<string>(AppendEnvLog), line);
+                else AppendEnvLog(line);
+            };
+
+            bool ok = await Task.Run(() => server.InstallNodeJs(onOutput));
+            AppendEnvLog(ok ? "=== Concluído com Sucesso! ===" : "=== Falha na Instalação ===");
+
+            btnInstallNode.Enabled = btnInstallNpm.Enabled = btnRecheck.Enabled = true;
+            RefreshPrereqsUi();
+        }
+
+        private async Task RunInstallNpmAsync()
+        {
+            btnInstallNode.Enabled = btnInstallNpm.Enabled = btnRecheck.Enabled = false;
+            txtEnvLog.Clear();
+            AppendEnvLog("=== Instalando Dependências do Projeto (npm install) ===");
+
+            Action<string> onOutput = line => {
+                if (InvokeRequired) BeginInvoke(new Action<string>(AppendEnvLog), line);
+                else AppendEnvLog(line);
+            };
+
+            bool ok = await Task.Run(() => server.InstallNpmDependencies(onOutput));
+            AppendEnvLog(ok ? "=== Dependências Instaladas com Sucesso! ===" : "=== Concluído com Avisos ===");
+
+            btnInstallNode.Enabled = btnInstallNpm.Enabled = btnRecheck.Enabled = true;
+            RefreshPrereqsUi();
+        }
+
+        private void AppendEnvLog(string text)
+        {
+            if (txtEnvLog.IsDisposed) return;
+            txtEnvLog.AppendText(text + Environment.NewLine);
+            txtEnvLog.SelectionStart = txtEnvLog.TextLength;
+            txtEnvLog.ScrollToCaret();
+        }
+
         private void BuildFooter()
         {
             status = new Label
@@ -171,6 +351,7 @@ namespace GameLauncher
                 tabs[i].Selected = i == index;
                 tabs[i].Invalidate();
             }
+            if (index == 3) RefreshPrereqsUi();
         }
 
         private static InputBox AddField(Control parent, string caption, int x, int y, int width, string value)

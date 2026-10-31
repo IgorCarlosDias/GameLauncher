@@ -185,18 +185,24 @@ GameLauncher
 
 ### Pré-requisitos
 - **Windows 10 / 11**
-- **Node.js** (v18 ou superior)
+- **Node.js** (v18 ou superior - *instalável automaticamente pelo próprio `GameLauncher.exe`*)
 - Computador e celular conectados na mesma rede local (Wi-Fi / Cabo)
 
-### 1. Clonar e Instalar Dependências
+### 1. Instalação e Dependências (Automática ou Manual)
 
+#### ✨ Opção A: Automática pelo Executável (Recomendado)
+Basta abrir o **`GameLauncher.exe`**:
+1. Se o Node.js não estiver instalado, ele oferecerá a instalação automática do Node.js LTS oficial (via `winget` ou instalador direto `.msi`).
+2. Se as dependências (`node_modules`) estiverem faltando, ele perguntará se você deseja rodar a instalação automática e transmitirá todo o progresso do `npm install` em tempo real dentro do mini terminal de logs!
+3. Você também pode acessar a aba **Ambiente** dentro de **Configurações** a qualquer momento para verificar e atualizar os módulos com 1 clique.
+
+#### 🛠️ Opção B: Manual via Terminal
 Na raiz do projeto, instale as dependências do projeto principal, backend e frontend:
 
 ```bash
-npm install
-cd backend && npm install
-cd ../frontend && npm install
+npm run install:all
 ```
+*(ou execute `npm install` na raiz, em `backend` e em `frontend` separadamente).*
 
 ### 2. Configurar os Arquivos `.env`
 
@@ -204,7 +210,7 @@ Copie os modelos de `.env.example` e ajuste os valores:
 
 **Na raiz (`.env`) e em `backend/.env`:**
 ```env
-SERVER_IP=192.168.0.204
+SERVER_IP=192.168.0.XXX
 PORT=3060
 FRONTEND_PORT=8060
 GAME_FOLDER=C:\Caminho\Dos\Seus\Jogos
@@ -224,10 +230,10 @@ SUPABASE_PASSWORD=sua_senha_supabase
 
 **Em `frontend/.env`:**
 ```env
-VITE_SERVER_IP=192.168.0.204
+VITE_SERVER_IP=192.168.0.XXX
 VITE_API_PORT=3060
 VITE_PORT=8060
-VITE_API_URL=http://192.168.0.204:3060
+VITE_API_URL=http://192.168.0.XXX:3060
 VITE_API_TOKEN=gl_sec_seu_token_aqui
 ```
 

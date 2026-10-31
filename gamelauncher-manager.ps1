@@ -235,6 +235,66 @@ function Remove-GameLauncherAutoStart {
     }
 }
 
+function Invoke-GLCheckPrerequisites {
+    Write-Host "`n==========================================================" -ForegroundColor Cyan
+    Write-Host "         DIAGNOSTICO DE AMBIENTE E DEPENDENCIAS           " -ForegroundColor Cyan
+    Write-Host "==========================================================" -ForegroundColor Cyan
+    
+    $nodeVer = try { (& node -v) 2>$null } catch { $null }
+    $npmVer = try { (& npm.cmd -v) 2>$null } catch { $null }
+    
+    Write-Host "Node.js: " -NoNewline
+    if ($nodeVer) {
+        Write-Host "$nodeVer (Instalado)" -ForegroundColor Green
+    } else {
+        Write-Host "Nao encontrado" -ForegroundColor Red
+    }
+
+    Write-Host "NPM:     " -NoNewline
+    if ($npmVer) {
+        Write-Host "v$npmVer (Instalado)" -ForegroundColor Green
+    } else {
+        Write-Host "Nao encontrado" -ForegroundColor Red
+    }
+
+    $rootMod = Test-Path (Join-Path $projectDir "node_modules")
+    $beMod = Test-Path (Join-Path $projectDir "backend\node_modules")
+    $feMod = Test-Path (Join-Path $projectDir "frontend\node_modules")
+
+    Write-Host "Módulos node_modules:" -ForegroundColor Gray
+    Write-Host " - Raiz:     $(if ($rootMod) { 'OK' } else { 'Ausente' })" -ForegroundColor $(if ($rootMod) { 'Green' } else { 'Yellow' })
+    Write-Host " - Backend:  $(if ($beMod) { 'OK' } else { 'Ausente' })" -ForegroundColor $(if ($beMod) { 'Green' } else { 'Yellow' })
+    Write-Host " - Frontend: $(if ($feMod) { 'OK' } else { 'Ausente' })" -ForegroundColor $(if ($feMod) { 'Green' } else { 'Yellow' })
+    Write-Host "==========================================================" -ForegroundColor Cyan
+
+    if (-not $nodeVer) {
+        $inst = Read-Host "`nDeseja tentar instalar o Node.js LTS via winget agora? (S/N)"
+        if ($inst -match '^[sS]') {
+            Write-Host "`nInstalando Node.js LTS via winget..." -ForegroundColor Yellow
+            winget install OpenJS.NodeJS.LTS --silent --accept-source-agreements --accept-package-agreements
+            Write-Host "Instalacao concluida. Reinicie o terminal para atualizar o PATH." -ForegroundColor Green
+            return
+        }
+    }
+
+    if ($nodeVer -and (-not $rootMod -or -not $beMod -or -not $feMod)) {
+        $instMod = Read-Host "`nDeseja instalar/atualizar todas as dependencias NPM agora? (S/N)"
+        if ($instMod -match '^[sS]') {
+            Write-Host "`n[1/3] Instalando dependencias da raiz..." -ForegroundColor Yellow
+            & npm.cmd install
+            Write-Host "`n[2/3] Instalando dependencias do backend..." -ForegroundColor Yellow
+            Push-Location "backend"
+            & npm.cmd install
+            Pop-Location
+            Write-Host "`n[3/3] Instalando dependencias do frontend..." -ForegroundColor Yellow
+            Push-Location "frontend"
+            & npm.cmd install
+            Pop-Location
+            Write-Host "`nTodas as dependencias foram instaladas!" -ForegroundColor Green
+        }
+    }
+}
+
 # ----------------------------------------------------------------------------
 # 4. Modo Linha de Comando Direta / Automacao
 # ----------------------------------------------------------------------------
@@ -284,9 +344,10 @@ function Show-Menu {
         Write-Host " [5] Configurar Regras de Firewall (Rede Local + VPN)" -ForegroundColor White
         Write-Host " [6] Programar Auto-Start no Windows (Sem senha / UAC)" -ForegroundColor White
         Write-Host " [7] Desativar Auto-Start no Windows" -ForegroundColor White
+        Write-Host " [8] Diagnóstico e Instalação de Dependências (Node & NPM)" -ForegroundColor White
         Write-Host " [0] Sair" -ForegroundColor Gray
         Write-Host ""
-        $choice = Read-Host "Escolha uma opcao [0-7]"
+        $choice = Read-Host "Escolha uma opcao [0-8]"
 
         switch ($choice) {
             "1" {
@@ -316,6 +377,11 @@ function Show-Menu {
             }
             "7" {
                 Remove-GameLauncherAutoStart
+                Write-Host "`nPressione qualquer tecla para voltar ao menu..." -ForegroundColor Gray
+                $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
+            }
+            "8" {
+                Invoke-GLCheckPrerequisites
                 Write-Host "`nPressione qualquer tecla para voltar ao menu..." -ForegroundColor Gray
                 $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
             }

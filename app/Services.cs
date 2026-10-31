@@ -25,6 +25,27 @@ namespace GameLauncher
         public string Message;
     }
 
+    internal sealed class PrerequisiteStatus
+    {
+        public bool HasNode;
+        public string NodeVersion;
+        public bool HasNpm;
+        public string NpmVersion;
+        public bool HasRootModules;
+        public bool HasBackendModules;
+        public bool HasFrontendModules;
+
+        public bool AreAllModulesInstalled
+        {
+            get { return HasRootModules && HasBackendModules && HasFrontendModules; }
+        }
+
+        public bool IsReady
+        {
+            get { return HasNode && HasNpm && AreAllModulesInstalled; }
+        }
+    }
+
     internal struct ServerStatus
     {
         public bool Frontend;
@@ -193,6 +214,213 @@ namespace GameLauncher
             if (desktopShortcut && !CreateDesktopShortcut()) issues.Add("atalho não criado");
 
             return new ApplyResult { Saved = true, Message = issues.Count == 0 ? null : string.Join("; ", issues) };
+        }
+
+        public static void RefreshProcessPath()
+        {
+            try
+            {
+                string machine = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.Machine) ?? "";
+                string user = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) ?? "";
+                string current = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.Process) ?? "";
+                string combined = current + ";" + machine + ";" + user;
+
+                string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                string pfNode = Path.Combine(pf, "nodejs");
+                if (Directory.Exists(pfNode) && combined.IndexOf(pfNode, StringComparison.OrdinalIgnoreCase) < 0)
+                    combined = pfNode + ";" + combined;
+
+                string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+                string pf86Node = Path.Combine(pf86, "nodejs");
+                if (Directory.Exists(pf86Node) && combined.IndexOf(pf86Node, StringComparison.OrdinalIgnoreCase) < 0)
+                    combined = pf86Node + ";" + combined;
+
+                string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                string appDataNpm = Path.Combine(appData, "npm");
+                if (Directory.Exists(appDataNpm) && combined.IndexOf(appDataNpm, StringComparison.OrdinalIgnoreCase) < 0)
+                    combined = appDataNpm + ";" + combined;
+
+                string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string localPrograms = Path.Combine(localApp, "Programs", "nodejs");
+                if (Directory.Exists(localPrograms) && combined.IndexOf(localPrograms, StringComparison.OrdinalIgnoreCase) < 0)
+                    combined = localPrograms + ";" + combined;
+
+                Environment.SetEnvironmentVariable("Path", combined, EnvironmentVariableTarget.Process);
+            }
+            catch { }
+        }
+
+        public PrerequisiteStatus CheckPrerequisites()
+        {
+            RefreshProcessPath();
+            var st = new PrerequisiteStatus();
+
+            string nodeVer = RunCommandCapture("node -v");
+            if (!string.IsNullOrEmpty(nodeVer) && (nodeVer.StartsWith("v") || char.IsDigit(nodeVer[0])))
+            {
+                st.HasNode = true;
+                st.NodeVersion = nodeVer.Trim();
+            }
+
+            string npmVer = RunCommandCapture("npm -v");
+            if (!string.IsNullOrEmpty(npmVer) && (npmVer.StartsWith("v") || char.IsDigit(npmVer[0])))
+            {
+                st.HasNpm = true;
+                st.NpmVersion = (npmVer.StartsWith("v") ? "" : "v") + npmVer.Trim();
+            }
+
+            st.HasRootModules = Directory.Exists(Path.Combine(ProjectDir, "node_modules"));
+            st.HasBackendModules = Directory.Exists(Path.Combine(ProjectDir, "backend", "node_modules"));
+            st.HasFrontendModules = Directory.Exists(Path.Combine(ProjectDir, "frontend", "node_modules"));
+
+            return st;
+        }
+
+        public bool InstallNodeJs(Action<string> onOutput)
+        {
+            if (onOutput != null) onOutput("Iniciando instalação do Node.js LTS...");
+
+            if (onOutput != null) onOutput("Tentando via Windows Package Manager (winget)...");
+            RunProcessStreaming("winget", "install OpenJS.NodeJS.LTS --silent --accept-source-agreements --accept-package-agreements", ProjectDir, onOutput);
+
+            RefreshProcessPath();
+            if (CheckPrerequisites().HasNode)
+            {
+                if (onOutput != null) onOutput("Node.js instalado com sucesso via winget!");
+                return true;
+            }
+
+            if (onOutput != null) onOutput("Winget indisponível. Baixando instalador oficial Node.js LTS (.msi)...");
+            string tempMsi = Path.Combine(Path.GetTempPath(), "node-lts-installer.msi");
+            try
+            {
+                using (var client = new WebClient())
+                {
+                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                    client.DownloadFile("https://nodejs.org/dist/v20.18.0/node-v20.18.0-x64.msi", tempMsi);
+                }
+
+                if (onOutput != null) onOutput("Download concluído. Executando instalador oficial...");
+                RunProcessStreaming("msiexec.exe", string.Format("/i \"{0}\" /passive /norestart", tempMsi), ProjectDir, onOutput);
+                try { if (File.Exists(tempMsi)) File.Delete(tempMsi); } catch { }
+
+                RefreshProcessPath();
+                if (CheckPrerequisites().HasNode)
+                {
+                    if (onOutput != null) onOutput("Node.js LTS instalado com sucesso via MSI!");
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                if (onOutput != null) onOutput("Falha no download/execução do MSI: " + ex.Message);
+            }
+
+            if (onOutput != null) onOutput("Instalação automática não concluída. Baixe o Node em https://nodejs.org");
+            return false;
+        }
+
+        public bool InstallNpmDependencies(Action<string> onOutput)
+        {
+            RefreshProcessPath();
+            if (!CheckPrerequisites().HasNpm)
+            {
+                if (onOutput != null) onOutput("Erro: npm não detectado. Instale o Node.js primeiro.");
+                return false;
+            }
+
+            if (onOutput != null) onOutput("[1/3] Instalando dependências da raiz (npm install)...");
+            RunProcessStreaming("cmd.exe", "/c npm install", ProjectDir, onOutput);
+
+            string beDir = Path.Combine(ProjectDir, "backend");
+            if (Directory.Exists(beDir))
+            {
+                if (onOutput != null) onOutput("[2/3] Instalando dependências do backend (backend/npm install)...");
+                RunProcessStreaming("cmd.exe", "/c npm install", beDir, onOutput);
+            }
+
+            string feDir = Path.Combine(ProjectDir, "frontend");
+            if (Directory.Exists(feDir))
+            {
+                if (onOutput != null) onOutput("[3/3] Instalando dependências do frontend (frontend/npm install)...");
+                RunProcessStreaming("cmd.exe", "/c npm install", feDir, onOutput);
+            }
+
+            PrerequisiteStatus finalStatus = CheckPrerequisites();
+            if (finalStatus.AreAllModulesInstalled)
+            {
+                if (onOutput != null) onOutput("Todas as dependências foram instaladas com sucesso!");
+                return true;
+            }
+
+            if (onOutput != null) onOutput("Aviso: Algumas dependências podem não ter sido instaladas.");
+            return false;
+        }
+
+        private static string RunCommandCapture(string command)
+        {
+            try
+            {
+                var info = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = "/c " + command,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                };
+                using (Process process = Process.Start(info))
+                {
+                    string output = process.StandardOutput.ReadToEnd();
+                    process.WaitForExit(4000);
+                    return process.ExitCode == 0 ? output.Trim() : null;
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static bool RunProcessStreaming(string file, string args, string workingDir, Action<string> onOutput)
+        {
+            try
+            {
+                var info = new ProcessStartInfo
+                {
+                    FileName = file,
+                    Arguments = args,
+                    WorkingDirectory = workingDir,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    StandardOutputEncoding = Encoding.UTF8,
+                    StandardErrorEncoding = Encoding.UTF8
+                };
+                using (Process p = new Process { StartInfo = info })
+                {
+                    p.OutputDataReceived += (s, e) => {
+                        if (!string.IsNullOrEmpty(e.Data) && onOutput != null)
+                            onOutput(e.Data);
+                    };
+                    p.ErrorDataReceived += (s, e) => {
+                        if (!string.IsNullOrEmpty(e.Data) && onOutput != null)
+                            onOutput(e.Data);
+                    };
+                    p.Start();
+                    p.BeginOutputReadLine();
+                    p.BeginErrorReadLine();
+                    p.WaitForExit();
+                    return p.ExitCode == 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                if (onOutput != null) onOutput("Erro: " + ex.Message);
+                return false;
+            }
         }
 
         public static string NewToken()

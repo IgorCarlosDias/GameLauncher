@@ -1,5 +1,5 @@
 import React, { useState, useRef } from "react";
-import { Sliders, MousePointer, ShieldAlert } from "lucide-react";
+import { Sliders, MousePointer, ShieldAlert, ChevronUp, ChevronDown } from "lucide-react";
 import Segmented from "../components/ui/Segmented";
 import TouchpadCanvas from "../components/remote/TouchpadCanvas";
 import RemoteControls from "../components/remote/RemoteControls";
@@ -27,6 +27,16 @@ export default function RemotePage({
     haptic.tap();
     try {
       await systemApi.mouseClick(button);
+    } catch {
+      // Silencioso
+    }
+  }
+
+  async function handleMouseScroll(delta) {
+    if (!pcOnline) return;
+    haptic.tap();
+    try {
+      await systemApi.mouseScroll(delta);
     } catch {
       // Silencioso
     }
@@ -114,6 +124,29 @@ export default function RemotePage({
                 </div>
               </div>
             </button>
+
+            <div className="real-mouse-scroll-column" role="group" aria-label="Rolagem do Mouse">
+              <button
+                type="button"
+                className="real-mouse-scroll-btn real-mouse-scroll-btn--up"
+                onClick={() => handleMouseScroll(120)}
+                disabled={!pcOnline}
+                title="Rolar para cima (Scroll Up)"
+                aria-label="Rolar para cima"
+              >
+                <ChevronUp size={16} strokeWidth={2.5} />
+              </button>
+              <button
+                type="button"
+                className="real-mouse-scroll-btn real-mouse-scroll-btn--down"
+                onClick={() => handleMouseScroll(-120)}
+                disabled={!pcOnline}
+                title="Rolar para baixo (Scroll Down)"
+                aria-label="Rolar para baixo"
+              >
+                <ChevronDown size={16} strokeWidth={2.5} />
+              </button>
+            </div>
 
             <button
               type="button"
