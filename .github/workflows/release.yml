@@ -8,10 +8,14 @@ on:
 
 jobs:
   build-and-release:
-    name: Package and Publish Release
-    runs-on: ubuntu-latest
+    name: Build, Test, Package and Publish
+    # Windows é necessário para compilar GameLauncher.exe e syscontrol.exe com o csc.exe do .NET Framework
+    runs-on: windows-latest
     permissions:
       contents: write
+    defaults:
+      run:
+        shell: pwsh
 
     steps:
       - name: 📥 Checkout repository
@@ -20,44 +24,61 @@ jobs:
       - name: ⚙️ Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
-
-      - name: 📦 Install Frontend Dependencies & Build
-        working-directory: frontend
-        run: |
-          npm ci || npm install
-          npm run build
-
-      - name: 📦 Prepare Release Archive
-        run: |
-          mkdir -p release-pkg
-          cp -r backend release-pkg/
-          mkdir -p release-pkg/frontend
-          cp -r frontend/dist release-pkg/frontend/
-          cp package*.json release-pkg/
-          cp *.bat release-pkg/ 2>/dev/null || true
-          cp *.vbs release-pkg/ 2>/dev/null || true
-          cp .env.example release-pkg/
-          cp README.md release-pkg/
-          cd release-pkg && zip -r ../GameLauncher-portable.zip .
 
       - name: 🏷️ Determine Tag / Release Name
         id: release_meta
         run: |
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            echo "TAG_NAME=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
-          else
-            echo "TAG_NAME=v$(date +'%Y.%m.%d-%H%M')" >> $GITHUB_OUTPUT
-          fi
+          $pkgVersion = "v" + (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ("${{ github.ref }}" -like "refs/tags/*") {
+            $tag = "${{ github.ref_name }}"
+            if ($tag -ne $pkgVersion) {
+              Write-Error "Tag '$tag' difere da versao do package.json ('$pkgVersion'). Atualize a versao antes de criar a tag."
+              exit 1
+            }
+            $prerelease = if ($tag -match '-') { "true" } else { "false" }
+          } else {
+            $tag = "$pkgVersion-build.$(Get-Date -Format 'yyyyMMdd-HHmm')"
+            $prerelease = "true"
+          }
+          "TAG_NAME=$tag" >> $env:GITHUB_OUTPUT
+          "PRERELEASE=$prerelease" >> $env:GITHUB_OUTPUT
+
+      - name: 🧪 Backend Unit Tests
+        working-directory: backend
+        run: npm test
+
+      - name: 📦 Frontend Install, Lint & Build (validação)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+
+      - name: 🛠️ Compile native binaries (GameLauncher.exe + syscontrol.exe)
+        run: ./build.ps1 -Target All
+
+      - name: 📦 Package portable release
+        id: package
+        run: ./.github/scripts/package-release.ps1 -Version "${{ steps.release_meta.outputs.TAG_NAME }}"
 
       - name: 📢 Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release_meta.outputs.TAG_NAME }}
           name: "GameLauncher ${{ steps.release_meta.outputs.TAG_NAME }}"
-          files: GameLauncher-portable.zip
+          files: |
+            ${{ steps.package.outputs.zip }}
+            ${{ steps.package.outputs.sha }}
+          body: |
+            ## 📥 Instalação
+            1. Baixe e extraia `GameLauncher-${{ steps.release_meta.outputs.TAG_NAME }}-win-x64.zip`.
+            2. Abra o `GameLauncher.exe` e use **Configurações** para definir a pasta de jogos e as chaves de API.
+            3. Na primeira execução, instale as dependências pelo diagnóstico do `gamelauncher-manager.ps1` (opção 8) ou com `npm run install:all`.
+
+            Requisitos: Windows 10/11 e Node.js 20+. Verifique a integridade com o arquivo `.sha256` anexado.
           generate_release_notes: true
           draft: false
-          prerelease: false
+          prerelease: ${{ steps.release_meta.outputs.PRERELEASE }}

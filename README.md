@@ -270,7 +270,12 @@ Isso cria regras liberando as portas `3060` e `8060` estritamente para a sua sub
 - **`stop-gamelauncher.ps1`**: Encerra os processos nas portas configuradas e `syscontrol`.
 - **`setup-firewall.ps1`**: Configura as regras restritas no Firewall do Windows.
 - **`setup-autostart.ps1`**: Configura o Agendador de Tarefas para iniciar com o Windows como Administrador silencioso.
-- **`build.ps1`**: Script de compilação que recompila o `GameLauncher.exe` unificado instantaneamente.
+- **`build.ps1`**: Compila os binários nativos com o `csc.exe` do Windows: `.\build.ps1` (`GameLauncher.exe`), `.\build.ps1 -Target SysControl` (`backend\syscontrol.exe`, gerando `syscontrol_new.exe` se estiver em uso) ou `.\build.ps1 -Target All`.
+
+### 🧪 Testes & CI/CD
+- **Testes do backend**: `cd backend && npm test` (ou `npm run test:coverage`) — suíte com o test runner nativo do Node cobrindo segurança de rede/token, validação de URLs de capas, parsers de conquistas (INI/JSON/VDF binário) e importação de tempos.
+- **CI** (`.github/workflows/ci.yml`): lint + build do frontend, checagem de sintaxe e testes do backend, e compilação C# em runner Windows a cada push/PR.
+- **Release** (`.github/workflows/release.yml`): ao enviar uma tag `vX.Y.Z` (igual à versão do `package.json`), roda os testes, compila `GameLauncher.exe` + `syscontrol.exe` e publica `GameLauncher-vX.Y.Z-win-x64.zip` com checksum `.sha256`. O pacote pode ser gerado localmente com `.\.github\scripts\package-release.ps1`.
 
 ### Inicialização Automática com o Windows (Silenciosa & Sem Console)
 

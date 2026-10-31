@@ -44,3 +44,27 @@ jobs:
         working-directory: backend
         run: npm run test:coverage
 
+  native:
+    name: Native C# Build (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v7
+
+      - name: 🛠️ Compile GameLauncher.exe + syscontrol.exe
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          ./build.ps1 -Target App -Output "$PWD/out/GameLauncher.exe"
+          ./build.ps1 -Target SysControl -Output "$PWD/out/syscontrol.exe"
+
+      - name: 🔍 Verify binaries
+        run: |
+          foreach ($bin in "out/GameLauncher.exe", "out/syscontrol.exe") {
+            if (-not (Test-Path $bin)) { throw "Binario ausente: $bin" }
+            $kb = [math]::Round((Get-Item $bin).Length / 1KB, 1)
+            Write-Host "✔ $bin ($kb KB)"
+          }
