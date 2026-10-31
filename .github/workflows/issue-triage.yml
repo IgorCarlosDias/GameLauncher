@@ -10,6 +10,7 @@ jobs:
   triage:
     name: Auto Triage & Welcome
     runs-on: ubuntu-latest
+    if: github.actor != 'dependabot[bot]'
     permissions:
       issues: write
       pull-requests: write
@@ -18,6 +19,6 @@ jobs:
       - name: 👋 Welcome First-time Contributors
         uses: actions/first-interaction@v3
         with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-          issue-message: "Olá! 👋 Muito obrigado por abrir sua primeira Issue no repositório **GameLauncher**! Nossa equipe/mantenedor irá analisá-la em breve."
-          pr-message: "Parabéns pelo seu primeiro Pull Request no **GameLauncher**! 🎉 Agradecemos muito a sua contribuição. A pipeline de CI iniciará a validação do seu código automaticamente."
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          issue_message: "Olá! 👋 Muito obrigado por abrir sua primeira Issue no repositório **GameLauncher**! Nossa equipe/mantenedor irá analisá-la em breve."
+          pr_message: "Parabéns pelo seu primeiro Pull Request no **GameLauncher**! 🎉 Agradecemos muito a sua contribuição. A pipeline de CI iniciará a validação do seu código automaticamente."

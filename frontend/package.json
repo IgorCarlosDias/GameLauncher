@@ -24,7 +24,7 @@
     "vite-plugin-pwa": "^2.0.0"
   },
   "overrides": {
-    "axios": "^1.20.0",
+    "axios": "$axios",
     "postcss": "^8.5.23",
     "source-map-js": "^1.2.2",
     "follow-redirects": "^1.16.1",
