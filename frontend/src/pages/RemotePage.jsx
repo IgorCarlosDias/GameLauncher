@@ -129,7 +129,7 @@ export default function RemotePage({
               <button
                 type="button"
                 className="real-mouse-scroll-btn real-mouse-scroll-btn--up"
-                onClick={() => handleMouseScroll(120)}
+                onClick={() => handleMouseScroll(84)}
                 disabled={!pcOnline}
                 title="Rolar para cima (Scroll Up)"
                 aria-label="Rolar para cima"
@@ -139,7 +139,7 @@ export default function RemotePage({
               <button
                 type="button"
                 className="real-mouse-scroll-btn real-mouse-scroll-btn--down"
-                onClick={() => handleMouseScroll(-120)}
+                onClick={() => handleMouseScroll(-84)}
                 disabled={!pcOnline}
                 title="Rolar para baixo (Scroll Down)"
                 aria-label="Rolar para baixo"

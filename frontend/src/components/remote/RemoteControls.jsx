@@ -426,7 +426,7 @@ export default function RemoteControls({
           <button
             type="button"
             className="btn btn-secondary scroll-btn"
-            onClick={() => handleScroll(240)}
+            onClick={() => handleScroll(168)}
             disabled={!pcOnline}
             aria-label="Rolar para cima"
           >
@@ -436,7 +436,7 @@ export default function RemoteControls({
           <button
             type="button"
             className="btn btn-secondary scroll-btn"
-            onClick={() => handleScroll(-240)}
+            onClick={() => handleScroll(-168)}
             disabled={!pcOnline}
             aria-label="Rolar para baixo"
           >
