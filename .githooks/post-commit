@@ -1,0 +1,3 @@
+#!/bin/sh
+# Incrementa automaticamente a versão do projeto a cada commit
+node "$(git rev-parse --show-toplevel)/scripts/bump-version.js" --post-commit
