@@ -144,16 +144,25 @@ function GameLauncherApp() {
 
   // 11. Eventos em tempo real de Backup Automático de Saves (Supabase Storage)
   const { subscribe: subscribeWs } = useWebSocket();
+  const libraryRef = useRef(library);
+  libraryRef.current = library;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+
   useEffect(() => {
-    return subscribeWs("SAVE_BACKUP_EVENT", (payload) => {
-      if (payload?.status === "completed") {
-        if (payload.source === "auto") {
-          toast.show(`☁️ Save de "${payload.gameName}" salvo na nuvem!`, "success");
+    return subscribeWs(
+      "SAVE_BACKUP_EVENT",
+      (payload) => {
+        if (payload?.status === "completed") {
+          if (payload.source === "auto") {
+            toastRef.current?.show(`☁️ Save de "${payload.gameName}" salvo na nuvem!`, "success");
+          }
+          libraryRef.current?.load();
         }
-        library.load();
-      }
-    });
-  }, [subscribeWs, toast, library]);
+      },
+      { replayLast: false }
+    );
+  }, [subscribeWs]);
 
   // Fechamento suave de jogo em foco via Alt+F4
   const handleSoftCloseGame = useCallback(

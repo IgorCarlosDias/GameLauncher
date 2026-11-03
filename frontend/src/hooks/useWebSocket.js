@@ -138,7 +138,11 @@ class WebSocketClientManager {
       const type = String(data.type || "").toUpperCase();
       if (!type) return;
 
-      this.lastEventByType.set(type, data);
+      // Eventos transitivos/notificações (terminados em _EVENT) não devem ser persistidos
+      // como snapshot de estado para evitar replay indevido em novas inscrições.
+      if (!type.endsWith("_EVENT")) {
+        this.lastEventByType.set(type, data);
+      }
       this.emit(type, data);
       this.emit("*", data);
     };
