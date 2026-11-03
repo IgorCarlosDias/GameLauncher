@@ -456,6 +456,8 @@ function getSyncStatus() {
 module.exports = {
   getClient,
   resetClient,
+  ensureAuthenticated,
+  getGameIdentifier,
   testConnection,
   pushPlaytimeToSupabase,
   pullPlaytimeFromSupabase,

@@ -24,6 +24,7 @@ try {
 const { getGameCover, searchGameCovers, testSteamGridDbKey } = require("./services/steamgriddb");
 const { detectGameGenre, detectGenreFromLocalRules } = require("./services/genreDetector");
 const supabaseSync = require("./services/supabaseSync");
+const saveBackupService = require("./services/saveBackupService");
 const { wsManager } = require("./services/wsManager");
 const { dbRun, dbGet, dbAll, initDatabase } = require("./database");
 const security = require("./lib/security");
@@ -249,6 +250,8 @@ const DEFAULT_AUTOMATION_SETTINGS = {
   defaultCloseMode: "force",
   touchpadSensitivity: 2.1,
   volumeStep: 3,
+  autoBackupSaves: true,
+  maxSaveBackupsPerGame: 5,
 };
 
 let automationSettings = { ...DEFAULT_AUTOMATION_SETTINGS };
@@ -823,6 +826,18 @@ function normalizeAutomationSettings(raw = {}) {
     ? Math.max(1, Math.min(20, Math.round(volStepRaw)))
     : DEFAULT_AUTOMATION_SETTINGS.volumeStep;
 
+  const autoBackupSaves =
+    src.autoBackupSaves !== undefined
+      ? Boolean(src.autoBackupSaves)
+      : automationSettings.autoBackupSaves !== false;
+
+  const maxBackupsRaw = Number(
+    src.maxSaveBackupsPerGame ?? automationSettings.maxSaveBackupsPerGame
+  );
+  const maxSaveBackupsPerGame = Number.isFinite(maxBackupsRaw)
+    ? Math.max(1, Math.min(25, Math.round(maxBackupsRaw)))
+    : DEFAULT_AUTOMATION_SETTINGS.maxSaveBackupsPerGame;
+
   return {
     autoDetectGames,
     monitorIntervalSec,
@@ -830,6 +845,8 @@ function normalizeAutomationSettings(raw = {}) {
     defaultCloseMode,
     touchpadSensitivity,
     volumeStep,
+    autoBackupSaves,
+    maxSaveBackupsPerGame,
   };
 }
 
@@ -1893,6 +1910,10 @@ async function loadGames() {
         playCount: dbRow.play_count || 0,
         favorite: Boolean(dbRow.favorite),
         lastPlayed: dbRow.last_played || null,
+        savePath: dbRow.save_path || null,
+        saveAutoBackup: dbRow.save_auto_backup === null || dbRow.save_auto_backup === undefined ? true : Boolean(dbRow.save_auto_backup),
+        lastSaveHash: dbRow.last_save_hash || null,
+        lastSaveBackupAt: dbRow.last_save_backup_at || null,
       };
     })
   );
@@ -1960,6 +1981,44 @@ async function finishActiveGameSession(targetId = null) {
     await savePlaytimeJson();
 
     console.log(`[Sessão] ${closed.name} finalizado. Duração: ${durationSec}s (Total: ${newPlayTime}s)`);
+
+    // Backup automático de save na nuvem (Supabase Storage) para jogos não-Steam ao fechar
+    if (
+      g &&
+      saveBackupService.isNonSteamGame(g) &&
+      automationSettings.autoBackupSaves !== false &&
+      g.saveAutoBackup !== false
+    ) {
+      saveBackupService
+        .backupGameSave(g, {
+          source: "auto",
+          force: false,
+          maxKeep: automationSettings.maxSaveBackupsPerGame || 5,
+          resolveShortcut,
+        })
+        .then((backupRes) => {
+          if (backupRes?.success && !backupRes.skipped) {
+            console.log(
+              `[Cloud Save] Backup automático concluído para ${g.name} (${backupRes.backup?.fileCount || 0} arqs)`
+            );
+            wsManager.broadcast({
+              type: "SAVE_BACKUP_EVENT",
+              status: "completed",
+              source: "auto",
+              gameId: g.id,
+              gameName: g.name,
+              backup: backupRes.backup,
+            });
+          } else if (backupRes?.skipped) {
+            console.log(`[Cloud Save] ${g.name}: sem alterações no save desde o último backup.`);
+          } else if (backupRes && !backupRes.noSavePath && !backupRes.emptySave) {
+            console.warn(`[Cloud Save] Aviso no auto-backup de ${g.name}: ${backupRes.message}`);
+          }
+        })
+        .catch((saveErr) => {
+          console.warn(`[Cloud Save] Erro no auto-backup de ${g.name}:`, saveErr.message);
+        });
+    }
   } catch (err) {
     console.error("Erro salvando sessão:", err.message);
   }
@@ -2351,6 +2410,9 @@ app.get("/games", async (req, res) => {
         lastPlayed: game.lastPlayed,
         achievementsTotal: ach.total,
         achievementsUnlocked: ach.unlocked,
+        savePath: game.savePath || null,
+        saveAutoBackup: game.saveAutoBackup !== false,
+        lastSaveBackupAt: game.lastSaveBackupAt || null,
       };
     })
   );
@@ -2637,6 +2699,10 @@ app.get("/supabase/status", async (req, res) => {
   try {
     const conn = await supabaseSync.testConnection();
     const status = supabaseSync.getSyncStatus();
+    const savesStorage = conn.connected
+      ? await saveBackupService.checkSaveStorageStatus().catch(() => null)
+      : null;
+
     res.json({
       success: true,
       configured: conn.configured,
@@ -2647,6 +2713,20 @@ app.get("/supabase/status", async (req, res) => {
       needAuth: Boolean(conn.needAuth),
       error: conn.error,
       status,
+      savesStorage,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.get("/supabase/saves-setup", async (req, res) => {
+  try {
+    const savesStorage = await saveBackupService.checkSaveStorageStatus();
+    res.json({
+      success: true,
+      savesStorage,
+      sql: saveBackupService.getSetupSql(),
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -2838,9 +2918,31 @@ app.put("/games/:id", async (req, res) => {
     return res.status(404).json({ success: false, message: "Jogo não encontrado" });
   }
 
-  const { customName, coverUrl, playTime, steamId, genre } = req.body || {};
+  const { customName, coverUrl, playTime, steamId, genre, savePath, saveAutoBackup } = req.body || {};
 
   try {
+    if (savePath !== undefined) {
+      const rawSavePath = savePath === null ? "" : String(savePath).trim();
+      if (!rawSavePath) {
+        game.savePath = null;
+        await dbRun(`UPDATE games SET save_path = NULL WHERE id = ?`, [id]);
+      } else {
+        const check = saveBackupService.validateSavePath(rawSavePath);
+        if (!check.valid) {
+          return res.status(400).json({ success: false, message: check.message });
+        }
+        game.savePath = check.resolved;
+        await dbRun(`UPDATE games SET save_path = ? WHERE id = ?`, [game.savePath, id]);
+      }
+    }
+
+    if (saveAutoBackup !== undefined) {
+      game.saveAutoBackup = Boolean(saveAutoBackup);
+      await dbRun(`UPDATE games SET save_auto_backup = ? WHERE id = ?`, [
+        game.saveAutoBackup ? 1 : 0,
+        id,
+      ]);
+    }
     if (typeof customName === "string") {
       const trimmed = customName.trim();
       game.customName = trimmed;
@@ -2919,6 +3021,228 @@ app.put("/games/:id", async (req, res) => {
       success: false,
       message: error.message,
     });
+  }
+});
+
+// =========================
+// CLOUD SAVES (JOGOS NÃO-STEAM NO SUPABASE STORAGE)
+// =========================
+
+app.get("/games/:id/saves", async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const game = games.find((g) => g.id === id);
+    if (!game) {
+      return res.status(404).json({ success: false, message: "Jogo não encontrado" });
+    }
+
+    const [storageStatus, detected, backups] = await Promise.all([
+      saveBackupService.checkSaveStorageStatus(),
+      saveBackupService.detectGameSaveCandidates(game, { resolveShortcut }),
+      saveBackupService.listGameSaveBackups(game),
+    ]);
+
+    res.json({
+      success: true,
+      gameId: game.id,
+      gameName: game.name,
+      isNonSteam: saveBackupService.isNonSteamGame(game),
+      savePath: game.savePath || null,
+      effectiveSavePath: game.savePath || detected.bestPath || null,
+      saveAutoBackup: game.saveAutoBackup !== false,
+      lastSaveBackupAt: game.lastSaveBackupAt || backups[0]?.createdAt || null,
+      candidates: detected.candidates,
+      backups,
+      storageStatus,
+      setupSql: storageStatus.needSetupSql ? saveBackupService.getSetupSql() : null,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post("/games/:id/saves/detect", async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const game = games.find((g) => g.id === id);
+    if (!game) {
+      return res.status(404).json({ success: false, message: "Jogo não encontrado" });
+    }
+
+    const detected = await saveBackupService.detectGameSaveCandidates(game, { resolveShortcut });
+    if (req.body?.apply && detected.bestPath) {
+      game.savePath = detected.bestPath;
+      await dbRun("UPDATE games SET save_path = ? WHERE id = ?", [detected.bestPath, game.id]);
+    }
+
+    res.json({
+      success: true,
+      bestPath: detected.bestPath,
+      candidates: detected.candidates,
+      savePath: game.savePath || null,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post("/games/:id/saves/backup", systemActionLimiter, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const game = games.find((g) => g.id === id);
+    if (!game) {
+      return res.status(404).json({ success: false, message: "Jogo não encontrado" });
+    }
+
+    const result = await saveBackupService.backupGameSave(game, {
+      source: "manual",
+      force: Boolean(req.body?.force),
+      maxKeep: automationSettings.maxSaveBackupsPerGame || 5,
+      resolveShortcut,
+    });
+
+    if (!result.success) {
+      return res.status(400).json({
+        success: false,
+        needSetupSql: Boolean(result.needSetupSql),
+        noSavePath: Boolean(result.noSavePath),
+        emptySave: Boolean(result.emptySave),
+        setupSql: result.needSetupSql ? saveBackupService.getSetupSql() : undefined,
+        message: result.message || "Falha ao fazer backup do save.",
+      });
+    }
+
+    if (!result.skipped) {
+      wsManager.broadcast({
+        type: "SAVE_BACKUP_EVENT",
+        status: "completed",
+        source: "manual",
+        gameId: game.id,
+        gameName: game.name,
+        backup: result.backup,
+      });
+    }
+
+    res.json({
+      success: true,
+      ...result,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post("/games/:id/saves/restore", systemActionLimiter, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const game = games.find((g) => g.id === id);
+    if (!game) {
+      return res.status(404).json({ success: false, message: "Jogo não encontrado" });
+    }
+
+    if (activeGames.has(game.id)) {
+      return res.status(409).json({
+        success: false,
+        message: `Feche "${game.name}" antes de restaurar o save da nuvem para não corromper arquivos em uso.`,
+      });
+    }
+
+    const result = await saveBackupService.restoreGameSave(game, {
+      backupId: req.body?.backupId || null,
+      resolveShortcut,
+    });
+
+    if (!result.success) {
+      return res.status(400).json({
+        success: false,
+        needSetupSql: Boolean(result.needSetupSql),
+        noSavePath: Boolean(result.noSavePath),
+        message: result.message || "Falha ao restaurar save da nuvem.",
+      });
+    }
+
+    res.json({
+      success: true,
+      ...result,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.delete("/games/:id/saves/:backupId", systemActionLimiter, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const backupId = parseInt(req.params.backupId, 10);
+    const game = games.find((g) => g.id === id);
+    if (!game) {
+      return res.status(404).json({ success: false, message: "Jogo não encontrado" });
+    }
+
+    const result = await saveBackupService.deleteGameSaveBackup(game, backupId);
+    if (!result.success) {
+      return res.status(400).json({ success: false, message: result.message });
+    }
+
+    res.json({ success: true, deletedId: result.deletedId });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post("/saves/backup-all", systemActionLimiter, async (req, res) => {
+  try {
+    const storageCheck = await saveBackupService.checkSaveStorageStatus();
+    if (!storageCheck.ready) {
+      return res.status(400).json({
+        success: false,
+        needSetupSql: Boolean(storageCheck.needSetupSql),
+        setupSql: storageCheck.needSetupSql ? saveBackupService.getSetupSql() : undefined,
+        message: storageCheck.error || "Supabase Storage não está pronto.",
+      });
+    }
+
+    const nonSteamGames = games.filter(
+      (g) => saveBackupService.isNonSteamGame(g) && g.saveAutoBackup !== false
+    );
+
+    let backedUp = 0;
+    let skippedUnchanged = 0;
+    let noSaveYet = 0;
+    const errors = [];
+
+    for (const game of nonSteamGames) {
+      try {
+        const resBackup = await saveBackupService.backupGameSave(game, {
+          source: "manual",
+          force: false,
+          maxKeep: automationSettings.maxSaveBackupsPerGame || 5,
+          resolveShortcut,
+        });
+        if (resBackup.success && !resBackup.skipped) {
+          backedUp++;
+        } else if (resBackup.success && resBackup.skipped) {
+          skippedUnchanged++;
+        } else if (resBackup.noSavePath || resBackup.emptySave) {
+          noSaveYet++;
+        } else if (resBackup.message) {
+          errors.push({ game: game.name, error: resBackup.message });
+        }
+      } catch (err) {
+        errors.push({ game: game.name, error: err.message });
+      }
+    }
+
+    res.json({
+      success: true,
+      totalEvaluated: nonSteamGames.length,
+      backedUp,
+      skippedUnchanged,
+      noSaveYet,
+      errors,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
   }
 });
 

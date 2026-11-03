@@ -36,3 +36,13 @@ export function secondsSince(startedAt, now = Date.now()) {
   const diff = Math.floor((now - new Date(startedAt).getTime()) / 1000);
   return diff > 0 ? diff : 0;
 }
+
+/** Formata bytes em KB / MB / GB legíveis. */
+export function formatBytes(bytes) {
+  const b = Number(bytes) || 0;
+  if (b <= 0) return "0 B";
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+  if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}

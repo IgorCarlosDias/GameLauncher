@@ -9,6 +9,7 @@ import LibrarySkeleton from "../components/library/LibrarySkeleton";
 import EmptyLibrary from "../components/library/EmptyLibrary";
 import GameActionsSheet from "../components/library/GameActionsSheet";
 import EditGameSheet from "../components/library/EditGameSheet";
+import SaveManagerSheet from "../components/library/SaveManagerSheet";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 
 import { filterAndSortGames, countByFilter, getAvailableGenres, getRecentGames } from "../lib/games";
@@ -19,9 +20,10 @@ export default function LibraryPage({
   pcStatus,
   onOpenAchievements,
   onOpenStats,
+  onOpenSupabaseSettings,
   onSoftClose,
 }) {
-  const { games, loading, refreshing, rescan, toggleFavorite, updateGame } = library;
+  const { games, loading, refreshing, rescan, toggleFavorite, updateGame, load: reloadLibrary } = library;
   const { activeGames, launchingId, launch, close, dismiss } = activeGamesManager;
 
   // Filtros, Busca e Exibição
@@ -31,9 +33,10 @@ export default function LibraryPage({
   const [sortBy, setSortBy] = useState("default"); // 'default' | 'recent' | 'playtime' | 'az'
   const [viewMode, setViewMode] = useState("grid"); // 'grid' | 'list'
 
-  // Modais de Ações e Edição
+  // Modais de Ações, Edição e Cloud Saves
   const [actionGame, setActionGame] = useState(null);
   const [editingGame, setEditingGame] = useState(null);
+  const [savesGame, setSavesGame] = useState(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [forceKillTarget, setForceKillTarget] = useState(null);
 
@@ -192,6 +195,7 @@ export default function LibraryPage({
         onFavorite={toggleFavorite}
         onEdit={handleOpenEdit}
         onAchievements={onOpenAchievements}
+        onSaves={(g) => setSavesGame(g)}
         onSoftClose={(g) => onSoftClose(g)}
         onForceClose={handleConfirmForceClose}
       />
@@ -202,6 +206,15 @@ export default function LibraryPage({
         onClose={() => setEditingGame(null)}
         onSave={handleSaveEdit}
         onAchievements={onOpenAchievements}
+        onOpenSaves={(g) => setSavesGame(g)}
+      />
+
+      <SaveManagerSheet
+        game={savesGame}
+        running={savesGame ? runningIds.has(savesGame.id) : false}
+        onClose={() => setSavesGame(null)}
+        onUpdated={() => reloadLibrary()}
+        onOpenSupabaseSettings={onOpenSupabaseSettings}
       />
 
       <ConfirmDialog

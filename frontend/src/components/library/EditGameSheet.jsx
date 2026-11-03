@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
-import { Loader2, Search, Trophy } from "lucide-react";
+import { CloudUpload, FolderSearch, Loader2, Search, Trophy } from "lucide-react";
 import Sheet from "../ui/Sheet";
+import { gamesApi } from "../../api";
 import { useCoverSearch } from "../../hooks/useCoverSearch";
 import { useToast } from "../../hooks/useToast";
 import { formatPlayTime } from "../../lib/format";
-import { GENRES, getGameGenre } from "../../lib/games";
+import { GENRES, getGameGenre, getPlatform } from "../../lib/games";
 
-/** Editor de jogo: nome, gênero, tempo jogado e galeria de capas do SteamGridDB. */
-export default function EditGameSheet({ game, saving, onClose, onSave, onAchievements }) {
+/** Editor de jogo: nome, gênero, tempo jogado, pasta de save e galeria de capas do SteamGridDB. */
+export default function EditGameSheet({ game, saving, onClose, onSave, onAchievements, onOpenSaves }) {
   const toast = useToast();
   const covers = useCoverSearch({ toast });
 
@@ -15,12 +16,15 @@ export default function EditGameSheet({ game, saving, onClose, onSave, onAchieve
   const [genre, setGenre] = useState("auto");
   const [playTime, setPlayTime] = useState("");
   const [steamId, setSteamId] = useState("");
+  const [savePath, setSavePath] = useState("");
+  const [detectingSave, setDetectingSave] = useState(false);
   const [query, setQuery] = useState("");
   const [customUrl, setCustomUrl] = useState("");
 
   const { search, reset } = covers;
   const gameId = game?.id;
   const gameName = game?.name;
+  const isLocalGame = getPlatform(game) === "local";
 
   useEffect(() => {
     if (!gameId) return;
@@ -28,6 +32,7 @@ export default function EditGameSheet({ game, saving, onClose, onSave, onAchieve
     setGenre(getGameGenre(game) || "auto");
     setPlayTime(formatPlayTime(game.playTime) || (game.playTime ? `${game.playTime}s` : "0m"));
     setSteamId(game.steamId || "");
+    setSavePath(game.savePath || "");
     setQuery(game.name);
     setCustomUrl("");
     reset();
@@ -36,6 +41,24 @@ export default function EditGameSheet({ game, saving, onClose, onSave, onAchieve
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameId]);
 
+  const handleDetectSave = async () => {
+    if (!gameId) return;
+    setDetectingSave(true);
+    try {
+      const res = await gamesApi.detectSavePath(gameId, false);
+      if (res?.bestPath) {
+        setSavePath(res.bestPath);
+        toast.show("Pasta de save detectada!", "success");
+      } else {
+        toast.show("Nenhuma pasta detectada automaticamente", "info");
+      }
+    } catch {
+      toast.show("Falha ao detectar pasta de save", "error");
+    } finally {
+      setDetectingSave(false);
+    }
+  };
+
   const submit = (coverUrl) =>
     onSave(game.id, {
       customName: name.trim(),
@@ -43,6 +66,7 @@ export default function EditGameSheet({ game, saving, onClose, onSave, onAchieve
       coverUrl: coverUrl || customUrl.trim() || undefined,
       playTime: playTime.trim(),
       steamId: steamId.trim(),
+      ...(isLocalGame ? { savePath: savePath.trim() } : {}),
     });
 
   return (
@@ -53,6 +77,19 @@ export default function EditGameSheet({ game, saving, onClose, onSave, onAchieve
       subtitle={game?.originalName}
       footer={
         <>
+          {isLocalGame && onOpenSaves && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                const target = game;
+                onClose();
+                onOpenSaves(target);
+              }}
+            >
+              <CloudUpload size={16} /> Saves
+            </button>
+          )}
           {(steamId.trim() || game?.steamId) && (
             <button type="button" className="btn btn-secondary" onClick={() => onAchievements(game)}>
               <Trophy size={16} /> Conquistas
@@ -119,6 +156,31 @@ export default function EditGameSheet({ game, saving, onClose, onSave, onAchieve
               autoComplete="off"
             />
           </label>
+
+          {isLocalGame && (
+            <div className="field">
+              <span className="field__label">Pasta de save (Cloud Save Supabase)</span>
+              <div className="field__row">
+                <input
+                  className="field__input"
+                  value={savePath}
+                  onChange={(e) => setSavePath(e.target.value)}
+                  placeholder="Automático (clique na lupa para detectar)"
+                  autoComplete="off"
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-icon-only"
+                  onClick={handleDetectSave}
+                  disabled={detectingSave}
+                  aria-label="Detectar pasta de save"
+                  title="Detectar pasta de save automaticamente"
+                >
+                  {detectingSave ? <Loader2 size={18} className="spin" /> : <FolderSearch size={18} />}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="field">
             <span className="field__label">Capa (SteamGridDB)</span>

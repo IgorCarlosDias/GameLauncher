@@ -10,6 +10,7 @@ import { useRemoteInfo } from "./hooks/useRemoteInfo";
 import { usePower } from "./hooks/usePower";
 import { useTimes } from "./hooks/useTimes";
 import { useAutomationSettings } from "./hooks/useAutomationSettings";
+import { useWebSocket } from "./hooks/useWebSocket";
 
 import AppHeader from "./components/layout/AppHeader";
 import BottomDock from "./components/layout/BottomDock";
@@ -141,6 +142,19 @@ function GameLauncherApp() {
   // 10. Modal de Conquistas Steam
   const [achievementsGame, setAchievementsGame] = useState(null);
 
+  // 11. Eventos em tempo real de Backup Automático de Saves (Supabase Storage)
+  const { subscribe: subscribeWs } = useWebSocket();
+  useEffect(() => {
+    return subscribeWs("SAVE_BACKUP_EVENT", (payload) => {
+      if (payload?.status === "completed") {
+        if (payload.source === "auto") {
+          toast.show(`☁️ Save de "${payload.gameName}" salvo na nuvem!`, "success");
+        }
+        library.load();
+      }
+    });
+  }, [subscribeWs, toast, library]);
+
   // Fechamento suave de jogo em foco via Alt+F4
   const handleSoftCloseGame = useCallback(
     (game) => {
@@ -210,6 +224,7 @@ function GameLauncherApp() {
               setAchievementsGame(game);
             }}
             onOpenStats={() => navigate("stats")}
+            onOpenSupabaseSettings={() => navigate("settings", { tab: "supabase" })}
             onSoftClose={handleSoftCloseGame}
           />
         )}

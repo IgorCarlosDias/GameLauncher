@@ -32,6 +32,7 @@ frontend/dist/
 # =========================
 
 backend/covers/
+backend/save_safety_backups/
 
 
 # =========================

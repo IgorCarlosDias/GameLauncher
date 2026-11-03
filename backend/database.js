@@ -46,7 +46,11 @@ async function initDatabase() {
       play_count INTEGER DEFAULT 0,
       favorite INTEGER DEFAULT 0,
       last_played TEXT,
-      genre TEXT
+      genre TEXT,
+      save_path TEXT,
+      save_auto_backup INTEGER DEFAULT 1,
+      last_save_hash TEXT,
+      last_save_backup_at TEXT
     )
   `);
 
@@ -61,6 +65,10 @@ async function initDatabase() {
     ["resolved_exe", "ALTER TABLE games ADD COLUMN resolved_exe TEXT"],
     ["last_played", "ALTER TABLE games ADD COLUMN last_played TEXT"],
     ["genre", "ALTER TABLE games ADD COLUMN genre TEXT"],
+    ["save_path", "ALTER TABLE games ADD COLUMN save_path TEXT"],
+    ["save_auto_backup", "ALTER TABLE games ADD COLUMN save_auto_backup INTEGER DEFAULT 1"],
+    ["last_save_hash", "ALTER TABLE games ADD COLUMN last_save_hash TEXT"],
+    ["last_save_backup_at", "ALTER TABLE games ADD COLUMN last_save_backup_at TEXT"],
   ];
 
   for (const [col, sql] of migrations) {
@@ -111,6 +119,27 @@ async function initDatabase() {
 
   await dbRun(`CREATE INDEX IF NOT EXISTS idx_achievements_game_id ON achievements(game_id)`);
   await dbRun(`CREATE INDEX IF NOT EXISTS idx_achievements_steam_id ON achievements(steam_id)`);
+
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS save_backups (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      cloud_id INTEGER,
+      game_id INTEGER NOT NULL,
+      game_identifier TEXT NOT NULL,
+      storage_path TEXT NOT NULL UNIQUE,
+      part_count INTEGER DEFAULT 1,
+      file_size INTEGER DEFAULT 0,
+      uncompressed_size INTEGER DEFAULT 0,
+      file_count INTEGER DEFAULT 0,
+      file_hash TEXT NOT NULL,
+      save_path TEXT,
+      source TEXT DEFAULT 'manual',
+      device_name TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
+    )
+  `);
+  await dbRun(`CREATE INDEX IF NOT EXISTS idx_save_backups_game_id ON save_backups(game_id)`);
 }
 
 module.exports = {

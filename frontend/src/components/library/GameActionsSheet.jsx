@@ -1,8 +1,8 @@
-import { Gamepad2, Pencil, Play, Power, Square, Star, Trophy, XSquare } from "lucide-react";
+import { CloudUpload, Gamepad2, Pencil, Play, Power, Square, Star, Trophy, XSquare } from "lucide-react";
 import Sheet from "../ui/Sheet";
 import PlatformBadge from "../ui/PlatformBadge";
 import { getGameGenre, getPlatform } from "../../lib/games";
-import { formatPlayTime } from "../../lib/format";
+import { formatDateTime, formatPlayTime } from "../../lib/format";
 import { useImageCache } from "../../hooks/useImageCache";
 import { vibrate } from "../../lib/haptics";
 
@@ -30,6 +30,7 @@ export default function GameActionsSheet({
   onFavorite,
   onEdit,
   onAchievements,
+  onSaves,
   onSoftClose,
   onForceClose,
 }) {
@@ -78,6 +79,18 @@ export default function GameActionsSheet({
               onClick={act(onFavorite)}
             />
             <Action icon={Pencil} label="Editar jogo" hint="Nome, gênero, capa e Steam AppID" onClick={act(onEdit)} />
+            {getPlatform(current) === "local" && onSaves && (
+              <Action
+                icon={CloudUpload}
+                label="Saves na Nuvem"
+                hint={
+                  current.lastSaveBackupAt
+                    ? `Último backup: ${formatDateTime(current.lastSaveBackupAt)}`
+                    : "Backup e restauração no Supabase"
+                }
+                onClick={act(onSaves)}
+              />
+            )}
             {(current.steamId || current.achievementsTotal > 0) && (
               <Action
                 icon={Trophy}

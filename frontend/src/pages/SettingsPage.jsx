@@ -55,6 +55,8 @@ export default function SettingsPage({
     defaultCloseMode: "force",
     touchpadSensitivity: 2.1,
     volumeStep: 3,
+    autoBackupSaves: true,
+    maxSaveBackupsPerGame: 5,
   });
 
   // Validação da pasta e rede
@@ -76,6 +78,7 @@ export default function SettingsPage({
   const [supabaseStatus, setSupabaseStatus] = useState(null);
   const [_supabaseLoading, setSupabaseLoading] = useState(false);
   const [supabaseSyncing, setSupabaseSyncing] = useState(false);
+  const [backingUpAllSaves, setBackingUpAllSaves] = useState(false);
 
   useEffect(() => {
     loadSettings();
@@ -126,6 +129,8 @@ export default function SettingsPage({
           defaultCloseMode: auto.defaultCloseMode || "force",
           touchpadSensitivity: Number(auto.touchpadSensitivity) || 2.1,
           volumeStep: Number(auto.volumeStep) || 3,
+          autoBackupSaves: auto.autoBackupSaves !== undefined ? Boolean(auto.autoBackupSaves) : true,
+          maxSaveBackupsPerGame: Number(auto.maxSaveBackupsPerGame) || 5,
         });
 
         if (res.data.folderStatus) {
@@ -316,6 +321,43 @@ export default function SettingsPage({
     }
   }
 
+  async function copyCloudSavesSql() {
+    if (triggerHaptic) triggerHaptic(20);
+    try {
+      const res = await axios.get(`${api}/supabase/saves-setup`);
+      if (res.data?.sql) {
+        await navigator.clipboard.writeText(res.data.sql);
+        showToast("📋 Script SQL de Cloud Saves copiado! Cole no SQL Editor do Supabase.", "success");
+      }
+    } catch (err) {
+      showToast(err.response?.data?.message || "Erro ao obter script SQL", "error");
+    }
+  }
+
+  async function triggerBackupAllSaves() {
+    if (triggerHaptic) triggerHaptic(30);
+    setBackingUpAllSaves(true);
+    try {
+      const res = await axios.post(`${api}/saves/backup-all`);
+      if (res.data?.success) {
+        const { backedUp = 0, skippedUnchanged = 0 } = res.data;
+        showToast(
+          `☁️ Cloud Saves: ${backedUp} enviado(s), ${skippedUnchanged} já atualizado(s)!`,
+          "success"
+        );
+        checkSupabaseStatus();
+        if (onReloadGames) onReloadGames();
+      }
+    } catch (err) {
+      showToast(
+        err.response?.data?.message || "Falha ao executar backup em lote dos saves",
+        "error"
+      );
+    } finally {
+      setBackingUpAllSaves(false);
+    }
+  }
+
   // Salvar tudo
   async function handleSave(e) {
     if (e) e.preventDefault();
@@ -346,6 +388,8 @@ export default function SettingsPage({
           defaultCloseMode: form.defaultCloseMode === "soft" ? "soft" : "force",
           touchpadSensitivity: Number(form.touchpadSensitivity) || 2.1,
           volumeStep: Number(form.volumeStep) || 3,
+          autoBackupSaves: Boolean(form.autoBackupSaves),
+          maxSaveBackupsPerGame: Number(form.maxSaveBackupsPerGame) || 5,
         },
       });
 
@@ -1030,6 +1074,55 @@ export default function SettingsPage({
                       📥 Mesclar Dados da Nuvem (Pull)
                     </button>
                   </div>
+
+                  <div className="settings-divider" />
+
+                  <div className="section-card-header" style={{ marginBottom: 10 }}>
+                    <h3 style={{ fontSize: "1rem", marginBottom: 4 }}>💾 Cloud Saves (Jogos Não-Steam)</h3>
+                    <p>
+                      Compacta e envia automaticamente os arquivos de save de jogos locais e emuladores para o bucket privado <code>game-saves</code> no Supabase Storage.
+                    </p>
+                  </div>
+
+                  {supabaseStatus?.savesStorage && (
+                    <div
+                      className={`supabase-status-pill ${
+                        supabaseStatus.savesStorage.ready ? "connected" : "disconnected"
+                      }`}
+                    >
+                      <span className="status-indicator-dot" />
+                      <div>
+                        <strong>
+                          {supabaseStatus.savesStorage.ready
+                            ? "Bucket 'game-saves' Ativo e Pronto"
+                            : "Configuração do Storage de Saves Pendente"}
+                        </strong>
+                        {supabaseStatus.savesStorage.error && (
+                          <p>{supabaseStatus.savesStorage.error}</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="supabase-actions-row">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={triggerBackupAllSaves}
+                      disabled={backingUpAllSaves || !supabaseStatus?.savesStorage?.ready}
+                    >
+                      {backingUpAllSaves
+                        ? "⏳ Enviando Saves…"
+                        : "💾 Backup de Todos os Saves Não-Steam"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={copyCloudSavesSql}
+                    >
+                      📋 Copiar SQL do Bucket de Saves
+                    </button>
+                  </div>
                 </section>
               )}
 
@@ -1052,6 +1145,23 @@ export default function SettingsPage({
                         checked={form.autoDetectGames}
                         onChange={(e) =>
                           setForm((prev) => ({ ...prev, autoDetectGames: e.target.checked }))
+                        }
+                      />
+                      <span className="toggle-slider"></span>
+                    </label>
+                  </div>
+
+                  <div className="form-group-toggle">
+                    <div>
+                      <strong>Backup Automático de Saves Não-Steam ao Fechar</strong>
+                      <p>Envia os saves compactados para o Supabase Storage sempre que houver progresso novo ao sair do jogo.</p>
+                    </div>
+                    <label className="toggle-switch">
+                      <input
+                        type="checkbox"
+                        checked={form.autoBackupSaves}
+                        onChange={(e) =>
+                          setForm((prev) => ({ ...prev, autoBackupSaves: e.target.checked }))
                         }
                       />
                       <span className="toggle-slider"></span>
@@ -1139,6 +1249,29 @@ export default function SettingsPage({
                         }
                       />
                     </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="maxSaveBackupsPerGame">
+                      Versões de Save Mantidas por Jogo na Nuvem
+                    </label>
+                    <input
+                      id="maxSaveBackupsPerGame"
+                      type="number"
+                      min="1"
+                      max="25"
+                      className="form-control"
+                      value={form.maxSaveBackupsPerGame}
+                      onChange={(e) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          maxSaveBackupsPerGame: parseInt(e.target.value, 10) || 5,
+                        }))
+                      }
+                    />
+                    <span className="form-help">
+                      Versões mais antigas são removidas automaticamente para economizar espaço do Supabase Storage (padrão: 5).
+                    </span>
                   </div>
                 </section>
               )}
