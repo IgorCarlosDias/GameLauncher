@@ -35,6 +35,29 @@ Com o **GameLauncher**, basta abrir o app (ou PWA) no celular para navegar pela 
   - Exibição de ícones em alta resolução, nomes, descrições e data/hora exata do desbloqueio.
   - Botão de sincronização sob demanda e suporte a vinculação manual de Steam AppID via modal de edição rápida.
 
+### 💾 Cloud Saves para Jogos Não-Steam & Emuladores (Supabase Storage) (v1.7.0)
+- **☁️ Backup Automático ao Fechar Jogo**: Sincronização silenciosa e imediata dos arquivos de save de jogos locais e emuladores para o **Supabase Storage** (bucket privado `game-saves` protegido por RLS e isolado por usuário).
+- **🧠 Scanner Inteligente de Pastas de Save**:
+  - **Jogos com Steam Emu (RUNE, CODEX, EMPRESS, Goldberg)**: localiza saves em `%PUBLIC%\Documents\Steam\<EMU>`, `%APPDATA%` e pastas de jogos que salvam direto em `AppData\Local` (ex.: *TEKKEN 8*, *Split Fiction*, *Resident Evil 4 Remake*, *Spider-Man 2*).
+  - **Jogos de PC Nativos & Produtoras**: varredura recursiva de `%USERPROFILE%\Saved Games`, `OneDrive\Documentos` e `AppData` (incluindo codinomes como `MK12\Saved` para *Mortal Kombat 1*, `VicariousVisions\THPS` para *Tony Hawk*, `CAPCOM\OnimushaWotS` para *Onimusha* e *Need for Speed Heat*).
+  - **Emuladores de Console**:
+    - **Nintendo Switch (Yuzu / Ryujinx)**: detecta saves individuais com base no TitleID de cada ROM (ex.: `0100152000022000` para *Mario Kart 8 Deluxe*, `0100B3F000BE2000` para *Pokkén Tournament DX*, `010015100B514000` para *Super Mario Wonder*).
+    - **PlayStation 2 (PCSX2)**: backup direto dos Memory Cards virtuais (`.ps2`).
+    - **Nintendo 3DS (Citra)** e **PlayStation 1 (pSX / DuckStation)**: mapeamento de diretórios `sdmc` e cartões virtuais.
+- **📦 Motor ZIP Nativo & Hash SHA-256 Determinístico (`zipArchive.js`)**:
+  - Compactador e descompactador `.zip` puro em Node.js (zero dependências extras), com integridade **CRC-32**, nomes em **UTF-8** e proteção total contra *Zip-Slip*.
+  - Limpeza automática de lixo temporário dentro das pastas de save (`CrashDumps`, `Crashes`, `Logs`, `Screenshots`, `CollectedPSOs`, `.dmp`, `.upipelinecache`).
+  - Assinatura SHA-256 do conteúdo para deduplicação: **pula uploads desnecessários** se não houve progresso desde o último backup.
+- **🧩 Suporte a Saves Grandes (> 44 MB)**: Fatiamento automático em múltiplas partes para compatibilidade com o limite do plano gratuito do Supabase (50 MB), reconstruindo o arquivo completo na restauração.
+- **🛡️ Restauração Segura com Cópia Preventiva**:
+  - Bloqueio de restauração caso o jogo esteja aberto no computador para evitar corrupção.
+  - Criação automática de cópia de segurança local do save atual (`backend/save_safety_backups/`) antes de descompactar a versão da nuvem.
+  - Histórico de versões salvas na nuvem com política de retenção configurável (mantém as últimas 5 versões por jogo).
+- **📱 Painel Completo na Interface**:
+  - Menu **"Saves na Nuvem"** em qualquer jogo não-Steam (`⋯` → *Saves na Nuvem* ou *Editar Jogo* → *Saves*).
+  - Botão **"Backup de Todos os Saves Não-Steam"** na aba Supabase de Configurações.
+  - Botão de 1 clique para copiar o script SQL de configuração do bucket e das tabelas.
+
 ### 🕹️ Controle Remoto do PC Integrado
 - **🖱️ Trackpad Virtual com Rastro Neon (60fps)**: Controle o cursor do mouse na TV deslizando o dedo no celular, com feedback visual de rastro luminoso em `<canvas>`, ondas de toque (ripple), clique esquerdo/direito, duplo clique e rolagem (scroll).
 - **⌨️ Teclado Remoto Completo**: Digite textos, senhas ou pesquisas pelo celular (com opção de **Digitar** sem Enter ou **Enviar ↵** com Enter), além de teclas dedicadas (`Backspace`, `Espaço`, `Tab`, `Enter`, `Esc`, `Alt+Tab`, `Win`, `Win+D` e setas direcionais).
@@ -96,11 +119,12 @@ React 19 + Vite Frontend (Porta 8060)
    │  (Filtro de Sub-rede Local 192.168.0.0/24 + Cache de Capas CacheStorage/IDB)
    ▼
 Node.js + Express Backend (Porta 3060)
-   ├── WebSocket Server (/ws)     ──► Heartbeats, Push de Volume & Jogos Ativos
-   ├── SQLite (better-sqlite3)    ──► Favoritos, Playtime, Capas, Conquistas e Metadados
+   ├── WebSocket Server (/ws)     ──► Heartbeats, Push de Volume, Jogos Ativos & Eventos de Saves
+   ├── SQLite (better-sqlite3)    ──► Favoritos, Playtime, Capas, Conquistas, Saves e Metadados
    ├── Steam Achievements Service ──► Steam Web API + Cache Local + Emuladores (Goldberg, CODEX, RUNE, Tenoke, EMPRESS, FLT)
+   ├── Save Backup Service (ZIP)  ──► Scanner Inteligente, Motor ZIP puro (CRC-32/SHA-256) & Restauração Segura
    ├── SteamGridDB Service        ──► Busca e Download Automático de Capas
-   ├── Supabase Sync (RLS)        ──► Backup Contínuo e Sincronização em Nuvem
+   ├── Supabase Sync & Storage    ──► Sincronização em Nuvem (RLS) + Bucket 'game-saves' para Jogos Não-Steam
    └── syscontrol.exe (C#/Win32)  ──► CoreAudio Daemon (watchvol), IPolicyConfig, SendInput (Mouse/Teclado)
 ```
 
@@ -144,15 +168,23 @@ GameLauncher
 ├── setup-firewall.ps1           # Script PowerShell elevado para regras restritas de firewall
 │
 ├── backend
-│   ├── server.js                # API Express, validações de segurança, scanner e rotas
-│   ├── database.js              # Camada de persistência SQLite (jogos, favoritos, conquistas, playtime)
+│   ├── server.js                # API Express, validações de segurança, rotas de jogos e saves
+│   ├── database.js              # Camada de persistência SQLite (jogos, favoritos, conquistas, saves, playtime)
 │   ├── syscontrol.cs            # Código-fonte do controlador nativo Win32/CoreAudio em C#
 │   ├── syscontrol.exe           # Binário nativo compilado para controle rápido do Windows
+│   ├── lib
+│   │   ├── zipArchive.js        # Motor de compactação e extração ZIP puro com CRC-32 e SHA-256
+│   │   ├── security.js          # Funções puras de segurança, tokens e allowlist de rede
+│   │   └── utils.js             # Sanitização, cálculo de duração e parsers
 │   ├── services
+│   │   ├── saveBackupService.js # Scanner de saves não-Steam, upload/restore em nuvem e retenção
 │   │   ├── steamAchievements.js # Integração Steam Web API, cache local e emuladores (Goldberg, CODEX, RUNE, etc.)
 │   │   ├── steamgriddb.js       # Integração com a API do SteamGridDB
 │   │   └── supabaseSync.js      # Sincronização em nuvem e login autenticado no Supabase
-│   ├── supabase_rls_authenticated.sql # Script SQL para aplicar RLS no Supabase
+│   ├── supabase_game_saves.sql  # Script SQL de criação do bucket game-saves e tabela com RLS
+│   ├── supabase_rls_authenticated.sql # Script SQL completo de RLS para todas as tabelas
+│   ├── test
+│   │   └── saveBackup.test.js   # Suíte de testes automatizados do motor ZIP e serviços de save
 │   ├── covers                   # Cache local das capas baixadas
 │   ├── .env.example
 │   └── package.json
@@ -165,7 +197,9 @@ GameLauncher
     ├── src
     │   ├── components           # Componentes modulares
     │   │   ├── AchievementsModal.jsx  # Modal detalhado de conquistas e progresso
-    │   │   ├── GameActionsSheet.jsx   # Menu de ações rápidas, capas, conquistas e edição de AppID
+    │   │   ├── GameActionsSheet.jsx   # Menu de ações rápidas, capas, conquistas e Cloud Saves
+    │   │   ├── EditGameSheet.jsx      # Editor de jogo com seletor/detector de pasta de save
+    │   │   ├── SaveManagerSheet.jsx   # Gerenciador de Cloud Saves (backup, restore, histórico e status)
     │   │   ├── GameCard.jsx           # Card com badge visual de conquistas e capa
     │   │   ├── GameRow.jsx            # Linha da lista com indicador de troféus
     │   │   └── ...
