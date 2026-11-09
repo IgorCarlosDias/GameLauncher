@@ -68,8 +68,11 @@ describe("isAllowedOrigin", () => {
     assert.equal(isAllowedOrigin("", SERVER), true);
   });
 
-  test("aceita localhost, IP do servidor (qualquer porta), sub-rede e Tailscale", () => {
+  test("aceita localhost (incluindo origens WebView Capacitor Android), IP do servidor, sub-rede e Tailscale", () => {
     assert.equal(isAllowedOrigin("http://localhost:5173", SERVER), true);
+    assert.equal(isAllowedOrigin("http://localhost", SERVER), true);
+    assert.equal(isAllowedOrigin("https://localhost", SERVER), true);
+    assert.equal(isAllowedOrigin("capacitor://localhost", SERVER), true);
     assert.equal(isAllowedOrigin("http://192.168.1.10:8060", SERVER), true);
     assert.equal(isAllowedOrigin("http://192.168.1.77:9999", SERVER), true);
     assert.equal(isAllowedOrigin("http://100.80.1.2:8060", SERVER), true);

@@ -70,3 +70,17 @@ Desktop.ini
 
 dist-release/
 
+
+# =========================
+# Android / Capacitor APK
+# =========================
+
+*.apk
+*.aab
+*.jks
+*.keystore
+frontend/android/.gradle/
+frontend/android/build/
+frontend/android/app/build/
+frontend/android/local.properties
+frontend/android/app/src/main/assets/public/

@@ -25,23 +25,44 @@ import StatsPage from "./pages/StatsPage";
 import SettingsPage from "./pages/SettingsPage";
 import AchievementsModal from "./components/AchievementsModal";
 
-import { API_BASE, hasAuthToken, onUnauthorized } from "./api";
+import { App as CapApp } from "@capacitor/app";
+import { StatusBar, Style as StatusBarStyle } from "@capacitor/status-bar";
+import { consumeTopEscapeHandler } from "./hooks/useEscapeKey";
+import {
+  API_BASE,
+  hasAuthToken,
+  hasServerHost,
+  isNativeApp,
+  onServerConfigChange,
+  onUnauthorized,
+} from "./api";
 import { formatPlayTimeDetailed } from "./lib/format";
 import { haptic } from "./lib/haptics";
 
 function GameLauncherApp() {
   const toast = useToast();
   const { page, settingsTab, navigate } = useRoute();
+  const [apiBase, setApiBase] = useState(() => API_BASE);
 
-  // 0. Autenticação Bearer Token (`gamelauncher_auth_token`)
-  const [authModal, setAuthModal] = useState(() => ({
-    open: !hasAuthToken(),
-    reason: !hasAuthToken() ? "missing_token" : "",
-  }));
+  // 0. Autenticação Bearer Token & Pareamento de IP Host (APK Android / Web)
+  const [authModal, setAuthModal] = useState(() => {
+    const needsSetup = !hasAuthToken() || (isNativeApp() && !hasServerHost());
+    return {
+      open: needsSetup,
+      reason: !hasServerHost() && isNativeApp() ? "connection" : needsSetup ? "missing_token" : "",
+      voluntary: false,
+    };
+  });
 
   useEffect(() => {
     return onUnauthorized(({ reason }) => {
-      setAuthModal({ open: true, reason: reason || "http_401" });
+      setAuthModal({ open: true, reason: reason || "http_401", voluntary: false });
+    });
+  }, []);
+
+  useEffect(() => {
+    return onServerConfigChange((cfg) => {
+      setApiBase(cfg.apiBase);
     });
   }, []);
 
@@ -175,29 +196,99 @@ function GameLauncherApp() {
     [activeGamesManager]
   );
 
-  // Carrega a biblioteca na montagem se já houver token autenticado
+  // Carrega a biblioteca na montagem se já houver host e token configurados
   useEffect(() => {
-    if (hasAuthToken()) {
+    if (hasAuthToken() && hasServerHost()) {
       library.load();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleAuthenticated = useCallback(() => {
-    setAuthModal({ open: false, reason: "" });
-    toast.show("Dispositivo autenticado com sucesso!", "success");
-    library.load();
-    pcStatus.recheck();
-  }, [library, pcStatus, toast]);
+  // Integração nativa Android (Capacitor): barra de status escura e botão físico Voltar
+  const achievementsRef = useRef(achievementsGame);
+  const pageRef = useRef(page);
+
+  useEffect(() => {
+    achievementsRef.current = achievementsGame;
+    pageRef.current = page;
+  }, [achievementsGame, page]);
+
+  useEffect(() => {
+    if (!isNativeApp()) return undefined;
+
+    StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+    StatusBar.setBackgroundColor({ color: "#08080c" }).catch(() => {});
+    StatusBar.setStyle({ style: StatusBarStyle.Dark }).catch(() => {});
+
+    let listenerHandle = null;
+    let cancelled = false;
+
+    CapApp.addListener("backButton", () => {
+      if (consumeTopEscapeHandler()) return;
+      if (achievementsRef.current) {
+        setAchievementsGame(null);
+        return;
+      }
+      if (pageRef.current !== "library") {
+        navigate("library");
+        return;
+      }
+      CapApp.minimizeApp().catch(() => {
+        CapApp.exitApp();
+      });
+    })
+      .then((handle) => {
+        if (cancelled) {
+          handle.remove();
+        } else {
+          listenerHandle = handle;
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      listenerHandle?.remove();
+    };
+  }, [navigate]);
+
+  const openConnectionModal = useCallback(() => {
+    haptic.tap();
+    setAuthModal({ open: true, reason: "connection", voluntary: true });
+  }, []);
+
+  const handleAuthenticated = useCallback(
+    (result) => {
+      setAuthModal({ open: false, reason: "", voluntary: false });
+      toast.show(
+        result?.offlineSaved
+          ? "Conexão salva! O app conectará assim que o PC responder."
+          : "Dispositivo conectado e autenticado!",
+        "success"
+      );
+      if (hasServerHost()) {
+        library.load();
+        pcStatus.recheck();
+      }
+    },
+    [library, pcStatus, toast]
+  );
+
+  const canDismissAuthModal =
+    authModal.voluntary && hasAuthToken() && (!isNativeApp() || hasServerHost());
 
   return (
     <div className="app-layout">
-      {/* Modal de Autenticação por Bearer Token */}
-      <AuthModal
-        open={authModal.open}
-        reason={authModal.reason}
-        onAuthenticated={handleAuthenticated}
-      />
+      {/* Modal de Pareamento de Host e Autenticação por Bearer Token */}
+      {authModal.open && (
+        <AuthModal
+          open={authModal.open}
+          reason={authModal.reason}
+          canDismiss={canDismissAuthModal}
+          onClose={() => setAuthModal({ open: false, reason: "", voluntary: false })}
+          onAuthenticated={handleAuthenticated}
+        />
+      )}
 
       {/* Notificação esférica de início/término de jogo */}
       <SphericalNotification
@@ -219,6 +310,7 @@ function GameLauncherApp() {
         pc={pcStatus}
         onRefresh={library.rescan}
         refreshing={library.refreshing}
+        onOpenConnection={openConnectionModal}
       />
 
       {/* Conteúdo da Página Ativa */}
@@ -262,12 +354,13 @@ function GameLauncherApp() {
 
         {page === "settings" && (
           <SettingsPage
-            api={API_BASE}
+            api={apiBase}
             onBack={() => navigate("library")}
             showToast={toast.show}
             triggerHaptic={haptic}
             initialTab={settingsTab}
             onReloadGames={() => library.load()}
+            onOpenConnection={openConnectionModal}
           />
         )}
       </main>
@@ -296,7 +389,7 @@ function GameLauncherApp() {
       {achievementsGame && (
         <AchievementsModal
           game={achievementsGame}
-          api={API_BASE}
+          api={apiBase}
           onClose={() => setAchievementsGame(null)}
           onOpenSettings={(tab) => {
             setAchievementsGame(null);

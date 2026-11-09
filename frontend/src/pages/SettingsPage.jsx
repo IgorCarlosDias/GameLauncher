@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
-import { setApiToken } from "../api";
+import { getServerConfig, isNativeApp, setApiToken } from "../api";
 
 export default function SettingsPage({
   api,
@@ -9,6 +9,7 @@ export default function SettingsPage({
   triggerHaptic,
   initialTab = "steam",
   onReloadGames,
+  onOpenConnection,
 }) {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [loading, setLoading] = useState(true);
@@ -81,8 +82,13 @@ export default function SettingsPage({
   const [backingUpAllSaves, setBackingUpAllSaves] = useState(false);
 
   useEffect(() => {
-    loadSettings();
-  }, []);
+    if (api) {
+      loadSettings();
+    } else {
+      setLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api]);
 
   async function loadSettings() {
     setLoading(true);
@@ -824,6 +830,26 @@ export default function SettingsPage({
                     <h2>🌐 Rede & Servidor</h2>
                     <p>Configure o endereço IP e as portas para acessar o GameLauncher de outros dispositivos (celular, tablet ou TV).</p>
                   </div>
+
+                  {onOpenConnection && (
+                    <div className="settings-info-box" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+                      <div>
+                        <strong>
+                          {isNativeApp()
+                            ? "📱 Aplicativo Android — Pareamento de Host:"
+                            : "🔗 Conexão deste Dispositivo:"}
+                        </strong>{" "}
+                        Conectado em <code>{getServerConfig().apiBase || "não configurado"}</code>.
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={onOpenConnection}
+                      >
+                        Alterar IP / Token neste Aparelho
+                      </button>
+                    </div>
+                  )}
 
                   <div className="form-row-2">
                     <div className="form-group">

@@ -12,6 +12,7 @@ const FILES_TO_UPDATE = [
   "backend/package.json",
   "frontend/package.json",
   "frontend/src/components/layout/AppHeader.jsx",
+  "frontend/android/app/build.gradle",
 ];
 
 function git(...args) {
@@ -100,11 +101,28 @@ function updateAppHeaderVersion(relPath, nextVersion) {
   }
 }
 
+function updateAndroidGradleVersion(relPath, nextVersion) {
+  const fullPath = path.join(ROOT_DIR, relPath);
+  if (!fs.existsSync(fullPath)) return;
+  const match = String(nextVersion).match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!match) return;
+  const versionCode =
+    Number(match[1]) * 10000 + Number(match[2]) * 100 + Number(match[3]);
+  const raw = fs.readFileSync(fullPath, "utf8");
+  const updated = raw
+    .replace(/(\bversionCode\s+)\d+/, `$1${versionCode}`)
+    .replace(/(\bversionName\s+")[^"]+(")/, `$1${nextVersion}$2`);
+  if (updated !== raw) {
+    fs.writeFileSync(fullPath, updated, "utf8");
+  }
+}
+
 function applyVersionToFiles(nextVersion) {
   updateJsonVersion("package.json", nextVersion);
   updateJsonVersion("backend/package.json", nextVersion);
   updateJsonVersion("frontend/package.json", nextVersion);
   updateAppHeaderVersion("frontend/src/components/layout/AppHeader.jsx", nextVersion);
+  updateAndroidGradleVersion("frontend/android/app/build.gradle", nextVersion);
 }
 
 function main() {

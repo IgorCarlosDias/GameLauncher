@@ -38,6 +38,19 @@
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {
+          const isNative =
+            Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform()) ||
+            window.location.protocol === "capacitor:" ||
+            window.location.protocol === "file:";
+
+          if (isNative) {
+            // No APK nativo os assets já estão empacotados localmente; desregistra SW antigo para evitar cache obsoleto entre updates
+            navigator.serviceWorker.getRegistrations().then((regs) => {
+              regs.forEach((r) => r.unregister());
+            });
+            return;
+          }
+
           navigator.serviceWorker
             .register("/sw.js", { scope: "/" })
             .then((registration) => {

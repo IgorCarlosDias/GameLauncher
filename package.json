@@ -4,7 +4,7 @@
   "devDependencies": {
     "concurrently": "^10.0.6"
   },
-  "version": "1.7.2",
+  "version": "1.8.0",
   "scripts": {
     "dev": "concurrently \"cd backend && node server.js\" \"cd frontend && npm run dev -- --host 0.0.0.0\"",
     "start": "concurrently \"cd backend && node server.js\" \"cd frontend && npm run preview -- --host 0.0.0.0\"",
@@ -12,7 +12,10 @@
     "lint": "cd frontend && npm run lint",
     "install:all": "npm install && cd backend && npm install && cd ../frontend && npm install",
     "version:bump": "node scripts/bump-version.js",
-    "hooks:install": "git config core.hooksPath .githooks"
+    "hooks:install": "git config core.hooksPath .githooks",
+    "apk:sync": "cd frontend && npm run cap:sync",
+    "apk:open": "cd frontend && npm run cap:open",
+    "apk:build": "powershell -NoProfile -ExecutionPolicy Bypass -File ./build-apk.ps1"
   },
   "description": "",
   "main": "index.js",

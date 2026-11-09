@@ -280,6 +280,17 @@ img {
   font-size: 0.62rem;
 }
 
+.status-pill--interactive {
+  cursor: pointer;
+  padding: 2px 6px 2px 0;
+  border-radius: var(--radius-xs);
+  transition: opacity var(--duration-fast) var(--ease-smooth);
+}
+
+.status-pill--interactive:active {
+  opacity: 0.72;
+}
+
 .app-header__actions {
   display: flex;
   align-items: center;
@@ -4810,8 +4821,9 @@ select.field__input option {
 }
 
 .auth-modal-card {
+  position: relative;
   width: 100%;
-  max-width: 390px;
+  max-width: 400px;
   background: var(--bg-glass-strong);
   border: 1px solid var(--border-card);
   border-radius: var(--radius-xl);
@@ -4822,6 +4834,79 @@ select.field__input option {
   align-items: center;
   text-align: center;
   gap: 10px;
+}
+
+.auth-modal-close-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  color: var(--text-secondary);
+}
+
+.auth-field-block {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+
+.auth-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.auth-input--host {
+  padding-right: 12px;
+}
+
+.auth-host-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.auth-host-summary__info {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.auth-host-summary__info strong {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+.auth-host-edit-btn {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--accent-primary);
+  cursor: pointer;
+}
+
+.auth-host-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--accent-cyan);
+  cursor: pointer;
+  margin-top: 2px;
 }
 
 .auth-modal-icon-wrap {

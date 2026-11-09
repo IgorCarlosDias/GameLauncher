@@ -22,8 +22,17 @@ foreach ($bin in @("GameLauncher.exe", "backend\syscontrol.exe")) {
 if (Test-Path $outPath) { Remove-Item $outPath -Recurse -Force }
 New-Item -ItemType Directory -Path $stage | Out-Null
 
-# Arquivos fora do pacote do usuário final
-$exclude = @('^\.github/', '^backend/test/', '^\.gitignore$', '^CONTRIBUTING\.md$', '^SECURITY\.md$')
+# Arquivos fora do pacote do usuário final (inclui projeto Android que é distribuído como .apk separado)
+$exclude = @(
+    '^\.github/',
+    '^backend/test/',
+    '^frontend/android/',
+    '^frontend/capacitor\.config\.json$',
+    '^build-apk\.ps1$',
+    '^\.gitignore$',
+    '^CONTRIBUTING\.md$',
+    '^SECURITY\.md$'
+)
 
 $files = git -c core.quotepath=off ls-files | Where-Object {
     $f = $_

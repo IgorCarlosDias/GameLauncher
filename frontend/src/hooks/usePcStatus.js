@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorMessage, systemApi } from "../api";
+import { errorMessage, hasServerHost, onServerConfigChange, systemApi } from "../api";
 import { haptic } from "../lib/haptics";
 import { useWebSocket, WS_STATE } from "./useWebSocket";
 
@@ -40,6 +40,14 @@ export function usePcStatus({ toast, onOnline }) {
       onOnlineRef.current?.({ recovered: prev === "offline" });
     }
   }, []);
+
+  // Limpa metadados cacheados quando o IP/Host de destino é alterado pelo usuário
+  useEffect(() => {
+    return onServerConfigChange(() => {
+      setInfo(null);
+      applyStatus(hasServerHost() ? "checking" : "offline");
+    });
+  }, [applyStatus]);
 
   // Sincroniza o estado do PC instantaneamente a partir do canal WebSocket
   useEffect(() => {

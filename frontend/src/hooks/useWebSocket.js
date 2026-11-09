@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { buildWsUrl, hasAuthToken, onAuthTokenChange } from "../api";
+import {
+  buildWsUrl,
+  hasAuthToken,
+  hasServerHost,
+  onAuthTokenChange,
+  onServerConfigChange,
+} from "../api";
 
 export const WS_STATE = {
   CONNECTED: "CONNECTED",
@@ -48,8 +54,8 @@ class WebSocketClientManager {
     window.addEventListener("online", this.handleOnline);
     window.addEventListener("offline", this.handleOffline);
 
-    // Reconecta imediatamente sempre que o token de autenticação for atualizado
-    onAuthTokenChange((newToken) => {
+    // Reconecta imediatamente sempre que o token de autenticação ou o endereço do host for atualizado
+    const resetAndReconnect = (canConnect) => {
       if (this.ws) {
         const old = this.ws;
         this.ws = null;
@@ -59,11 +65,20 @@ class WebSocketClientManager {
           // Silencioso
         }
       }
-      if (newToken) {
+      if (canConnect && hasServerHost()) {
         this.scheduleReconnect(true);
       } else {
         this.setState(WS_STATE.DISCONNECTED);
       }
+    };
+
+    onAuthTokenChange((newToken) => {
+      resetAndReconnect(Boolean(newToken));
+    });
+
+    onServerConfigChange(() => {
+      this.lastEventByType.clear();
+      resetAndReconnect(hasAuthToken());
     });
 
     this.connect();
@@ -86,7 +101,7 @@ class WebSocketClientManager {
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
 
-    if (!hasAuthToken()) {
+    if (!hasAuthToken() || !hasServerHost()) {
       this.setState(WS_STATE.DISCONNECTED);
       return;
     }
@@ -98,13 +113,19 @@ class WebSocketClientManager {
       return;
     }
 
+    const wsUrl = buildWsUrl();
+    if (!wsUrl) {
+      this.setState(WS_STATE.DISCONNECTED);
+      return;
+    }
+
     if (this.retryAttempt === 0) {
       this.setState(WS_STATE.CONNECTING);
     }
 
     let socket;
     try {
-      socket = new WebSocket(buildWsUrl());
+      socket = new WebSocket(wsUrl);
     } catch {
       this.scheduleReconnect();
       return;
@@ -156,7 +177,7 @@ class WebSocketClientManager {
       this.ws = null;
       this.stopClientHeartbeat();
       this.setState(WS_STATE.DISCONNECTED);
-      if (hasAuthToken()) {
+      if (hasAuthToken() && hasServerHost()) {
         this.scheduleReconnect();
       }
     };
@@ -164,7 +185,7 @@ class WebSocketClientManager {
 
   scheduleReconnect(immediate = false) {
     clearTimeout(this.reconnectTimer);
-    if (!hasAuthToken()) {
+    if (!hasAuthToken() || !hasServerHost()) {
       this.setState(WS_STATE.DISCONNECTED);
       return;
     }
@@ -222,7 +243,7 @@ class WebSocketClientManager {
   }
 
   handleVisibilityChange() {
-    if (document.hidden || !hasAuthToken()) return;
+    if (document.hidden || !hasAuthToken() || !hasServerHost()) return;
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       this.scheduleReconnect(true);
     } else {
@@ -231,7 +252,7 @@ class WebSocketClientManager {
   }
 
   handleOnline() {
-    if (hasAuthToken()) {
+    if (hasAuthToken() && hasServerHost()) {
       this.scheduleReconnect(true);
     }
   }
@@ -305,7 +326,7 @@ class WebSocketClientManager {
 
   reconnectNow() {
     this.start();
-    if (!hasAuthToken()) return;
+    if (!hasAuthToken() || !hasServerHost()) return;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.send({ action: "GET_STATE", timestamp: Date.now() });
       return;

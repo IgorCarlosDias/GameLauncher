@@ -7,8 +7,79 @@ on:
   workflow_dispatch:
 
 jobs:
+  build-apk:
+    name: Build Android APK (Capacitor)
+    runs-on: ubuntu-latest
+    outputs:
+      tag_name: ${{ steps.meta.outputs.TAG_NAME }}
+      prerelease: ${{ steps.meta.outputs.PRERELEASE }}
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v7
+
+      - name: 🏷️ Determine Tag / Release Name
+        id: meta
+        run: |
+          PKG_VERSION="v$(node -p "require('./package.json').version")"
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${{ github.ref_name }}"
+            if [ "$TAG" != "$PKG_VERSION" ]; then
+              echo "::error::Tag '$TAG' difere da versao do package.json ('$PKG_VERSION'). Atualize a versao antes de criar a tag."
+              exit 1
+            fi
+            if [[ "$TAG" == *-* ]]; then PRERELEASE="true"; else PRERELEASE="false"; fi
+          else
+            TAG="${PKG_VERSION}-build.$(date +'%Y%m%d-%H%M')"
+            PRERELEASE="true"
+          fi
+          echo "TAG_NAME=$TAG" >> "$GITHUB_OUTPUT"
+          echo "PRERELEASE=$PRERELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: ⚙️ Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: ☕ Setup Java JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: 📦 Frontend Install, Lint & Capacitor Sync
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run cap:sync
+
+      - name: 🤖 Compile Signed Release APK
+        working-directory: frontend/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: 📦 Stage APK & Checksum
+        run: |
+          mkdir -p dist-apk
+          APK_FILE="GameLauncher-${{ steps.meta.outputs.TAG_NAME }}-android.apk"
+          cp frontend/android/app/build/outputs/apk/release/app-release.apk "dist-apk/$APK_FILE"
+          (cd dist-apk && sha256sum "$APK_FILE" > "${APK_FILE}.sha256")
+
+      - name: 📤 Upload APK Artifact for Release
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-apk
+          path: |
+            dist-apk/*.apk
+            dist-apk/*.sha256
+
   build-and-release:
-    name: Build, Test, Package and Publish
+    name: Build Windows Host & Publish GitHub Release
+    needs: build-apk
     # Windows é necessário para compilar GameLauncher.exe e syscontrol.exe com o csc.exe do .NET Framework
     runs-on: windows-latest
     permissions:
@@ -28,24 +99,6 @@ jobs:
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
-      - name: 🏷️ Determine Tag / Release Name
-        id: release_meta
-        run: |
-          $pkgVersion = "v" + (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ("${{ github.ref }}" -like "refs/tags/*") {
-            $tag = "${{ github.ref_name }}"
-            if ($tag -ne $pkgVersion) {
-              Write-Error "Tag '$tag' difere da versao do package.json ('$pkgVersion'). Atualize a versao antes de criar a tag."
-              exit 1
-            }
-            $prerelease = if ($tag -match '-') { "true" } else { "false" }
-          } else {
-            $tag = "$pkgVersion-build.$(Get-Date -Format 'yyyyMMdd-HHmm')"
-            $prerelease = "true"
-          }
-          "TAG_NAME=$tag" >> $env:GITHUB_OUTPUT
-          "PRERELEASE=$prerelease" >> $env:GITHUB_OUTPUT
-
       - name: 🧪 Backend Unit Tests
         working-directory: backend
         run: npm test
@@ -60,25 +113,37 @@ jobs:
       - name: 🛠️ Compile native binaries (GameLauncher.exe + syscontrol.exe)
         run: ./build.ps1 -Target All
 
-      - name: 📦 Package portable release
+      - name: 📦 Package portable Windows release
         id: package
-        run: ./.github/scripts/package-release.ps1 -Version "${{ steps.release_meta.outputs.TAG_NAME }}"
+        run: ./.github/scripts/package-release.ps1 -Version "${{ needs.build-apk.outputs.tag_name }}"
+
+      - name: 📥 Download Android APK Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-release-apk
+          path: dist-apk
 
       - name: 📢 Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.release_meta.outputs.TAG_NAME }}
-          name: "GameLauncher ${{ steps.release_meta.outputs.TAG_NAME }}"
+          tag_name: ${{ needs.build-apk.outputs.tag_name }}
+          name: "GameLauncher ${{ needs.build-apk.outputs.tag_name }}"
           files: |
             ${{ steps.package.outputs.zip }}
             ${{ steps.package.outputs.sha }}
+            dist-apk/*.apk
+            dist-apk/*.sha256
           body: |
-            ## 📥 Instalação
-            1. Baixe e extraia `GameLauncher-${{ steps.release_meta.outputs.TAG_NAME }}-win-x64.zip`.
+            ## 💻 Instalação no Windows (PC Host)
+            1. Baixe e extraia `GameLauncher-${{ needs.build-apk.outputs.tag_name }}-win-x64.zip`.
             2. Abra o `GameLauncher.exe` e use **Configurações** para definir a pasta de jogos e as chaves de API.
             3. Na primeira execução, instale as dependências pelo diagnóstico do `gamelauncher-manager.ps1` (opção 8) ou com `npm run install:all`.
 
-            Requisitos: Windows 10/11 e Node.js 20+. Verifique a integridade com o arquivo `.sha256` anexado.
+            ## 📱 Instalação no Android (Aplicativo Remoto)
+            1. Baixe `GameLauncher-${{ needs.build-apk.outputs.tag_name }}-android.apk` no seu smartphone Android.
+            2. Ao abrir o app pela primeira vez, informe o **IP do PC** (rede local Wi-Fi ou Tailscale) e o **API_TOKEN** configurado no computador.
+
+            Requisitos PC: Windows 10/11 e Node.js 20+. Requisitos Mobile: Android 7.0+ (API 24+). Verifique a integridade com os arquivos `.sha256` anexados.
           generate_release_notes: true
           draft: false
-          prerelease: ${{ steps.release_meta.outputs.PRERELEASE }}
+          prerelease: ${{ needs.build-apk.outputs.prerelease }}

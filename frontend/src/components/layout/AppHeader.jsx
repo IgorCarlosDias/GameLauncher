@@ -14,8 +14,8 @@ const WS_STATE_TEXT = {
   DISCONNECTED: "Offline",
 };
 
-export default function AppHeader({ pc, onRefresh, refreshing }) {
-  const host = pc.info?.serverIp || SERVER_HOST;
+export default function AppHeader({ pc, onRefresh, refreshing, onOpenConnection }) {
+  const host = pc.info?.serverIp || SERVER_HOST || "Configurar IP";
   const stateLabel = WS_STATE_TEXT[pc.connectionState] || STATUS_TEXT[pc.status] || "Conectando…";
 
   return (
@@ -25,17 +25,22 @@ export default function AppHeader({ pc, onRefresh, refreshing }) {
         <div className="app-header__text">
           <div className="app-header__title-row">
             <h1 className="app-header__title">GameLauncher</h1>
-            <span className="app-header__version">v1.7.2</span>
+            <span className="app-header__version">v1.8.0</span>
           </div>
-          <p
-            className={`status-pill status-pill--${pc.status}`}
+          <button
+            type="button"
+            className={`status-pill status-pill--${pc.status} ${
+              onOpenConnection ? "status-pill--interactive" : ""
+            }`}
             data-ws-state={pc.connectionState}
             aria-live="polite"
+            onClick={onOpenConnection}
+            title="Configurar IP do PC e Chave de Acesso"
           >
             <span className="status-pill__dot" aria-hidden="true" />
             <span className="status-pill__state">{stateLabel}</span>
             <span className="status-pill__host">{host}</span>
-          </p>
+          </button>
         </div>
       </div>
 
