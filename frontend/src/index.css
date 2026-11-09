@@ -4909,6 +4909,13 @@ select.field__input option {
   margin-top: 2px;
 }
 
+.auth-field-hint {
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--accent-green);
+  margin-top: 2px;
+}
+
 .auth-modal-icon-wrap {
   width: 50px;
   height: 50px;

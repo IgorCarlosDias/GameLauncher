@@ -30,6 +30,13 @@ const { dbRun, dbGet, dbAll, initDatabase } = require("./database");
 const security = require("./lib/security");
 const { verifyTokenTimingSafe, extractRequestToken } = security;
 const {
+  normalizeMacAddress,
+  computeSubnetBroadcast,
+  isVirtualInterfaceName,
+  createMagicPacket,
+  detectWakeOnLanTarget,
+} = require("./lib/wol");
+const {
   sanitizeCoverName,
   buildSafeCoverUrl,
   parseSteamAppsPlaytime,
@@ -228,10 +235,28 @@ app.use((req, res, next) => {
   next();
 });
 
+function getHostWolInfo() {
+  const detected = detectWakeOnLanTarget({
+    networkInterfaces: os.networkInterfaces(),
+    serverIp: SERVER_IP,
+    envMac: process.env.TARGET_MAC || process.env.WOL_MAC || "",
+    envBroadcast: process.env.WOL_BROADCAST || "",
+  });
+  return {
+    mac: detected.mac,
+    broadcastIp: detected.broadcastIp,
+    lanIp: detected.lanIp,
+    interfaceName: detected.interfaceName,
+    source: detected.source,
+    port: 9,
+  };
+}
+
 app.get("/auth/verify", (req, res) => {
   res.json({
     success: true,
     authenticated: true,
+    wol: getHostWolInfo(),
   });
 });
 
@@ -884,11 +909,15 @@ function getLocalNetworkAddresses() {
   const list = [];
   for (const [name, interfaces] of Object.entries(nets)) {
     if (!Array.isArray(interfaces)) continue;
+    const isVirtual = isVirtualInterfaceName(name);
     for (const iface of interfaces) {
       if (iface && (iface.family === "IPv4" || iface.family === 4) && !iface.internal) {
         list.push({
           name,
           address: iface.address,
+          mac: normalizeMacAddress(iface.mac),
+          broadcastIp: computeSubnetBroadcast(iface.address, iface.netmask || "255.255.255.0"),
+          isVirtual,
         });
       }
     }
@@ -972,6 +1001,7 @@ function persistEnvFiles({
   serverIp,
   port,
   frontendPort,
+  targetMac,
   gameFolder,
   steamGridDbKey,
   steamApiKey,
@@ -987,6 +1017,11 @@ function persistEnvFiles({
   const cleanFrontendPort = String(
     Math.max(1, Math.min(65535, parseInt(frontendPort || FRONTEND_PORT, 10) || 8060))
   );
+  const rawTargetMac =
+    targetMac !== undefined
+      ? String(targetMac).trim()
+      : (process.env.TARGET_MAC || process.env.WOL_MAC || "").trim();
+  const cleanTargetMac = rawTargetMac ? normalizeMacAddress(rawTargetMac) : "";
   const cleanFolder = sanitizeEnvValue(gameFolder !== undefined ? gameFolder : GAME_FOLDER);
   const cleanKey = sanitizeEnvValue(
     steamGridDbKey !== undefined && String(steamGridDbKey).trim() !== ""
@@ -1031,6 +1066,7 @@ function persistEnvFiles({
     "",
     "# IP da maquina na rede local",
     `SERVER_IP=${cleanIp}`,
+    `TARGET_MAC=${cleanTargetMac}`,
     "",
     "# Portas do Backend (API) e Frontend (Interface Web)",
     `PORT=${cleanPort}`,
@@ -1068,6 +1104,7 @@ function persistEnvFiles({
     `STEAM_API_KEY=${cleanSteamApiKey}`,
     `STEAM_USER_ID=${cleanSteamUserId}`,
     `SERVER_IP=${cleanIp}`,
+    `TARGET_MAC=${cleanTargetMac}`,
     `PORT=${cleanPort}`,
     `FRONTEND_PORT=${cleanFrontendPort}`,
     `GAME_FOLDER=${cleanFolder}`,
@@ -1096,6 +1133,7 @@ function persistEnvFiles({
   }
 
   process.env.SERVER_IP = cleanIp;
+  process.env.TARGET_MAC = cleanTargetMac;
   process.env.PORT = cleanPort;
   process.env.FRONTEND_PORT = cleanFrontendPort;
   process.env.GAME_FOLDER = cleanFolder;
@@ -1121,6 +1159,7 @@ function persistEnvFiles({
 
   return {
     serverIp: cleanIp,
+    targetMac: cleanTargetMac,
     port: Number(cleanPort),
     frontendPort: Number(cleanFrontendPort),
     gameFolder: cleanFolder,
@@ -2557,10 +2596,13 @@ app.get("/settings", async (req, res) => {
     const supabaseKey = (process.env.SUPABASE_KEY || "").trim();
     const supabasePassword = (process.env.SUPABASE_PASSWORD || "").trim();
 
+    const wolInfo = getHostWolInfo();
+
     res.json({
       success: true,
       env: {
         serverIp: SERVER_IP || "127.0.0.1",
+        targetMac: (process.env.TARGET_MAC || process.env.WOL_MAC || "").trim() || wolInfo.mac || "",
         port: Number(PORT) || 3060,
         frontendPort: Number(FRONTEND_PORT) || 8060,
         apiUrl: `http://${SERVER_IP || "127.0.0.1"}:${PORT || 3060}`,
@@ -2602,6 +2644,7 @@ app.get("/settings", async (req, res) => {
       },
       folderStatus: folderCheck,
       networkInterfaces,
+      wol: wolInfo,
       files: {
         rootEnv: ".env",
         backendEnv: "backend/.env",
@@ -2796,6 +2839,7 @@ app.put("/settings", async (req, res) => {
 
     const savedEnv = persistEnvFiles({
       serverIp: envInput.serverIp !== undefined ? envInput.serverIp : SERVER_IP,
+      targetMac: envInput.targetMac,
       port: envInput.port !== undefined ? envInput.port : PORT,
       frontendPort:
         envInput.frontendPort !== undefined ? envInput.frontendPort : FRONTEND_PORT,
@@ -2849,6 +2893,7 @@ app.put("/settings", async (req, res) => {
       automation: savedAutomation,
       folderStatus,
       networkInterfaces: getLocalNetworkAddresses(),
+      wol: getHostWolInfo(),
     });
   } catch (error) {
     console.error("Erro ao salvar configurações:", error);
@@ -4182,39 +4227,9 @@ app.post("/system/power", systemActionLimiter, async (req, res) => {
 // Wake-on-LAN (Disparo de Magic Packet UDP)
 app.post("/system/wake", systemActionLimiter, (req, res) => {
   const dgram = require("dgram");
-  const targetMac = (req.body?.mac || process.env.TARGET_MAC || process.env.WOL_MAC || "").trim();
-
-  // Função para criar o Magic Packet de 102 bytes
-  function createMagicPacket(macAddress) {
-    const cleanMac = macAddress.replace(/[^0-9A-Fa-f]/g, "");
-    if (cleanMac.length !== 12) {
-      throw new Error("Endereço MAC inválido. Formato esperado: AA:BB:CC:DD:EE:FF");
-    }
-    const macBuffer = Buffer.from(cleanMac, "hex");
-    const magicPacket = Buffer.alloc(102);
-    // 6 bytes de 0xFF
-    magicPacket.fill(0xff, 0, 6);
-    // 16 repetições do MAC
-    for (let i = 0; i < 16; i++) {
-      macBuffer.copy(magicPacket, 6 + i * 6, 0, 6);
-    }
-    return magicPacket;
-  }
-
-  // Tenta resolver o MAC se não tiver sido especificado explicitamente
-  let macToSend = targetMac;
-  if (!macToSend) {
-    const nics = os.networkInterfaces();
-    for (const name of Object.keys(nics)) {
-      for (const net of nics[name]) {
-        if (!net.internal && net.mac && net.mac !== "00:00:00:00:00:00") {
-          macToSend = net.mac;
-          break;
-        }
-      }
-      if (macToSend) break;
-    }
-  }
+  const requestedMac = normalizeMacAddress(req.body?.mac || "");
+  const wolInfo = getHostWolInfo();
+  const macToSend = requestedMac || wolInfo.mac;
 
   if (!macToSend) {
     return res.status(400).json({
@@ -4234,7 +4249,7 @@ app.post("/system/wake", systemActionLimiter, (req, res) => {
 
     client.bind(() => {
       client.setBroadcast(true);
-      const broadcastIp = process.env.WOL_BROADCAST || "255.255.255.255";
+      const broadcastIp = req.body?.broadcastIp || process.env.WOL_BROADCAST || wolInfo.broadcastIp || "255.255.255.255";
       client.send(packet, 0, packet.length, 9, broadcastIp, (err) => {
         client.close();
         if (err) {
@@ -4246,6 +4261,7 @@ app.post("/system/wake", systemActionLimiter, (req, res) => {
           success: true,
           message: `Magic Packet transmitido para ${macToSend}`,
           mac: macToSend,
+          broadcastIp,
         });
       });
     });
@@ -4266,13 +4282,18 @@ wsManager.configure({
   isAllowedClientIp,
   isAllowedOrigin,
   verifyToken: (token) => verifyTokenTimingSafe(token, API_TOKEN),
-  getHostStatusPayload: () => ({
-    status: "online",
-    games: games.length,
-    serverIp: SERVER_IP,
-    port: PORT,
-    frontendPort: FRONTEND_PORT,
-  }),
+  getHostStatusPayload: () => {
+    const wol = getHostWolInfo();
+    return {
+      status: "online",
+      games: games.length,
+      serverIp: SERVER_IP,
+      port: PORT,
+      frontendPort: FRONTEND_PORT,
+      macAddress: wol.mac,
+      broadcastIp: wol.broadcastIp,
+    };
+  },
   getActiveGamesPayload: () => {
     const list = Array.from(activeGames.values());
     return {

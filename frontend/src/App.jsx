@@ -106,6 +106,9 @@ function GameLauncherApp() {
         toast.show("Conexão com o PC restabelecida", "success");
       }
     },
+    onMissingWolMac: () => {
+      setAuthModal({ open: true, reason: "wol_mac", voluntary: true });
+    },
   });
 
   // 4. Configurações de automação

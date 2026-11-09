@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
 import { getServerConfig, isNativeApp, setApiToken } from "../api";
+import { formatMacInput, getWolConfig, syncLearnedWolConfig } from "../lib/wol";
 
 export default function SettingsPage({
   api,
@@ -39,6 +40,7 @@ export default function SettingsPage({
   // Formulário de configurações
   const [form, setForm] = useState({
     serverIp: "",
+    targetMac: "",
     port: 3060,
     frontendPort: 8060,
     gameFolder: "",
@@ -118,6 +120,7 @@ export default function SettingsPage({
 
         setForm({
           serverIp: env.serverIp || "",
+          targetMac: env.targetMac || "",
           port: env.port || 3060,
           frontendPort: env.frontendPort || 8060,
           gameFolder: env.gameFolder || "",
@@ -138,6 +141,10 @@ export default function SettingsPage({
           autoBackupSaves: auto.autoBackupSaves !== undefined ? Boolean(auto.autoBackupSaves) : true,
           maxSaveBackupsPerGame: Number(auto.maxSaveBackupsPerGame) || 5,
         });
+
+        if (res.data.wol?.mac) {
+          syncLearnedWolConfig(res.data.wol);
+        }
 
         if (res.data.folderStatus) {
           setFolderValidation(res.data.folderStatus);
@@ -375,6 +382,7 @@ export default function SettingsPage({
       const res = await axios.put(`${api}/settings`, {
         env: {
           serverIp: String(form.serverIp || "").trim(),
+          targetMac: String(form.targetMac || "").trim(),
           port: Number(form.port) || 3060,
           frontendPort: Number(form.frontendPort) || 8060,
           gameFolder: String(form.gameFolder || "").trim(),
@@ -402,6 +410,9 @@ export default function SettingsPage({
       if (res.data?.success) {
         if (newApiToken) {
           setApiToken(newApiToken, { remember: true });
+        }
+        if (res.data.wol?.mac) {
+          syncLearnedWolConfig(res.data.wol);
         }
         showToast(res.data.message || "Configurações salvas com sucesso!", "success");
         if (onReloadGames) onReloadGames();
@@ -839,7 +850,9 @@ export default function SettingsPage({
                             ? "📱 Aplicativo Android — Pareamento de Host:"
                             : "🔗 Conexão deste Dispositivo:"}
                         </strong>{" "}
-                        Conectado em <code>{getServerConfig().apiBase || "não configurado"}</code>.
+                        Conectado em <code>{getServerConfig().apiBase || "não configurado"}</code>
+                        {" · "}WoL MAC:{" "}
+                        <code>{getWolConfig().mac || "pendente (automático ao conectar)"}</code>.
                       </div>
                       <button
                         type="button"
@@ -877,7 +890,11 @@ export default function SettingsPage({
                                 type="button"
                                 className="suggestion-chip"
                                 onClick={() =>
-                                  setForm((prev) => ({ ...prev, serverIp: iface.address }))
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    serverIp: iface.address,
+                                    targetMac: prev.targetMac || (!iface.isVirtual && iface.mac ? iface.mac : ""),
+                                  }))
                                 }
                                 title={`Usar ${iface.address} (${iface.name})`}
                               >
@@ -923,6 +940,53 @@ export default function SettingsPage({
                         />
                       </div>
                     </div>
+                  </div>
+
+                  <div className="form-group" style={{ marginTop: "14px" }}>
+                    <label className="form-label" htmlFor="targetMac">
+                      Endereço MAC para Wake-on-LAN (TARGET_MAC)
+                    </label>
+                    <input
+                      id="targetMac"
+                      type="text"
+                      className="form-control"
+                      placeholder="Automático pela placa Ethernet física (ex: D8:BB:C1:12:34:56)"
+                      value={form.targetMac}
+                      onChange={(e) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          targetMac: formatMacInput(e.target.value),
+                        }))
+                      }
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                    />
+                    <span className="form-help">
+                      Memorizado automaticamente pelo APK Android para enviar o Magic Packet UDP via Wi-Fi e ligar o PC totalmente desligado. Se deixado em branco, a placa física é detectada sozinha.
+                    </span>
+
+                    {networkInterfaces.some((iface) => iface.mac && !iface.isVirtual) && (
+                      <div className="ip-suggestions-list">
+                        <small>Placas físicas detectadas (clique para fixar o MAC):</small>
+                        <div className="suggestion-chips">
+                          {networkInterfaces
+                            .filter((iface) => iface.mac && !iface.isVirtual)
+                            .map((iface) => (
+                              <button
+                                key={`${iface.name}-${iface.mac}`}
+                                type="button"
+                                className="suggestion-chip"
+                                onClick={() =>
+                                  setForm((prev) => ({ ...prev, targetMac: iface.mac }))
+                                }
+                                title={`Usar MAC ${iface.mac} (${iface.name} — ${iface.address})`}
+                              >
+                                {iface.mac} <span className="chip-name">({iface.name})</span>
+                              </button>
+                            ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="settings-divider" />

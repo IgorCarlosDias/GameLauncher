@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorMessage, hasServerHost, onServerConfigChange, systemApi } from "../api";
+import { errorMessage, hasServerHost, onServerConfigChange } from "../api";
 import { haptic } from "../lib/haptics";
+import { syncLearnedWolConfig, triggerWakeOnLan } from "../lib/wol";
 import { useWebSocket, WS_STATE } from "./useWebSocket";
 
 const WAKE_RETRY_MS = 2500;
@@ -12,7 +13,7 @@ const WAKE_TIMEOUT_MS = 90_000;
  * status:          "checking"  | "online"     | "offline"
  * wakeState:       "idle" | "sending" | "waiting" | "success" | "error"
  */
-export function usePcStatus({ toast, onOnline }) {
+export function usePcStatus({ toast, onOnline, onMissingWolMac }) {
   const { connectionState, subscribe, reconnect } = useWebSocket();
 
   const [status, setStatus] = useState("checking");
@@ -22,10 +23,15 @@ export function usePcStatus({ toast, onOnline }) {
   const statusRef = useRef("checking");
   const wakeStateRef = useRef("idle");
   const onOnlineRef = useRef(onOnline);
+  const onMissingWolMacRef = useRef(onMissingWolMac);
 
   useEffect(() => {
     onOnlineRef.current = onOnline;
   }, [onOnline]);
+
+  useEffect(() => {
+    onMissingWolMacRef.current = onMissingWolMac;
+  }, [onMissingWolMac]);
 
   useEffect(() => {
     wakeStateRef.current = wakeState;
@@ -64,6 +70,12 @@ export function usePcStatus({ toast, onOnline }) {
   useEffect(() => {
     const handleHostData = (payload) => {
       if (!payload) return;
+      if (payload.macAddress) {
+        syncLearnedWolConfig({
+          mac: payload.macAddress,
+          broadcastIp: payload.broadcastIp,
+        });
+      }
       if (payload.serverIp || payload.games !== undefined) {
         setInfo((prev) => ({
           ...prev,
@@ -71,6 +83,7 @@ export function usePcStatus({ toast, onOnline }) {
           serverIp: payload.serverIp || prev?.serverIp,
           port: payload.port || prev?.port,
           frontendPort: payload.frontendPort || prev?.frontendPort,
+          macAddress: payload.macAddress || prev?.macAddress,
           games: payload.games ?? prev?.games,
         }));
       }
@@ -135,13 +148,25 @@ export function usePcStatus({ toast, onOnline }) {
     haptic.confirm();
     setWakeState("sending");
     try {
-      await systemApi.wake();
+      const result = await triggerWakeOnLan();
       setWakeState("waiting");
-      toast.show("Wake-on-LAN enviado. Aguardando o PC ligar…", "info");
+      toast.show(
+        result?.mode === "native_udp"
+          ? `Magic Packet enviado via Wi-Fi (${result.mac}). Aguardando o PC ligar…`
+          : "Wake-on-LAN enviado. Aguardando o PC ligar…",
+        "info"
+      );
     } catch (err) {
+      if (err?.code === "MISSING_WOL_MAC") {
+        setWakeState("idle");
+        haptic.warn();
+        toast.show("Informe o endereço MAC do PC para ligá-lo remotamente.", "warning");
+        onMissingWolMacRef.current?.();
+        return;
+      }
       setWakeState("error");
       haptic.warn();
-      toast.show(errorMessage(err, "Falha ao enviar Wake-on-LAN"), "error");
+      toast.show(errorMessage(err, err?.message || "Falha ao enviar Wake-on-LAN"), "error");
     }
   }, [toast]);
 

@@ -6,7 +6,7 @@ export const systemApi = {
   /** Ping leve e sem autenticação (GET /). Timeout curto para detectar PC offline rápido. */
   ping: () => http.get("/", { timeout: 3500 }).then(data),
   /** Envia o magic packet via relay (ou API principal). */
-  wake: () => wakeHttp.post("/system/wake").then(data),
+  wake: (payload) => wakeHttp.post("/system/wake", payload || {}).then(data),
 
   getStats: () => http.get("/system/stats").then(data),
   getAudio: () => http.get("/system/audio").then(data),

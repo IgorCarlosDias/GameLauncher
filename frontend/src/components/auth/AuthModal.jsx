@@ -4,6 +4,7 @@ import {
   EyeOff,
   KeyRound,
   Loader2,
+  Radio,
   RotateCcw,
   Server,
   ShieldCheck,
@@ -26,6 +27,13 @@ import {
 } from "../../api";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { haptic } from "../../lib/haptics";
+import {
+  formatMacInput,
+  getWolConfig,
+  normalizeMac,
+  setWolConfig,
+  syncLearnedWolConfig,
+} from "../../lib/wol";
 
 function formatServerField(cfg) {
   if (!cfg?.host) return ENV_DEFAULT_HOST || "";
@@ -49,8 +57,15 @@ export default function AuthModal({ open, reason, canDismiss = false, onClose, o
   const [hostInput, setHostInput] = useState(() => formatServerField(getServerConfig()));
   const [editingHost, setEditingHost] = useState(() => {
     const cfg = getServerConfig();
-    return native || reason === "connection" || cfg.isCustom || !cfg.host;
+    return (
+      native ||
+      reason === "connection" ||
+      reason === "wol_mac" ||
+      cfg.isCustom ||
+      !cfg.host
+    );
   });
+  const [macInput, setMacInput] = useState(() => getWolConfig().mac || "");
   const [tokenInput, setTokenInput] = useState(() => getApiToken() || "");
   const [remember, setRemember] = useState(true);
   const [showSecret, setShowSecret] = useState(false);
@@ -64,7 +79,9 @@ export default function AuthModal({ open, reason, canDismiss = false, onClose, o
   if (!open) return null;
 
   const currentCfg = getServerConfig();
-  const isConnectionMode = reason === "connection" || native || editingHost;
+  const savedWol = getWolConfig();
+  const isWolReason = reason === "wol_mac";
+  const isConnectionMode = reason === "connection" || isWolReason || native || editingHost;
 
   async function handleSubmit(e) {
     if (e) e.preventDefault();
@@ -93,6 +110,19 @@ export default function AuthModal({ open, reason, canDismiss = false, onClose, o
         ? `${parsedServer.host}:${parsedServer.port}`
         : parsedServer.host;
       targetBaseUrl = `${parsedServer.protocol}//${authority}`;
+    }
+
+    const trimmedMac = macInput.trim();
+    const normalizedMac = trimmedMac ? normalizeMac(trimmedMac) : "";
+    if (trimmedMac && !normalizedMac) {
+      setError("Endereço MAC inválido. Use 12 caracteres hexadecimais (ex: D8:BB:C1:12:34:56).");
+      haptic.warn();
+      return;
+    }
+    if (isWolReason && !normalizedMac) {
+      setError("Informe o endereço MAC físico da placa de rede do PC para acordá-lo desligado.");
+      haptic.warn();
+      return;
     }
 
     const cleanedToken = tokenInput.trim();
@@ -132,10 +162,28 @@ export default function AuthModal({ open, reason, canDismiss = false, onClose, o
         return;
       }
 
+      const verifyData = await response.json().catch(() => null);
+
       if (parsedServer) {
         setServerConfig(parsedServer);
       }
       setApiToken(cleanedToken, { remember });
+
+      if (normalizedMac && (normalizedMac !== savedWol.mac || isWolReason)) {
+        setWolConfig({
+          mac: normalizedMac,
+          broadcastIp: verifyData?.wol?.broadcastIp || savedWol.broadcastIp || "",
+          source: "manual",
+        });
+      } else if (!normalizedMac && savedWol.source === "manual") {
+        setWolConfig({ mac: "" });
+        if (verifyData?.wol?.mac) {
+          syncLearnedWolConfig(verifyData.wol);
+        }
+      } else if (verifyData?.wol?.mac) {
+        syncLearnedWolConfig(verifyData.wol);
+      }
+
       haptic.success();
       onAuthenticated?.({ token: cleanedToken, offlineSaved: false });
     } catch {
@@ -144,6 +192,13 @@ export default function AuthModal({ open, reason, canDismiss = false, onClose, o
         setServerConfig(parsedServer);
       }
       setApiToken(cleanedToken, { remember });
+      if (normalizedMac) {
+        setWolConfig({
+          mac: normalizedMac,
+          broadcastIp: savedWol.broadcastIp || "",
+          source: "manual",
+        });
+      }
       haptic.confirm();
       onAuthenticated?.({ token: cleanedToken, offlineSaved: true });
     } finally {
@@ -192,56 +247,102 @@ export default function AuthModal({ open, reason, canDismiss = false, onClose, o
         )}
 
         <div className="auth-modal-icon-wrap" aria-hidden="true">
-          {isConnectionMode ? <Wifi size={24} /> : <KeyRound size={24} />}
+          {isWolReason ? (
+            <Radio size={24} />
+          ) : isConnectionMode ? (
+            <Wifi size={24} />
+          ) : (
+            <KeyRound size={24} />
+          )}
         </div>
 
         <h2 id="auth-modal-title" className="auth-modal-title">
-          {isConnectionMode ? "Conectar ao PC Host" : "Chave de Acesso do Host"}
+          {isWolReason
+            ? "Wake-on-LAN (Ligar PC)"
+            : isConnectionMode
+              ? "Conectar ao PC Host"
+              : "Chave de Acesso do Host"}
         </h2>
 
         <p className="auth-modal-desc">
           {reason === "http_401" || reason === "axios_401"
             ? "Sessão não autorizada (401). Confira o IP do computador e o Bearer Token configurado no servidor."
-            : isConnectionMode
-              ? "Informe o IP da rede local (Wi-Fi) ou Tailscale do seu computador e o API_TOKEN do GameLauncher."
-              : "Para proteger seu computador na rede local, insira o API_TOKEN definido nas configurações do servidor."}
+            : isWolReason
+              ? "O PC está desligado e este aparelho ainda não memorizou o endereço MAC dele. Informe o MAC físico da placa de rede (ou conecte uma vez com o PC ligado)."
+              : isConnectionMode
+                ? "Informe o IP da rede local (Wi-Fi) ou Tailscale do seu computador e o API_TOKEN do GameLauncher."
+                : "Para proteger seu computador na rede local, insira o API_TOKEN definido nas configurações do servidor."}
         </p>
 
         <form onSubmit={handleSubmit} className="auth-modal-form">
           {editingHost ? (
-            <div className="auth-field-block">
-              <label className="auth-field-label" htmlFor="auth-host-input">
-                <Server size={13} />
-                <span>Endereço IP do PC (porta padrão {DEFAULT_API_PORT})</span>
-              </label>
-              <div className="auth-input-group">
-                <input
-                  id="auth-host-input"
-                  type="text"
-                  inputMode="url"
-                  className="field__input auth-input auth-input--host"
-                  placeholder={`Ex: 192.168.0.204 ou 100.80.1.2:${DEFAULT_API_PORT}`}
-                  value={hostInput}
-                  onChange={(e) => {
-                    setHostInput(e.target.value);
-                    if (error) setError("");
-                  }}
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                />
+            <>
+              <div className="auth-field-block">
+                <label className="auth-field-label" htmlFor="auth-host-input">
+                  <Server size={13} />
+                  <span>Endereço IP do PC (porta padrão {DEFAULT_API_PORT})</span>
+                </label>
+                <div className="auth-input-group">
+                  <input
+                    id="auth-host-input"
+                    type="text"
+                    inputMode="url"
+                    className="field__input auth-input auth-input--host"
+                    placeholder={`Ex: 192.168.0.204 ou 100.80.1.2:${DEFAULT_API_PORT}`}
+                    value={hostInput}
+                    onChange={(e) => {
+                      setHostInput(e.target.value);
+                      if (error) setError("");
+                    }}
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                  />
+                </div>
+                {!native && currentCfg.isCustom && (
+                  <button
+                    type="button"
+                    className="auth-host-reset-btn"
+                    onClick={handleResetHost}
+                  >
+                    <RotateCcw size={12} />
+                    <span>Usar endereço automático do navegador</span>
+                  </button>
+                )}
               </div>
-              {!native && currentCfg.isCustom && (
-                <button
-                  type="button"
-                  className="auth-host-reset-btn"
-                  onClick={handleResetHost}
-                >
-                  <RotateCcw size={12} />
-                  <span>Usar endereço automático do navegador</span>
-                </button>
-              )}
-            </div>
+
+              <div className="auth-field-block">
+                <label className="auth-field-label" htmlFor="auth-mac-input">
+                  <Radio size={13} />
+                  <span>
+                    MAC da Placa de Rede — Wake-on-LAN{" "}
+                    {isWolReason ? "(obrigatório)" : "(opcional / automático)"}
+                  </span>
+                </label>
+                <div className="auth-input-group">
+                  <input
+                    id="auth-mac-input"
+                    type="text"
+                    className="field__input auth-input auth-input--host"
+                    placeholder="Automático ao conectar (ex: D8:BB:C1:12:34:56)"
+                    value={macInput}
+                    onChange={(e) => {
+                      setMacInput(formatMacInput(e.target.value));
+                      if (error) setError("");
+                    }}
+                    autoFocus={isWolReason}
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                  />
+                </div>
+                {savedWol.mac && savedWol.source === "auto" && macInput === savedWol.mac && (
+                  <span className="auth-field-hint">
+                    ✓ MAC memorizado automaticamente do PC Host ({savedWol.mac})
+                  </span>
+                )}
+              </div>
+            </>
           ) : (
             <div className="auth-host-summary">
               <span className="auth-host-summary__info">
@@ -279,7 +380,7 @@ export default function AuthModal({ open, reason, canDismiss = false, onClose, o
                   setTokenInput(e.target.value);
                   if (error) setError("");
                 }}
-                autoFocus={!editingHost || Boolean(hostInput)}
+                autoFocus={!isWolReason && (!editingHost || Boolean(hostInput))}
                 autoComplete="off"
                 spellCheck={false}
               />
