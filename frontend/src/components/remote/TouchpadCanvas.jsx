@@ -176,23 +176,25 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
 
   function handleTouchStart(e) {
     touchStateRef.current.lastTouchTime = Date.now();
-    if (e.touches.length === 1) {
-      const t = e.touches[0];
+    const touches = e.targetTouches || e.touches;
+    if (touches.length === 1) {
+      const t = touches[0];
       touchStateRef.current.lastX = t.clientX;
       touchStateRef.current.lastY = t.clientY;
       touchStateRef.current.startTime = Date.now();
       touchStateRef.current.moved = false;
       touchStateRef.current.isTouching = true;
       recordTrailPoint(t.clientX, t.clientY, true);
-    } else if (e.touches.length === 2) {
+    } else if (touches.length === 2) {
       touchStateRef.current.moved = true;
     }
   }
 
   function handleTouchMove(e) {
     touchStateRef.current.lastTouchTime = Date.now();
-    if (e.touches.length !== 1) return;
-    const t = e.touches[0];
+    const touches = e.targetTouches || e.touches;
+    if (touches.length !== 1) return;
+    const t = touches[0];
     recordTrailPoint(t.clientX, t.clientY, false);
 
     const sens = Number(sensitivity) || 2.1;

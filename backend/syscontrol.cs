@@ -350,12 +350,40 @@ namespace SysControl {
             Console.WriteLine("{\"sent\":" + sent + ",\"size\":" + Marshal.SizeOf(typeof(INPUT)) + "}");
         }
 
-        static void PressKey(byte vk, bool extended = false) {
+        static void KeyDown(byte vk, bool extended = false) {
             uint flags = extended ? KEYEVENTF_EXTENDEDKEY : 0;
             byte scan = (byte)MapVirtualKey(vk, 0);
             keybd_event(vk, scan, flags, 0);
-            Thread.Sleep(25);
+        }
+
+        static void KeyUp(byte vk, bool extended = false) {
+            uint flags = extended ? KEYEVENTF_EXTENDEDKEY : 0;
+            byte scan = (byte)MapVirtualKey(vk, 0);
             keybd_event(vk, scan, flags | KEYEVENTF_KEYUP, 0);
+        }
+
+        static bool TryResolveVirtualKey(string keyName, out byte vk, out bool extended) {
+            vk = 0;
+            extended = false;
+            switch ((keyName ?? "").ToLowerInvariant().Trim()) {
+                case "backspace": vk = VK_BACK; return true;
+                case "tab": vk = VK_TAB; return true;
+                case "enter": vk = VK_RETURN; return true;
+                case "escape": vk = VK_ESCAPE; return true;
+                case "space": vk = VK_SPACE; return true;
+                case "up": vk = VK_UP; extended = true; return true;
+                case "down": vk = VK_DOWN; extended = true; return true;
+                case "left": vk = VK_LEFT; extended = true; return true;
+                case "right": vk = VK_RIGHT; extended = true; return true;
+                case "win": vk = VK_LWIN; extended = true; return true;
+                default: return false;
+            }
+        }
+
+        static void PressKey(byte vk, bool extended = false) {
+            KeyDown(vk, extended);
+            Thread.Sleep(25);
+            KeyUp(vk, extended);
         }
 
         static void PressCombo(byte vk1, byte vk2, bool ext1 = false) {
@@ -1057,6 +1085,24 @@ namespace SysControl {
                 case "wind":
                     PressCombo(VK_LWIN, 0x44, true);
                     break;
+                case "keydown":
+                    if (args.Length > 1) {
+                        byte vkDown;
+                        bool extDown;
+                        if (TryResolveVirtualKey(args[1], out vkDown, out extDown)) {
+                            KeyDown(vkDown, extDown);
+                        }
+                    }
+                    break;
+                case "keyup":
+                    if (args.Length > 1) {
+                        byte vkUp;
+                        bool extUp;
+                        if (TryResolveVirtualKey(args[1], out vkUp, out extUp)) {
+                            KeyUp(vkUp, extUp);
+                        }
+                    }
+                    break;
                 case "mousemove":
                     if (args.Length >= 3) {
                         int dx = 0, dy = 0;
@@ -1077,6 +1123,22 @@ namespace SysControl {
                         } else {
                             mouse_event(MOUSEEVENTF_MOVE, dx, dy, 0, 0);
                         }
+                    }
+                    break;
+                case "mousedown":
+                    string downBtn = args.Length > 1 ? args[1].ToLowerInvariant() : "left";
+                    if (downBtn == "right") {
+                        mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0);
+                    } else {
+                        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+                    }
+                    break;
+                case "mouseup":
+                    string upBtn = args.Length > 1 ? args[1].ToLowerInvariant() : "left";
+                    if (upBtn == "right") {
+                        mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0);
+                    } else {
+                        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
                     }
                     break;
                 case "mouseclick":

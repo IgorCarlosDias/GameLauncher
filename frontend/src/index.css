@@ -1558,8 +1558,9 @@ img {
   }
 }
 
-/* Clique mecânico realista (pressionado) */
-.real-mouse-btn:active:not(:disabled) {
+/* Clique mecânico realista (pressionado / segurado com persistência) */
+.real-mouse-btn:active:not(:disabled),
+.real-mouse-btn.is-holding:not(:disabled) {
   transform: translateY(2px) scale(0.985);
   background: linear-gradient(180deg, #12121c 0%, #0c0c14 100%);
   border-color: rgba(6, 182, 212, 0.6);
@@ -1567,13 +1568,25 @@ img {
               0 0 14px rgba(6, 182, 212, 0.3);
 }
 
-.real-mouse-btn:active:not(:disabled) .real-mouse-btn-indicator {
+.real-mouse-btn:active:not(:disabled) .real-mouse-btn-indicator,
+.real-mouse-btn.is-holding:not(:disabled) .real-mouse-btn-indicator {
   background: var(--accent-cyan);
   box-shadow: 0 0 10px rgba(6, 182, 212, 0.8);
 }
 
-.real-mouse-btn:active:not(:disabled) .real-mouse-icon-active {
+.real-mouse-btn:active:not(:disabled) .real-mouse-icon-active,
+.real-mouse-btn.is-holding:not(:disabled) .real-mouse-icon-active {
   color: var(--accent-cyan);
+}
+
+.btn.is-holding:not(:disabled) {
+  transform: translateY(1px) scale(0.98);
+  border-color: rgba(6, 182, 212, 0.65);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.65),
+              0 0 12px rgba(6, 182, 212, 0.28);
+  color: var(--text-primary);
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 /* Estado desabilitado (computador offline) */

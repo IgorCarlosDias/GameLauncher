@@ -22,6 +22,7 @@ import {
 import { systemApi } from "../../api";
 import { haptic } from "../../lib/haptics";
 import { useToast } from "../../hooks/useToast";
+import { usePersistentHold } from "../../hooks/useLongPress";
 
 export default function RemoteControls({
   audio,
@@ -71,6 +72,36 @@ export default function RemoteControls({
       // Silencioso
     }
   }
+
+  const backspaceHold = usePersistentHold({
+    enabled: Boolean(pcOnline),
+    onDown: () => {
+      systemApi.keyDown("backspace", false).catch(() => {
+        toast.show("Falha ao enviar tecla", "error");
+      });
+    },
+    onKeepAlive: () => {
+      systemApi.keyDown("backspace", true).catch(() => {});
+    },
+    onUp: () => {
+      systemApi.keyUp("backspace").catch(() => {});
+    },
+    onFallbackClick: () => handleKey("backspace", "Backspace"),
+  });
+
+  const leftMouseHold = usePersistentHold({
+    enabled: Boolean(pcOnline),
+    onDown: () => {
+      systemApi.mouseDown("left", false).catch(() => {});
+    },
+    onKeepAlive: () => {
+      systemApi.mouseDown("left", true).catch(() => {});
+    },
+    onUp: () => {
+      systemApi.mouseUp("left").catch(() => {});
+    },
+    onFallbackClick: () => handleMouseClick("left"),
+  });
 
   async function handleScroll(delta) {
     haptic.tap();
@@ -356,9 +387,10 @@ export default function RemoteControls({
         <div className="shortcut-buttons-grid mt-2">
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => handleKey("backspace", "Backspace")}
+            className={`btn btn-secondary btn-sm ${backspaceHold.holding ? "is-holding" : ""}`}
+            {...backspaceHold.handlers}
             disabled={!pcOnline}
+            title="Backspace (Segure para apagar continuamente)"
           >
             <Delete size={15} /> <span>Apagar</span>
           </button>
@@ -398,9 +430,10 @@ export default function RemoteControls({
         <div className="mouse-buttons-grid">
           <button
             type="button"
-            className="btn btn-secondary mouse-btn"
-            onClick={() => handleMouseClick("left")}
+            className={`btn btn-secondary mouse-btn ${leftMouseHold.holding ? "is-holding" : ""}`}
+            {...leftMouseHold.handlers}
             disabled={!pcOnline}
+            title="Clique Esquerdo (Segure para manter pressionado)"
           >
             Clique Esq.
           </button>

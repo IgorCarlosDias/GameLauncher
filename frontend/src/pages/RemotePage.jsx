@@ -5,6 +5,7 @@ import TouchpadCanvas from "../components/remote/TouchpadCanvas";
 import RemoteControls from "../components/remote/RemoteControls";
 import { systemApi } from "../api";
 import { haptic } from "../lib/haptics";
+import { usePersistentHold } from "../hooks/useLongPress";
 
 export default function RemotePage({
   audio,
@@ -31,6 +32,20 @@ export default function RemotePage({
       // Silencioso
     }
   }
+
+  const leftMouseHold = usePersistentHold({
+    enabled: Boolean(pcOnline),
+    onDown: () => {
+      systemApi.mouseDown("left", false).catch(() => {});
+    },
+    onKeepAlive: () => {
+      systemApi.mouseDown("left", true).catch(() => {});
+    },
+    onUp: () => {
+      systemApi.mouseUp("left").catch(() => {});
+    },
+    onFallbackClick: () => handleMouseClick("left"),
+  });
 
   async function handleMouseScroll(delta) {
     if (!pcOnline) return;
@@ -89,10 +104,10 @@ export default function RemotePage({
           <div className="real-mouse-deck" role="group" aria-label="Botões do Mouse">
             <button
               type="button"
-              className="real-mouse-btn real-mouse-btn--left"
-              onClick={() => handleMouseClick("left")}
+              className={`real-mouse-btn real-mouse-btn--left ${leftMouseHold.holding ? "is-holding" : ""}`}
+              {...leftMouseHold.handlers}
               disabled={!pcOnline}
-              title="Botão Esquerdo do Mouse"
+              title="Botão Esquerdo do Mouse (Segure para manter pressionado)"
               aria-label="Botão Esquerdo do Mouse"
             >
               <div className="real-mouse-btn-indicator" aria-hidden="true" />

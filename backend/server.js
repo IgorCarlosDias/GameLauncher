@@ -198,7 +198,7 @@ const apiLimiter = rateLimit({
   max: 1200,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req) => req.path === "/system/mouse",
+  skip: (req) => req.path === "/system/mouse" || req.path === "/system/key",
 });
 
 const systemActionLimiter = rateLimit({
@@ -260,9 +260,16 @@ app.get("/auth/verify", (req, res) => {
   });
 });
 
-// Logger de requisições (ignora spam de mousemove e polling frequente no console)
+// Logger de requisições (ignora spam de mousemove, keepalives de teclas seguradas e polling frequente no console)
 app.use((req, res, next) => {
-  if (req.url !== "/system/mouse" && req.url !== "/system/active-game" && req.url !== "/system/stats" && req.url !== "/system/display") {
+  const isKeyRepeatKeepalive = req.url === "/system/key" && req.body?.repeat;
+  if (
+    req.url !== "/system/mouse" &&
+    !isKeyRepeatKeepalive &&
+    req.url !== "/system/active-game" &&
+    req.url !== "/system/stats" &&
+    req.url !== "/system/display"
+  ) {
     console.log(`[${new Date().toLocaleTimeString()}] ${req.method} ${req.url}`);
   }
   next();
@@ -283,7 +290,17 @@ let automationSettings = { ...DEFAULT_AUTOMATION_SETTINGS };
 
 const COVER_FOLDER = path.join(__dirname, "covers");
 const SYSCONTROL_BIN = path.join(__dirname, "syscontrol.exe");
+const SYSCONTROL_NEW_BIN = path.join(__dirname, "syscontrol_new.exe");
 const PLAYTIME_JSON_PATH = path.join(__dirname, "playtime.json");
+
+if (fs.existsSync(SYSCONTROL_NEW_BIN)) {
+  try {
+    fs.copyFileSync(SYSCONTROL_NEW_BIN, SYSCONTROL_BIN);
+    fs.unlinkSync(SYSCONTROL_NEW_BIN);
+  } catch {
+    // Se syscontrol.exe estiver em uso no momento, runSysControl usa SYSCONTROL_NEW_BIN diretamente
+  }
+}
 
 if (!fs.existsSync(COVER_FOLDER)) {
   fs.mkdirSync(COVER_FOLDER, { recursive: true });
@@ -316,7 +333,11 @@ const ALLOWED_SYSCONTROL_ACTIONS = new Set([
   "right",
   "win",
   "wind",
+  "keydown",
+  "keyup",
   "mousemove",
+  "mousedown",
+  "mouseup",
   "mouseclick",
   "mousescroll",
   "typetext",
@@ -346,8 +367,9 @@ function runSysControl(action, ...params) {
         .filter((p) => p !== undefined && p !== null && p !== "")
         .map((p) => String(p)),
     ];
+    const binToRun = fs.existsSync(SYSCONTROL_NEW_BIN) ? SYSCONTROL_NEW_BIN : SYSCONTROL_BIN;
     execFile(
-      SYSCONTROL_BIN,
+      binToRun,
       args,
       { encoding: "utf8", windowsHide: true },
       (err, stdout, stderr) => {
@@ -4098,7 +4120,7 @@ app.post("/system/media", async (req, res) => {
   }
 });
 
-// Touchpad Virtual (Mover cursor com fila coalescida, Clique esquerdo/direito/duplo, Scroll)
+// Touchpad Virtual (Mover cursor com fila coalescida, Clique/Segurar esquerdo/direito/duplo, Scroll)
 let pendingMouseDx = 0;
 let pendingMouseDy = 0;
 let flushingMouse = false;
@@ -4118,6 +4140,53 @@ async function flushMouseMove() {
   flushingMouse = false;
 }
 
+let mouseButtonChain = Promise.resolve();
+function enqueueMouseButtonOp(fn) {
+  mouseButtonChain = mouseButtonChain.then(fn, fn);
+  return mouseButtonChain;
+}
+
+const MOUSE_HOLD_SAFETY_MS = 3500;
+const mouseHoldState = {
+  left: { held: false, downAt: 0, safetyTimer: null },
+  right: { held: false, downAt: 0, safetyTimer: null },
+};
+
+function releaseMouseButtonHold(btn) {
+  const st = mouseHoldState[btn];
+  if (!st) return Promise.resolve();
+  if (st.safetyTimer) {
+    clearTimeout(st.safetyTimer);
+    st.safetyTimer = null;
+  }
+  const wasHeld = st.held;
+  const downAt = st.downAt;
+  st.held = false;
+  st.downAt = 0;
+
+  return enqueueMouseButtonOp(async () => {
+    if (wasHeld) {
+      const elapsed = Date.now() - downAt;
+      if (elapsed < 25) {
+        await new Promise((r) => setTimeout(r, 25 - elapsed));
+      }
+    }
+    await runSysControl("mouseup", btn);
+  });
+}
+
+function refreshMouseHoldSafety(btn) {
+  const st = mouseHoldState[btn];
+  if (!st) return;
+  if (st.safetyTimer) clearTimeout(st.safetyTimer);
+  st.safetyTimer = setTimeout(() => {
+    st.safetyTimer = null;
+    if (st.held) {
+      releaseMouseButtonHold(btn).catch(() => {});
+    }
+  }, MOUSE_HOLD_SAFETY_MS);
+}
+
 app.post("/system/mouse", async (req, res) => {
   const { action, dx = 0, dy = 0, button = "left", delta = 0 } = req.body || {};
   try {
@@ -4126,9 +4195,32 @@ app.post("/system/mouse", async (req, res) => {
       pendingMouseDy += Number(dy) || 0;
       flushMouseMove();
       return res.json({ success: true });
+    } else if (action === "down") {
+      const safeButton = button === "right" ? "right" : "left";
+      const st = mouseHoldState[safeButton];
+      refreshMouseHoldSafety(safeButton);
+      if (!st.held) {
+        st.held = true;
+        st.downAt = Date.now();
+        await enqueueMouseButtonOp(() => runSysControl("mousedown", safeButton));
+      }
+      return res.json({ success: true, held: true, button: safeButton });
+    } else if (action === "up") {
+      const safeButton = button === "right" ? "right" : "left";
+      await releaseMouseButtonHold(safeButton);
+      return res.json({ success: true, held: false, button: safeButton });
     } else if (action === "click") {
       const safeButton = button === "right" ? "right" : button === "double" ? "double" : "left";
-      await runSysControl("mouseclick", safeButton);
+      if (safeButton === "left" || safeButton === "right") {
+        const st = mouseHoldState[safeButton];
+        if (st.safetyTimer) {
+          clearTimeout(st.safetyTimer);
+          st.safetyTimer = null;
+        }
+        st.held = false;
+        st.downAt = 0;
+      }
+      await enqueueMouseButtonOp(() => runSysControl("mouseclick", safeButton));
     } else if (action === "scroll") {
       await runSysControl("mousescroll", String(Math.round(Number(delta) || 0)));
     } else {
@@ -4140,7 +4232,7 @@ app.post("/system/mouse", async (req, res) => {
   }
 });
 
-// Teclado Virtual e Teclas de Ação Rápida
+// Teclado Virtual e Teclas de Ação Rápida (com suporte a persistência / segurar tecla)
 const VALID_KEYS = new Set([
   "alttab",
   "altf4",
@@ -4157,14 +4249,146 @@ const VALID_KEYS = new Set([
   "wind",
 ]);
 
+const HOLDABLE_KEYS = new Set([
+  "backspace",
+  "space",
+  "enter",
+  "tab",
+  "escape",
+  "up",
+  "down",
+  "left",
+  "right",
+  "win",
+]);
+
+const KEY_REPEAT_INITIAL_DELAY_MS = 260;
+const KEY_REPEAT_INTERVAL_MS = 55;
+const KEY_HOLD_SAFETY_MS = 3500;
+
+let keyActionChain = Promise.resolve();
+function enqueueKeyOp(fn) {
+  keyActionChain = keyActionChain.then(fn, fn);
+  return keyActionChain;
+}
+
+const keyHoldStates = new Map();
+let keyHoldSessionSeq = 0;
+
+function getOrCreateKeyHoldState(key) {
+  if (!keyHoldStates.has(key)) {
+    keyHoldStates.set(key, {
+      held: false,
+      downAt: 0,
+      sessionId: 0,
+      repeatTimer: null,
+      safetyTimer: null,
+    });
+  }
+  return keyHoldStates.get(key);
+}
+
+function stopKeyHoldTimers(st) {
+  if (st.repeatTimer) {
+    clearTimeout(st.repeatTimer);
+    st.repeatTimer = null;
+  }
+  if (st.safetyTimer) {
+    clearTimeout(st.safetyTimer);
+    st.safetyTimer = null;
+  }
+}
+
+function releaseKeyHold(key) {
+  const st = getOrCreateKeyHoldState(key);
+  const wasHeld = st.held;
+  const downAt = st.downAt;
+  st.held = false;
+  st.downAt = 0;
+  st.sessionId = ++keyHoldSessionSeq;
+  stopKeyHoldTimers(st);
+
+  return enqueueKeyOp(async () => {
+    if (wasHeld) {
+      const elapsed = Date.now() - downAt;
+      if (elapsed < 25) {
+        await new Promise((r) => setTimeout(r, 25 - elapsed));
+      }
+    }
+    await runSysControl("keyup", key);
+  });
+}
+
+function refreshKeyHoldSafety(key) {
+  const st = getOrCreateKeyHoldState(key);
+  if (st.safetyTimer) clearTimeout(st.safetyTimer);
+  st.safetyTimer = setTimeout(() => {
+    st.safetyTimer = null;
+    if (st.held) {
+      releaseKeyHold(key).catch(() => {});
+    }
+  }, KEY_HOLD_SAFETY_MS);
+}
+
+function scheduleKeyTypematicRepeat(key, sessionId, delayMs) {
+  const st = getOrCreateKeyHoldState(key);
+  if (!st.held || st.sessionId !== sessionId) return;
+  if (st.repeatTimer) clearTimeout(st.repeatTimer);
+
+  st.repeatTimer = setTimeout(() => {
+    st.repeatTimer = null;
+    if (!st.held || st.sessionId !== sessionId) return;
+    enqueueKeyOp(async () => {
+      if (!st.held || st.sessionId !== sessionId) return;
+      await runSysControl("keydown", key);
+    }).finally(() => {
+      if (st.held && st.sessionId === sessionId) {
+        scheduleKeyTypematicRepeat(key, sessionId, KEY_REPEAT_INTERVAL_MS);
+      }
+    });
+  }, delayMs);
+}
+
 app.post("/system/key", async (req, res) => {
-  const { key } = req.body || {};
+  const { key, action = "press" } = req.body || {};
   try {
     if (!VALID_KEYS.has(key)) {
       return res.status(400).json({ success: false, message: "Tecla inválida" });
     }
-    await runSysControl(key);
-    res.json({ success: true, key });
+
+    const safeAction = String(action || "press").toLowerCase();
+
+    if (safeAction === "down" && HOLDABLE_KEYS.has(key)) {
+      const st = getOrCreateKeyHoldState(key);
+      refreshKeyHoldSafety(key);
+      if (!st.held) {
+        st.held = true;
+        st.downAt = Date.now();
+        const sessionId = ++keyHoldSessionSeq;
+        st.sessionId = sessionId;
+        await enqueueKeyOp(() => runSysControl("keydown", key));
+        if (st.held && st.sessionId === sessionId) {
+          scheduleKeyTypematicRepeat(key, sessionId, KEY_REPEAT_INITIAL_DELAY_MS);
+        }
+      }
+      return res.json({ success: true, key, action: "down", held: true });
+    }
+
+    if (safeAction === "up" && HOLDABLE_KEYS.has(key)) {
+      await releaseKeyHold(key);
+      return res.json({ success: true, key, action: "up", held: false });
+    }
+
+    if (HOLDABLE_KEYS.has(key)) {
+      const st = getOrCreateKeyHoldState(key);
+      st.held = false;
+      st.downAt = 0;
+      st.sessionId = ++keyHoldSessionSeq;
+      stopKeyHoldTimers(st);
+    }
+
+    await enqueueKeyOp(() => runSysControl(key));
+    res.json({ success: true, key, action: "press" });
   } catch (error) {
     console.error("Erro tecla:", error);
     res.status(500).json({ success: false, message: error.message });

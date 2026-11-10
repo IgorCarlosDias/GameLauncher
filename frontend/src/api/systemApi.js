@@ -20,10 +20,16 @@ export const systemApi = {
 
   media: (action) => http.post("/system/media", { action }).then(data),
   key: (key) => http.post("/system/key", { key }).then(data),
+  keyDown: (key, repeat = false) =>
+    http.post("/system/key", { key, action: "down", repeat }).then(data),
+  keyUp: (key) => http.post("/system/key", { key, action: "up" }).then(data),
   typeText: (text, submitEnter = false) =>
     http.post("/system/keyboard", { text, submitEnter }).then(data),
 
   mouseMove: (dx, dy) => http.post("/system/mouse", { action: "move", dx, dy }),
+  mouseDown: (button = "left", repeat = false) =>
+    http.post("/system/mouse", { action: "down", button, repeat }),
+  mouseUp: (button = "left") => http.post("/system/mouse", { action: "up", button }),
   mouseClick: (button = "left") => http.post("/system/mouse", { action: "click", button }),
   mouseScroll: (delta) => http.post("/system/mouse", { action: "scroll", delta }),
 
