@@ -122,6 +122,7 @@ class ConnectionManager {
     this.getActiveGamesPayload = () => ({ activeGames: [], activeGame: null });
     this.getSystemStatsPayload = () => null;
     this.getDisplayPayload = async () => null;
+    this.getPowerSchedulePayload = () => null;
     this.getVolumeStep = () => 3;
 
     // Estado atual de áudio sincronizado com o Windows
@@ -161,6 +162,7 @@ class ConnectionManager {
     this.getActiveGamesPayload = options.getActiveGamesPayload || this.getActiveGamesPayload;
     this.getSystemStatsPayload = options.getSystemStatsPayload || this.getSystemStatsPayload;
     this.getDisplayPayload = options.getDisplayPayload || this.getDisplayPayload;
+    this.getPowerSchedulePayload = options.getPowerSchedulePayload || this.getPowerSchedulePayload;
     this.getVolumeStep = options.getVolumeStep || this.getVolumeStep;
 
     this.startHeartbeat();
@@ -437,6 +439,11 @@ class ConnectionManager {
         stats: statsInfo,
       });
     }
+
+    this.send(clientId, {
+      type: "POWER_UPDATE",
+      schedule: this.getPowerSchedulePayload(),
+    });
 
     // Se a lista de dispositivos de áudio ainda estiver vazia, carrega em background sem bloquear
     if (this.audioState.devices.length === 0) {
@@ -839,6 +846,17 @@ class ConnectionManager {
     this.broadcast({
       type: "DISPLAY_UPDATE",
       ...displayPayload,
+    });
+  }
+
+  /**
+   * Notifica todos os clientes conectados sobre programação ou cancelamento de energia (Sleep/Desligar/Reiniciar).
+   */
+  broadcastPowerSchedule(schedule) {
+    if (this.clients.size === 0) return;
+    this.broadcast({
+      type: "POWER_UPDATE",
+      schedule: schedule || null,
     });
   }
 }

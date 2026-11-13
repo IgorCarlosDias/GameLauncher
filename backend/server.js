@@ -47,6 +47,12 @@ const {
   sanitizeEnvValue,
   maskSecretHint,
 } = require("./lib/utils");
+const {
+  resolveSleepTimerSeconds,
+  createPowerSchedule,
+  getActiveScheduleSnapshot,
+  formatPowerDurationPt,
+} = require("./lib/powerTimer");
 // Helper para carregar serviço de conquistas com resolução dinâmica sem travar em cache antigo
 const getSteamAchievementsService = () => {
   try {
@@ -4412,36 +4418,121 @@ app.post("/system/keyboard", async (req, res) => {
   }
 });
 
-// Controle de Energia (Suspender, Desligar, Reiniciar, Cancelar)
+let activePowerSchedule = null;
+let powerScheduleClearTimer = null;
+
+function getPowerScheduleState() {
+  const snapshot = getActiveScheduleSnapshot(activePowerSchedule);
+  if (!snapshot) {
+    activePowerSchedule = null;
+    if (powerScheduleClearTimer) {
+      clearTimeout(powerScheduleClearTimer);
+      powerScheduleClearTimer = null;
+    }
+  }
+  return snapshot;
+}
+
+function setPowerScheduleState(schedule) {
+  if (powerScheduleClearTimer) {
+    clearTimeout(powerScheduleClearTimer);
+    powerScheduleClearTimer = null;
+  }
+  activePowerSchedule = schedule || null;
+  const snapshot = getPowerScheduleState();
+  if (snapshot) {
+    const delayMs = Math.min(2147483647, Math.max(1000, snapshot.targetAt - Date.now() + 5000));
+    powerScheduleClearTimer = setTimeout(() => {
+      activePowerSchedule = null;
+      powerScheduleClearTimer = null;
+      wsManager.broadcastPowerSchedule(null);
+    }, delayMs);
+    if (typeof powerScheduleClearTimer.unref === "function") {
+      powerScheduleClearTimer.unref();
+    }
+  }
+  wsManager.broadcastPowerSchedule(snapshot);
+  return snapshot;
+}
+
+function runShutdownExe(args) {
+  return new Promise((resolve, reject) => {
+    execFile("shutdown.exe", args, { windowsHide: true }, (error, stdout, stderr) => {
+      if (error) {
+        error.stdout = stdout;
+        error.stderr = stderr;
+        return reject(error);
+      }
+      resolve({ stdout, stderr });
+    });
+  });
+}
+
+async function abortWindowsShutdownIfAny() {
+  try {
+    await runShutdownExe(["/a"]);
+  } catch {
+    // Código 1116 ocorre quando não há desligamento agendado no Windows
+  }
+}
+
+async function scheduleWindowsPowerCommand({ action, flag, delaySec, comment }) {
+  await abortWindowsShutdownIfAny();
+  await runShutdownExe([flag, "/t", String(delaySec), "/c", comment]);
+  return setPowerScheduleState(createPowerSchedule({ action, delaySec }));
+}
+
+// Consulta estado atual de desligamento/Sleep agendado
+app.get("/system/power", (req, res) => {
+  res.json({ success: true, schedule: getPowerScheduleState() });
+});
+
+// Controle de Energia (Suspender, Sleep Programado, Desligar, Reiniciar, Cancelar)
 app.post("/system/power", systemActionLimiter, async (req, res) => {
   const { action } = req.body || {};
-  const timerSec = Math.max(
+  const defaultTimerSec = Math.max(
     5,
     Math.min(3600, Math.round(Number(automationSettings.shutdownTimerSec) || 30))
   );
   try {
     if (action === "sleep") {
       runSysControl("sleep");
-    } else if (action === "shutdown") {
-      execFile(
-        "shutdown.exe",
-        ["/s", "/t", String(timerSec), "/c", `GameLauncher: Desligando PC em ${timerSec}s`],
-        { windowsHide: true },
-        () => {}
-      );
-    } else if (action === "restart") {
-      execFile(
-        "shutdown.exe",
-        ["/r", "/t", String(timerSec), "/c", `GameLauncher: Reiniciando PC em ${timerSec}s`],
-        { windowsHide: true },
-        () => {}
-      );
-    } else if (action === "cancel") {
-      execFile("shutdown.exe", ["/a"], { windowsHide: true }, () => {});
-    } else {
-      return res.status(400).json({ success: false, message: "Ação de energia inválida" });
+      return res.json({ success: true, action, timerSec: 0, schedule: getPowerScheduleState() });
     }
-    res.json({ success: true, action, timerSec });
+
+    if (action === "sleep_timer") {
+      const resolved = resolveSleepTimerSeconds(req.body || {});
+      if (!resolved.valid) {
+        return res.status(400).json({ success: false, message: resolved.error });
+      }
+      const timerSec = resolved.seconds;
+      const schedule = await scheduleWindowsPowerCommand({
+        action: "sleep_timer",
+        flag: "/s",
+        delaySec: timerSec,
+        comment: `GameLauncher Sleep: Desligando PC em ${formatPowerDurationPt(timerSec)}`,
+      });
+      return res.json({ success: true, action, timerSec, schedule });
+    }
+
+    if (action === "shutdown" || action === "restart") {
+      const isRestart = action === "restart";
+      const schedule = await scheduleWindowsPowerCommand({
+        action,
+        flag: isRestart ? "/r" : "/s",
+        delaySec: defaultTimerSec,
+        comment: `GameLauncher: ${isRestart ? "Reiniciando" : "Desligando"} PC em ${defaultTimerSec}s`,
+      });
+      return res.json({ success: true, action, timerSec: defaultTimerSec, schedule });
+    }
+
+    if (action === "cancel") {
+      await abortWindowsShutdownIfAny();
+      const schedule = setPowerScheduleState(null);
+      return res.json({ success: true, action, timerSec: defaultTimerSec, schedule });
+    }
+
+    return res.status(400).json({ success: false, message: "Ação de energia inválida" });
   } catch (error) {
     console.error("Erro energia:", error);
     res.status(500).json({ success: false, message: error.message });
@@ -4556,6 +4647,7 @@ wsManager.configure({
       return null;
     }
   },
+  getPowerSchedulePayload: () => getPowerScheduleState(),
   getVolumeStep: () =>
     Math.max(1, Math.min(20, Math.round(Number(automationSettings.volumeStep) || 3))),
 });

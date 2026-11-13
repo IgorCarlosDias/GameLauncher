@@ -154,7 +154,7 @@ function GameLauncherApp() {
   });
 
   // 8. Energia do Computador
-  const power = usePower({ toast });
+  const power = usePower({ toast, enabled: pcStatus.online });
   const [powerSheetOpen, setPowerSheetOpen] = useState(false);
 
   // 9. Tempos & Sincronização
@@ -303,6 +303,8 @@ function GameLauncherApp() {
       {/* Alerta flutuante se houver desligamento agendado */}
       {power.shutdownScheduled && (
         <ShutdownBanner
+          schedule={power.schedule}
+          remainingSec={power.remainingSec}
           onCancel={() => power.run("cancel")}
           busy={power.busy}
         />
@@ -378,11 +380,13 @@ function GameLauncherApp() {
         hasRunningGame={activeGamesManager.activeGames.length > 0}
       />
 
-      {/* Folha de Energia (Suspender / Desligar) */}
+      {/* Folha de Energia (Suspender / Sleep / Desligar) */}
       <PowerSheet
         open={powerSheetOpen}
         onClose={() => setPowerSheetOpen(false)}
         shutdownScheduled={power.shutdownScheduled}
+        schedule={power.schedule}
+        remainingSec={power.remainingSec}
         timerSec={autoSettings.shutdownTimerSec}
         busy={power.busy}
         onRun={power.run}

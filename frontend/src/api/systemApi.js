@@ -33,5 +33,6 @@ export const systemApi = {
   mouseClick: (button = "left") => http.post("/system/mouse", { action: "click", button }),
   mouseScroll: (delta) => http.post("/system/mouse", { action: "scroll", delta }),
 
-  power: (action) => http.post("/system/power", { action }).then(data),
+  getPower: () => http.get("/system/power").then(data),
+  power: (action, payload = {}) => http.post("/system/power", { action, ...payload }).then(data),
 };

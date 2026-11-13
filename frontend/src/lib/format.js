@@ -46,3 +46,48 @@ export function formatBytes(bytes) {
   if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`;
   return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
+
+/** Formata duração em segundos para leitura amigável em pt-BR ("45s", "30 min", "1h 30 min"). */
+export function formatPowerDurationPt(totalSeconds) {
+  const total = Math.max(0, Math.round(Number(totalSeconds) || 0));
+  if (total < 60) return `${total}s`;
+
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+
+  const parts = [];
+  if (hours > 0) parts.push(`${hours}h`);
+  if (mins > 0) parts.push(`${mins} min`);
+  if (secs > 0) parts.push(`${secs}s`);
+  return parts.join(" ");
+}
+
+/** Formata o horário previsto de execução ("23:48", "00:15 (amanhã)", "23:18 (14/11)"). */
+export function formatTargetClockTime(targetMs, nowMs = Date.now()) {
+  const target = new Date(targetMs);
+  if (Number.isNaN(target.getTime())) return "—";
+  const timeStr = target.toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const now = new Date(nowMs);
+  const sameDay =
+    target.getFullYear() === now.getFullYear() &&
+    target.getMonth() === now.getMonth() &&
+    target.getDate() === now.getDate();
+  if (sameDay) return timeStr;
+
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const isTomorrow =
+    target.getFullYear() === tomorrow.getFullYear() &&
+    target.getMonth() === tomorrow.getMonth() &&
+    target.getDate() === tomorrow.getDate();
+  if (isTomorrow) return `${timeStr} (amanhã)`;
+
+  const dateStr = target.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+  });
+  return `${timeStr} (${dateStr})`;
+}
