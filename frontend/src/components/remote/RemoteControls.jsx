@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import {
   Monitor,
   Tv,
@@ -7,11 +7,7 @@ import {
   SkipBack,
   Play,
   SkipForward,
-  CornerDownLeft,
-  Delete,
-  Space,
   XSquare,
-  Send,
   ChevronUp,
   ChevronDown,
   ArrowLeft,
@@ -31,8 +27,6 @@ export default function RemoteControls({
   pcOnline,
 }) {
   const toast = useToast();
-  const [keyboardText, setKeyboardText] = useState("");
-  const [sendingKey, setSendingKey] = useState(false);
 
   const { stats, displayMode, switching, switchDisplay } = remoteInfo;
 
@@ -73,22 +67,6 @@ export default function RemoteControls({
     }
   }
 
-  const backspaceHold = usePersistentHold({
-    enabled: Boolean(pcOnline),
-    onDown: () => {
-      systemApi.keyDown("backspace", false).catch(() => {
-        toast.show("Falha ao enviar tecla", "error");
-      });
-    },
-    onKeepAlive: () => {
-      systemApi.keyDown("backspace", true).catch(() => {});
-    },
-    onUp: () => {
-      systemApi.keyUp("backspace").catch(() => {});
-    },
-    onFallbackClick: () => handleKey("backspace", "Backspace"),
-  });
-
   const leftMouseHold = usePersistentHold({
     enabled: Boolean(pcOnline),
     onDown: () => {
@@ -109,22 +87,6 @@ export default function RemoteControls({
       await systemApi.mouseScroll(delta);
     } catch {
       // Silencioso
-    }
-  }
-
-  async function handleSendText(e, submitEnter = false) {
-    if (e) e.preventDefault();
-    if (!keyboardText) return;
-    haptic.confirm();
-    setSendingKey(true);
-    try {
-      await systemApi.typeText(keyboardText, submitEnter);
-      setKeyboardText("");
-      toast.show(submitEnter ? "Texto enviado com Enter" : "Texto digitado", "success");
-    } catch {
-      toast.show("Falha ao enviar texto", "error");
-    } finally {
-      setSendingKey(false);
     }
   }
 
@@ -350,78 +312,7 @@ export default function RemoteControls({
         </button>
       </section>
 
-      {/* 6. Digitação Remota */}
-      <section className="remote-card">
-        <div className="remote-card-header">
-          <h3>Digitar no Computador</h3>
-        </div>
-        <form onSubmit={(e) => handleSendText(e, false)} className="remote-type-form">
-          <input
-            type="text"
-            className="field__input"
-            placeholder="Digite texto, pesquisa ou senha..."
-            value={keyboardText}
-            onChange={(e) => setKeyboardText(e.target.value)}
-            disabled={!pcOnline}
-          />
-          <div className="remote-type-actions">
-            <button
-              type="submit"
-              className="btn btn-secondary"
-              disabled={!keyboardText || sendingKey || !pcOnline}
-            >
-              Digitar
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={(e) => handleSendText(e, true)}
-              disabled={!keyboardText || sendingKey || !pcOnline}
-            >
-              <Send size={16} />
-              <span>Enviar ↵</span>
-            </button>
-          </div>
-        </form>
-
-        <div className="shortcut-buttons-grid mt-2">
-          <button
-            type="button"
-            className={`btn btn-secondary btn-sm ${backspaceHold.holding ? "is-holding" : ""}`}
-            {...backspaceHold.handlers}
-            disabled={!pcOnline}
-            title="Backspace (Segure para apagar continuamente)"
-          >
-            <Delete size={15} /> <span>Apagar</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => handleKey("space", "Espaço")}
-            disabled={!pcOnline}
-          >
-            <Space size={15} /> <span>Espaço</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => handleKey("tab", "Tab")}
-            disabled={!pcOnline}
-          >
-            <span>Tab</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => handleKey("enter", "Enter")}
-            disabled={!pcOnline}
-          >
-            <CornerDownLeft size={15} /> <span>Enter</span>
-          </button>
-        </div>
-      </section>
-
-      {/* 7. Mouse Rápido & Setas */}
+      {/* 6. Mouse Rápido & Setas */}
       <section className="remote-card">
         <div className="remote-card-header">
           <h3>Botões de Navegação</h3>

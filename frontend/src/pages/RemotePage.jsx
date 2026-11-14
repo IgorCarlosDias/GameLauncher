@@ -3,6 +3,7 @@ import { Sliders, MousePointer, ShieldAlert, ChevronUp, ChevronDown } from "luci
 import Segmented from "../components/ui/Segmented";
 import TouchpadCanvas from "../components/remote/TouchpadCanvas";
 import RemoteControls from "../components/remote/RemoteControls";
+import RemoteTypeCard from "../components/remote/RemoteTypeCard";
 import { systemApi } from "../api";
 import { haptic } from "../lib/haptics";
 import { usePersistentHold } from "../hooks/useLongPress";
@@ -202,6 +203,8 @@ export default function RemotePage({
               </div>
             </button>
           </div>
+
+          <RemoteTypeCard pcOnline={pcOnline} />
         </div>
       )}
     </div>
