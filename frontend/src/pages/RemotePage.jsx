@@ -5,6 +5,7 @@ import TouchpadCanvas from "../components/remote/TouchpadCanvas";
 import RemoteControls from "../components/remote/RemoteControls";
 import RemoteTypeCard from "../components/remote/RemoteTypeCard";
 import { systemApi } from "../api";
+import { wsClient } from "../hooks/useWebSocket";
 import { haptic } from "../lib/haptics";
 import { usePersistentHold } from "../hooks/useLongPress";
 
@@ -27,6 +28,9 @@ export default function RemotePage({
   async function handleMouseClick(button) {
     if (!pcOnline) return;
     haptic.tap();
+    if (wsClient.send({ action: "MOUSE_CLICK", button })) {
+      return;
+    }
     try {
       await systemApi.mouseClick(button);
     } catch {
@@ -37,13 +41,19 @@ export default function RemotePage({
   const leftMouseHold = usePersistentHold({
     enabled: Boolean(pcOnline),
     onDown: () => {
-      systemApi.mouseDown("left", false).catch(() => {});
+      if (!wsClient.send({ action: "MOUSE_DOWN", button: "left", repeat: false })) {
+        systemApi.mouseDown("left", false).catch(() => {});
+      }
     },
     onKeepAlive: () => {
-      systemApi.mouseDown("left", true).catch(() => {});
+      if (!wsClient.send({ action: "MOUSE_DOWN", button: "left", repeat: true })) {
+        systemApi.mouseDown("left", true).catch(() => {});
+      }
     },
     onUp: () => {
-      systemApi.mouseUp("left").catch(() => {});
+      if (!wsClient.send({ action: "MOUSE_UP", button: "left" })) {
+        systemApi.mouseUp("left").catch(() => {});
+      }
     },
     onFallbackClick: () => handleMouseClick("left"),
   });
@@ -51,6 +61,9 @@ export default function RemotePage({
   async function handleMouseScroll(delta) {
     if (!pcOnline) return;
     haptic.tap();
+    if (wsClient.send({ action: "MOUSE_SCROLL", delta })) {
+      return;
+    }
     try {
       await systemApi.mouseScroll(delta);
     } catch {

@@ -673,6 +673,117 @@ namespace SysControl {
             }
         }
 
+        static void MoveMouseRelative(int dx, int dy) {
+            if (dx == 0 && dy == 0) return;
+            POINT pt;
+            if (GetCursorPos(out pt)) {
+                int screenW = GetSystemMetrics(0);
+                int screenH = GetSystemMetrics(1);
+                if (screenW <= 1) screenW = 1920;
+                if (screenH <= 1) screenH = 1080;
+                int targetX = Math.Max(0, Math.Min(screenW - 1, pt.X + dx));
+                int targetY = Math.Max(0, Math.Min(screenH - 1, pt.Y + dy));
+                int absX = (int)Math.Round((targetX * 65535.0) / (screenW - 1));
+                int absY = (int)Math.Round((targetY * 65535.0) / (screenH - 1));
+                SetCursorPos(targetX, targetY);
+                mouse_event(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, absX, absY, 0, 0);
+            } else {
+                mouse_event(MOUSEEVENTF_MOVE, dx, dy, 0, 0);
+            }
+        }
+
+        static void PerformMouseDown(string button) {
+            string downBtn = (button ?? "left").ToLowerInvariant();
+            if (downBtn == "right") {
+                mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0);
+            } else {
+                mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+            }
+        }
+
+        static void PerformMouseUp(string button) {
+            string upBtn = (button ?? "left").ToLowerInvariant();
+            if (upBtn == "right") {
+                mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0);
+            } else {
+                mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+            }
+        }
+
+        static void PerformMouseClick(string button) {
+            string btn = (button ?? "left").ToLowerInvariant();
+            if (btn == "right") {
+                mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0);
+                Thread.Sleep(15);
+                mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0);
+            } else if (btn == "double") {
+                mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+                Thread.Sleep(12);
+                mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+                Thread.Sleep(35);
+                mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+                Thread.Sleep(12);
+                mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+            } else {
+                mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+                Thread.Sleep(15);
+                mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+            }
+        }
+
+        static bool TryExecuteFastInputCommand(string cmdLine) {
+            string[] parts = cmdLine.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) return true;
+            string cmd = parts[0].ToLowerInvariant();
+            switch (cmd) {
+                case "mousemove":
+                    if (parts.Length >= 3) {
+                        int dx = 0, dy = 0;
+                        int.TryParse(parts[1], out dx);
+                        int.TryParse(parts[2], out dy);
+                        MoveMouseRelative(dx, dy);
+                    }
+                    return true;
+                case "mousedown":
+                    PerformMouseDown(parts.Length > 1 ? parts[1] : "left");
+                    return true;
+                case "mouseup":
+                    PerformMouseUp(parts.Length > 1 ? parts[1] : "left");
+                    return true;
+                case "mouseclick":
+                    PerformMouseClick(parts.Length > 1 ? parts[1] : "left");
+                    return true;
+                case "mousescroll":
+                    if (parts.Length > 1) {
+                        int delta = 0;
+                        if (int.TryParse(parts[1], out delta) && delta != 0) {
+                            mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, 0);
+                        }
+                    }
+                    return true;
+                case "keydown":
+                    if (parts.Length > 1) {
+                        byte vkDown;
+                        bool extDown;
+                        if (TryResolveVirtualKey(parts[1], out vkDown, out extDown)) {
+                            KeyDown(vkDown, extDown);
+                        }
+                    }
+                    return true;
+                case "keyup":
+                    if (parts.Length > 1) {
+                        byte vkUp;
+                        bool extUp;
+                        if (TryResolveVirtualKey(parts[1], out vkUp, out extUp)) {
+                            KeyUp(vkUp, extUp);
+                        }
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         static void WatchVolumeDaemon() {
             AutoResetEvent signal = new AutoResetEvent(false);
             VolumeNotifyHandler handler = new VolumeNotifyHandler(signal, SelfEventContext);
@@ -686,13 +797,17 @@ namespace SysControl {
             bool lastEmittedMuted = false;
 
             bool stdinClosed = false;
-            // Thread assíncrona para receber comandos rápidos via stdin e acordar o loop principal imediatamente
+            // Thread assíncrona para receber comandos rápidos via stdin (mouse/teclas com latência <0.1ms e volume)
             Thread stdinThread = new Thread(() => {
+                AttachToInteractiveDesktop();
                 try {
                     string line;
                     while ((line = Console.ReadLine()) != null) {
                         string trimmed = line.Trim();
                         if (string.IsNullOrEmpty(trimmed)) continue;
+                        if (TryExecuteFastInputCommand(trimmed)) {
+                            continue;
+                        }
                         lock (cmdLock) {
                             pendingCommands.Enqueue(trimmed);
                         }

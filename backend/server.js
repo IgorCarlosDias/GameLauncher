@@ -4126,24 +4126,41 @@ app.post("/system/media", async (req, res) => {
   }
 });
 
-// Touchpad Virtual (Mover cursor com fila coalescida, Clique/Segurar esquerdo/direito/duplo, Scroll)
+// Touchpad Virtual (Mover cursor com fila coalescida via daemon stdin <0.1ms, Clique/Segurar esquerdo/direito/duplo, Scroll)
 let pendingMouseDx = 0;
 let pendingMouseDy = 0;
 let flushingMouse = false;
 
+async function runFastInput(action, ...params) {
+  const safeArgs = params
+    .filter((p) => p !== undefined && p !== null && p !== "")
+    .map((p) => String(p));
+  const cmdLine = [action, ...safeArgs].join(" ");
+  if (wsManager.sendCommandToWatcher(cmdLine)) {
+    return;
+  }
+  await runSysControl(action, ...safeArgs);
+}
+
 async function flushMouseMove() {
   if (flushingMouse) return;
   flushingMouse = true;
-  while (pendingMouseDx !== 0 || pendingMouseDy !== 0) {
-    const dx = Math.round(pendingMouseDx);
-    const dy = Math.round(pendingMouseDy);
-    pendingMouseDx = 0;
-    pendingMouseDy = 0;
-    if (dx !== 0 || dy !== 0) {
-      await runSysControl("mousemove", String(dx), String(dy));
+  try {
+    while (Math.abs(pendingMouseDx) >= 1 || Math.abs(pendingMouseDy) >= 1) {
+      const dx = Math.round(pendingMouseDx);
+      const dy = Math.round(pendingMouseDy);
+      pendingMouseDx -= dx;
+      pendingMouseDy -= dy;
+      if (dx !== 0 || dy !== 0) {
+        if (wsManager.sendCommandToWatcher(`mousemove ${dx} ${dy}`)) {
+          continue;
+        }
+        await runSysControl("mousemove", String(dx), String(dy));
+      }
     }
+  } finally {
+    flushingMouse = false;
   }
-  flushingMouse = false;
 }
 
 let mouseButtonChain = Promise.resolve();
@@ -4177,7 +4194,7 @@ function releaseMouseButtonHold(btn) {
         await new Promise((r) => setTimeout(r, 25 - elapsed));
       }
     }
-    await runSysControl("mouseup", btn);
+    await runFastInput("mouseup", btn);
   });
 }
 
@@ -4193,46 +4210,56 @@ function refreshMouseHoldSafety(btn) {
   }, MOUSE_HOLD_SAFETY_MS);
 }
 
-app.post("/system/mouse", async (req, res) => {
-  const { action, dx = 0, dy = 0, button = "left", delta = 0 } = req.body || {};
-  try {
-    if (action === "move") {
-      pendingMouseDx += Number(dx) || 0;
-      pendingMouseDy += Number(dy) || 0;
-      flushMouseMove();
-      return res.json({ success: true });
-    } else if (action === "down") {
-      const safeButton = button === "right" ? "right" : "left";
+async function executeMouseAction({ action, dx = 0, dy = 0, button = "left", delta = 0 } = {}) {
+  if (action === "move") {
+    pendingMouseDx += Number(dx) || 0;
+    pendingMouseDy += Number(dy) || 0;
+    flushMouseMove();
+    return { success: true };
+  } else if (action === "down") {
+    const safeButton = button === "right" ? "right" : "left";
+    const st = mouseHoldState[safeButton];
+    refreshMouseHoldSafety(safeButton);
+    if (!st.held) {
+      st.held = true;
+      st.downAt = Date.now();
+      await enqueueMouseButtonOp(() => runFastInput("mousedown", safeButton));
+    }
+    return { success: true, held: true, button: safeButton };
+  } else if (action === "up") {
+    const safeButton = button === "right" ? "right" : "left";
+    await releaseMouseButtonHold(safeButton);
+    return { success: true, held: false, button: safeButton };
+  } else if (action === "click") {
+    const safeButton = button === "right" ? "right" : button === "double" ? "double" : "left";
+    if (safeButton === "left" || safeButton === "right") {
       const st = mouseHoldState[safeButton];
-      refreshMouseHoldSafety(safeButton);
-      if (!st.held) {
-        st.held = true;
-        st.downAt = Date.now();
-        await enqueueMouseButtonOp(() => runSysControl("mousedown", safeButton));
+      if (st.safetyTimer) {
+        clearTimeout(st.safetyTimer);
+        st.safetyTimer = null;
       }
-      return res.json({ success: true, held: true, button: safeButton });
-    } else if (action === "up") {
-      const safeButton = button === "right" ? "right" : "left";
-      await releaseMouseButtonHold(safeButton);
-      return res.json({ success: true, held: false, button: safeButton });
-    } else if (action === "click") {
-      const safeButton = button === "right" ? "right" : button === "double" ? "double" : "left";
-      if (safeButton === "left" || safeButton === "right") {
-        const st = mouseHoldState[safeButton];
-        if (st.safetyTimer) {
-          clearTimeout(st.safetyTimer);
-          st.safetyTimer = null;
-        }
-        st.held = false;
-        st.downAt = 0;
-      }
-      await enqueueMouseButtonOp(() => runSysControl("mouseclick", safeButton));
-    } else if (action === "scroll") {
-      await runSysControl("mousescroll", String(Math.round(Number(delta) || 0)));
-    } else {
+      st.held = false;
+      st.downAt = 0;
+    }
+    await enqueueMouseButtonOp(() => runFastInput("mouseclick", safeButton));
+    return { success: true };
+  } else if (action === "scroll") {
+    const safeDelta = Math.round(Number(delta) || 0);
+    if (safeDelta !== 0) {
+      await runFastInput("mousescroll", String(safeDelta));
+    }
+    return { success: true };
+  }
+  return null;
+}
+
+app.post("/system/mouse", async (req, res) => {
+  try {
+    const result = await executeMouseAction(req.body || {});
+    if (!result) {
       return res.status(400).json({ success: false, message: "Ação de mouse inválida" });
     }
-    res.json({ success: true });
+    return res.json(result);
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -4321,7 +4348,7 @@ function releaseKeyHold(key) {
         await new Promise((r) => setTimeout(r, 25 - elapsed));
       }
     }
-    await runSysControl("keyup", key);
+    await runFastInput("keyup", key);
   });
 }
 
@@ -4346,7 +4373,7 @@ function scheduleKeyTypematicRepeat(key, sessionId, delayMs) {
     if (!st.held || st.sessionId !== sessionId) return;
     enqueueKeyOp(async () => {
       if (!st.held || st.sessionId !== sessionId) return;
-      await runSysControl("keydown", key);
+      await runFastInput("keydown", key);
     }).finally(() => {
       if (st.held && st.sessionId === sessionId) {
         scheduleKeyTypematicRepeat(key, sessionId, KEY_REPEAT_INTERVAL_MS);
@@ -4372,7 +4399,7 @@ app.post("/system/key", async (req, res) => {
         st.downAt = Date.now();
         const sessionId = ++keyHoldSessionSeq;
         st.sessionId = sessionId;
-        await enqueueKeyOp(() => runSysControl("keydown", key));
+        await enqueueKeyOp(() => runFastInput("keydown", key));
         if (st.held && st.sessionId === sessionId) {
           scheduleKeyTypematicRepeat(key, sessionId, KEY_REPEAT_INITIAL_DELAY_MS);
         }
@@ -4650,6 +4677,9 @@ wsManager.configure({
   getPowerSchedulePayload: () => getPowerScheduleState(),
   getVolumeStep: () =>
     Math.max(1, Math.min(20, Math.round(Number(automationSettings.volumeStep) || 3))),
+  onMouseAction: (payload) => {
+    executeMouseAction(payload).catch(() => {});
+  },
 });
 
 wsManager.attachServer(server);

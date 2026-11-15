@@ -124,6 +124,7 @@ class ConnectionManager {
     this.getDisplayPayload = async () => null;
     this.getPowerSchedulePayload = () => null;
     this.getVolumeStep = () => 3;
+    this.onMouseAction = null;
 
     // Estado atual de áudio sincronizado com o Windows
     this.audioState = {
@@ -164,6 +165,7 @@ class ConnectionManager {
     this.getDisplayPayload = options.getDisplayPayload || this.getDisplayPayload;
     this.getPowerSchedulePayload = options.getPowerSchedulePayload || this.getPowerSchedulePayload;
     this.getVolumeStep = options.getVolumeStep || this.getVolumeStep;
+    this.onMouseAction = options.onMouseAction || this.onMouseAction;
 
     this.startHeartbeat();
     this.startHostVolumeListener();
@@ -567,6 +569,55 @@ class ConnectionManager {
         break;
       }
 
+      case "MOUSE_MOVE": {
+        if (this.onMouseAction) {
+          this.onMouseAction({ action: "move", dx: msg.dx, dy: msg.dy });
+        }
+        break;
+      }
+
+      case "MOUSE_DOWN": {
+        if (this.onMouseAction) {
+          this.onMouseAction({ action: "down", button: msg.button, repeat: msg.repeat });
+        }
+        break;
+      }
+
+      case "MOUSE_UP": {
+        if (this.onMouseAction) {
+          this.onMouseAction({ action: "up", button: msg.button });
+        }
+        break;
+      }
+
+      case "MOUSE_CLICK": {
+        if (this.onMouseAction) {
+          this.onMouseAction({ action: "click", button: msg.button });
+        }
+        break;
+      }
+
+      case "MOUSE_SCROLL": {
+        if (this.onMouseAction) {
+          this.onMouseAction({ action: "scroll", delta: msg.delta });
+        }
+        break;
+      }
+
+      case "MOUSE": {
+        if (this.onMouseAction) {
+          this.onMouseAction({
+            action: msg.mouseAction || msg.subAction || "move",
+            dx: msg.dx,
+            dy: msg.dy,
+            button: msg.button,
+            delta: msg.delta,
+            repeat: msg.repeat,
+          });
+        }
+        break;
+      }
+
       default:
         break;
     }
@@ -667,8 +718,26 @@ class ConnectionManager {
     // Carrega lista inicial de dispositivos de saída sem bloquear
     this.refreshAudioDevices().catch(() => {});
 
+    let binToSpawn = this.sysControlBin;
     try {
-      const child = spawn(this.sysControlBin, ["watchvol"], {
+      const fs = require("fs");
+      const path = require("path");
+      const dir = path.dirname(this.sysControlBin);
+      const newBin = path.join(dir, "syscontrol_new.exe");
+      const mainBin = path.join(dir, "syscontrol.exe");
+      if (fs.existsSync(newBin)) {
+        try {
+          fs.copyFileSync(newBin, mainBin);
+          fs.unlinkSync(newBin);
+          binToSpawn = mainBin;
+        } catch {
+          binToSpawn = newBin;
+        }
+      }
+    } catch {}
+
+    try {
+      const child = spawn(binToSpawn, ["watchvol"], {
         windowsHide: true,
         stdio: ["pipe", "pipe", "ignore"],
       });
