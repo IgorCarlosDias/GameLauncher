@@ -8,17 +8,27 @@ import {
   Play,
   SkipForward,
   XSquare,
-  ChevronUp,
   ChevronDown,
-  ArrowLeft,
-  ArrowUp,
-  ArrowDown,
-  ArrowRight,
+  Cpu,
+  HardDrive,
+  Clock,
+  Keyboard,
+  Volume2,
 } from "lucide-react";
 import { systemApi } from "../../api";
 import { haptic } from "../../lib/haptics";
 import { useToast } from "../../hooks/useToast";
-import { usePersistentHold } from "../../hooks/useLongPress";
+
+function AudioDeviceIcon({ name = "" }) {
+  const lower = name.toLowerCase();
+  if (lower.includes("tv") || lower.includes("hdmi") || lower.includes("lg") || lower.includes("samsung")) {
+    return <Tv size={17} aria-hidden="true" />;
+  }
+  if (lower.includes("headset") || lower.includes("fone") || lower.includes("headphone")) {
+    return <Headphones size={17} aria-hidden="true" />;
+  }
+  return <Speaker size={17} aria-hidden="true" />;
+}
 
 export default function RemoteControls({
   audio,
@@ -29,6 +39,9 @@ export default function RemoteControls({
   const toast = useToast();
 
   const { stats, displayMode, switching, switchDisplay } = remoteInfo;
+
+  const devices = audio.devices || [];
+  const activeAudioDevice = devices.find((d) => d.isDefault) || devices[0] || null;
 
   async function handleKey(key, label) {
     if (key === "enter") {
@@ -54,50 +67,24 @@ export default function RemoteControls({
     }
   }
 
-  async function handleMouseClick(button) {
-    if (button === "double") {
-      haptic.double();
-    } else {
-      haptic.tap();
-    }
-    try {
-      await systemApi.mouseClick(button);
-    } catch {
-      // Silencioso
-    }
-  }
-
-  const leftMouseHold = usePersistentHold({
-    enabled: Boolean(pcOnline),
-    onDown: () => {
-      systemApi.mouseDown("left", false).catch(() => {});
-    },
-    onKeepAlive: () => {
-      systemApi.mouseDown("left", true).catch(() => {});
-    },
-    onUp: () => {
-      systemApi.mouseUp("left").catch(() => {});
-    },
-    onFallbackClick: () => handleMouseClick("left"),
-  });
-
-  async function handleScroll(delta) {
-    haptic.tap();
-    try {
-      await systemApi.mouseScroll(delta);
-    } catch {
-      // Silencioso
+  function handleAudioDeviceChange(e) {
+    const selectedId = e.target.value;
+    const dev = devices.find((d) => String(d.id) === String(selectedId));
+    if (dev) {
+      audio.switchDevice(dev);
     }
   }
 
   return (
-    <div className="remote-controls-stack">
-      {/* 1. Telemetria do PC */}
+    <div className="remote-bento-grid">
+      {/* 1. Telemetria do PC (largura total no topo) */}
       {stats && (
-        <section className="remote-card pc-telemetry-strip" aria-label="Status do Computador">
-          <div className="telemetry-bar-item">
+        <section className="remote-card pc-telemetry-strip remote-bento-full" aria-label="Status do Computador">
+          <div className="telemetry-bar-item telemetry-bar-item--cpu">
             <div className="telemetry-bar-label">
-              <span>CPU</span>
+              <span className="telemetry-bar-title">
+                <Cpu size={13} aria-hidden="true" /> CPU
+              </span>
               <strong>{stats.cpuPercent}%</strong>
             </div>
             <div className="meter-track">
@@ -108,10 +95,12 @@ export default function RemoteControls({
             </div>
           </div>
 
-          <div className="telemetry-bar-item">
+          <div className="telemetry-bar-item telemetry-bar-item--ram">
             <div className="telemetry-bar-label">
-              <span>RAM</span>
-              <strong>
+              <span className="telemetry-bar-title">
+                <HardDrive size={13} aria-hidden="true" /> RAM
+              </span>
+              <strong className="telemetry-bar-value--nowrap">
                 {stats.ramUsedGB}/{stats.ramTotalGB} GB
               </strong>
             </div>
@@ -124,29 +113,32 @@ export default function RemoteControls({
           </div>
 
           <div className="telemetry-uptime-pill">
-            <span>Ativo</span>
+            <span className="telemetry-bar-title">
+              <Clock size={12} aria-hidden="true" /> Ativo
+            </span>
             <strong>{stats.uptimeHours}h</strong>
           </div>
         </section>
       )}
 
-      {/* 2. Seleção de Tela / Projeção */}
+      {/* 2. Projeção de Tela (Azul Real — apenas Tela do PC e TV da Sala) */}
       <section className="remote-card">
         <div className="remote-card-header">
-          <div className="remote-card-titles">
+          <div className="remote-card-title-group">
+            <Monitor size={16} className="remote-card-icon remote-card-icon--nav" aria-hidden="true" />
             <h3>Projeção de Tela</h3>
-            <span className="remote-badge-status">
-              {displayMode === "external"
-                ? "Segunda tela (TV)"
-                : displayMode === "internal"
-                ? "Tela do PC"
-                : displayMode === "extend"
-                ? "Estendida"
-                : displayMode === "clone"
-                ? "Duplicada"
-                : "Automático"}
-            </span>
           </div>
+          <span className="remote-badge-status remote-badge-status--nav">
+            {displayMode === "external"
+              ? "TV da Sala"
+              : displayMode === "internal"
+              ? "Tela do PC"
+              : displayMode === "extend"
+              ? "Estendida"
+              : displayMode === "clone"
+              ? "Duplicada"
+              : "Automático"}
+          </span>
         </div>
 
         <div className="remote-grid-2">
@@ -156,7 +148,7 @@ export default function RemoteControls({
             onClick={() => switchDisplay("internal")}
             disabled={switching || !pcOnline}
           >
-            <Monitor size={18} />
+            <Monitor size={19} aria-hidden="true" />
             <div className="btn-selector-text">
               <strong>Tela do PC</strong>
               <small>Somente PC</small>
@@ -169,67 +161,69 @@ export default function RemoteControls({
             onClick={() => switchDisplay("external")}
             disabled={switching || !pcOnline}
           >
-            <Tv size={18} />
+            <Tv size={19} aria-hidden="true" />
             <div className="btn-selector-text">
               <strong>TV da Sala</strong>
               <small>Segunda tela</small>
             </div>
           </button>
         </div>
-
-        <button
-          type="button"
-          className="btn btn-secondary btn-block mt-2"
-          onClick={() => switchDisplay("toggle")}
-          disabled={switching || !pcOnline}
-        >
-          Alternar Monitor ⇄ TV
-        </button>
       </section>
 
-      {/* 3. Dispositivos de Saída de Áudio */}
-      {audio.devices?.length > 0 && (
-        <section className="remote-card">
-          <div className="remote-card-header">
-            <h3>Dispositivo de Áudio</h3>
-          </div>
-          <div className="audio-devices-grid">
-            {audio.devices.map((dev) => (
-              <button
-                key={dev.id}
-                type="button"
-                className={`audio-device-chip ${dev.isDefault ? "is-active" : ""}`}
-                onClick={() => audio.switchDevice(dev)}
-                disabled={!pcOnline}
-              >
-                {dev.name.toLowerCase().includes("tv") ||
-                dev.name.toLowerCase().includes("hdmi") ||
-                dev.name.toLowerCase().includes("lg") ||
-                dev.name.toLowerCase().includes("samsung") ? (
-                  <Tv size={16} />
-                ) : dev.name.toLowerCase().includes("headset") ||
-                  dev.name.toLowerCase().includes("fone") ? (
-                  <Headphones size={16} />
-                ) : (
-                  <Speaker size={16} />
-                )}
-                <span className="audio-device-name">{dev.name}</span>
-                {dev.isDefault && <span className="audio-device-active-dot" />}
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* 4. Controles de Mídia */}
+      {/* 3. Dispositivo de Áudio (Select/Dropdown compacto — Âmbar) */}
       <section className="remote-card">
         <div className="remote-card-header">
-          <h3>Reprodução de Mídia</h3>
+          <div className="remote-card-title-group">
+            <Volume2 size={16} className="remote-card-icon remote-card-icon--audio" aria-hidden="true" />
+            <h3>Dispositivo de Áudio</h3>
+          </div>
+          {devices.length > 0 && (
+            <span className="remote-badge-status remote-badge-status--audio">
+              {devices.length} {devices.length === 1 ? "saída" : "saídas"}
+            </span>
+          )}
+        </div>
+
+        {devices.length > 0 ? (
+          <div className={`audio-select-wrap${!pcOnline ? " is-disabled" : ""}`}>
+            <span className="audio-select-icon">
+              <AudioDeviceIcon name={activeAudioDevice?.name} />
+            </span>
+            <span className="audio-select-display">
+              {activeAudioDevice?.name || "Selecionar saída"}
+            </span>
+            <ChevronDown size={16} className="audio-select-chevron" aria-hidden="true" />
+            <select
+              className="audio-select-native"
+              value={activeAudioDevice?.id ?? ""}
+              onChange={handleAudioDeviceChange}
+              disabled={!pcOnline}
+              aria-label="Selecionar dispositivo de saída de áudio"
+            >
+              {devices.map((dev) => (
+                <option key={dev.id} value={dev.id}>
+                  {dev.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <p className="muted-hint">Nenhuma saída de áudio detectada no momento.</p>
+        )}
+      </section>
+
+      {/* 4. Reprodução de Mídia (Âmbar) */}
+      <section className="remote-card">
+        <div className="remote-card-header">
+          <div className="remote-card-title-group">
+            <Play size={16} className="remote-card-icon remote-card-icon--audio" aria-hidden="true" />
+            <h3>Reprodução de Mídia</h3>
+          </div>
         </div>
         <div className="remote-actions-row">
           <button
             type="button"
-            className="btn btn-secondary icon-btn-lg"
+            className="btn btn-audio-soft media-ctrl-btn"
             onClick={() => handleMedia("prev", "Faixa anterior")}
             disabled={!pcOnline}
             aria-label="Faixa anterior"
@@ -238,16 +232,16 @@ export default function RemoteControls({
           </button>
           <button
             type="button"
-            className="btn btn-primary icon-btn-lg"
+            className="btn btn-audio media-ctrl-btn media-ctrl-btn--play"
             onClick={() => handleMedia("play_pause", "Play / Pause")}
             disabled={!pcOnline}
             aria-label="Play / Pause"
           >
-            <Play size={20} fill="currentColor" />
+            <Play size={22} fill="currentColor" />
           </button>
           <button
             type="button"
-            className="btn btn-secondary icon-btn-lg"
+            className="btn btn-audio-soft media-ctrl-btn"
             onClick={() => handleMedia("next", "Próxima faixa")}
             disabled={!pcOnline}
             aria-label="Próxima faixa"
@@ -257,15 +251,18 @@ export default function RemoteControls({
         </div>
       </section>
 
-      {/* 5. Ações Rápidas do Windows & Janelas */}
+      {/* 5. Atalhos do Windows (Ardósia/Índigo) + Fechar Janela Alt+F4 (Carmesim Destrutivo) */}
       <section className="remote-card">
         <div className="remote-card-header">
-          <h3>Atalhos do Windows</h3>
+          <div className="remote-card-title-group">
+            <Keyboard size={16} className="remote-card-icon remote-card-icon--input" aria-hidden="true" />
+            <h3>Atalhos do Windows</h3>
+          </div>
         </div>
         <div className="shortcut-buttons-grid">
           <button
             type="button"
-            className="btn btn-secondary"
+            className="btn btn-input-soft"
             onClick={() => handleKey("alttab", "Alt + Tab")}
             disabled={!pcOnline}
           >
@@ -273,7 +270,7 @@ export default function RemoteControls({
           </button>
           <button
             type="button"
-            className="btn btn-secondary"
+            className="btn btn-input-soft"
             onClick={() => handleKey("wind", "Área de Trabalho")}
             disabled={!pcOnline}
             title="Área de Trabalho (Win + D)"
@@ -282,7 +279,7 @@ export default function RemoteControls({
           </button>
           <button
             type="button"
-            className="btn btn-secondary"
+            className="btn btn-input-soft"
             onClick={() => handleKey("win", "Menu Iniciar")}
             disabled={!pcOnline}
           >
@@ -290,7 +287,7 @@ export default function RemoteControls({
           </button>
           <button
             type="button"
-            className="btn btn-secondary"
+            className="btn btn-input-soft"
             onClick={() => handleKey("escape", "Esc")}
             disabled={!pcOnline}
           >
@@ -300,128 +297,16 @@ export default function RemoteControls({
 
         <button
           type="button"
-          className="btn btn-warning-soft btn-block mt-3"
+          className="btn btn-danger-soft btn-block"
           onClick={() => {
             haptic.heavy();
             onCloseGameSoft?.();
           }}
           disabled={!pcOnline}
         >
-          <XSquare size={18} />
-          <span>Fechar Janela em Foco (Alt + F4)</span>
+          <XSquare size={17} />
+          <span>Fechar Janela (Alt + F4)</span>
         </button>
-      </section>
-
-      {/* 6. Mouse Rápido & Setas */}
-      <section className="remote-card">
-        <div className="remote-card-header">
-          <h3>Botões de Navegação</h3>
-        </div>
-
-        <div className="mouse-buttons-grid">
-          <button
-            type="button"
-            className={`btn btn-secondary mouse-btn ${leftMouseHold.holding ? "is-holding" : ""}`}
-            {...leftMouseHold.handlers}
-            disabled={!pcOnline}
-            title="Clique Esquerdo (Segure para manter pressionado)"
-          >
-            Clique Esq.
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary mouse-btn"
-            onClick={() => handleMouseClick("double")}
-            disabled={!pcOnline}
-          >
-            2x Clique
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary mouse-btn"
-            onClick={() => handleMouseClick("right")}
-            disabled={!pcOnline}
-          >
-            Clique Dir.
-          </button>
-        </div>
-
-        <div className="scroll-buttons-pair mt-2">
-          <button
-            type="button"
-            className="btn btn-secondary scroll-btn"
-            onClick={() => handleScroll(168)}
-            disabled={!pcOnline}
-            aria-label="Rolar para cima"
-          >
-            <ChevronUp size={16} />
-            <span>Rolar Cima</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary scroll-btn"
-            onClick={() => handleScroll(-168)}
-            disabled={!pcOnline}
-            aria-label="Rolar para baixo"
-          >
-            <ChevronDown size={16} />
-            <span>Rolar Baixo</span>
-          </button>
-        </div>
-
-        <div className="dpad-grid mt-3">
-          <div />
-          <button
-            type="button"
-            className="btn btn-secondary dpad-btn"
-            onClick={() => handleKey("up")}
-            disabled={!pcOnline}
-            aria-label="Cima"
-          >
-            <ArrowUp size={18} />
-          </button>
-          <div />
-
-          <button
-            type="button"
-            className="btn btn-secondary dpad-btn"
-            onClick={() => handleKey("left")}
-            disabled={!pcOnline}
-            aria-label="Esquerda"
-          >
-            <ArrowLeft size={18} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary dpad-btn"
-            onClick={() => handleKey("enter")}
-            disabled={!pcOnline}
-            aria-label="OK / Enter"
-          >
-            OK
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary dpad-btn"
-            onClick={() => handleKey("right")}
-            disabled={!pcOnline}
-            aria-label="Direita"
-          >
-            <ArrowRight size={18} />
-          </button>
-
-          <div />
-          <button
-            type="button"
-            className="btn btn-secondary dpad-btn"
-            onClick={() => handleKey("down")}
-            disabled={!pcOnline}
-            aria-label="Baixo"
-          >
-            <ArrowDown size={18} />
-          </button>
-          <div />
-        </div>
       </section>
     </div>
   );

@@ -189,15 +189,15 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
         state.ripples.shift();
       }
 
-      // Guia pontilhada luminosa discreta quando o corretor de linha reta está ativo no eixo
+      // Guia pontilhada discreta quando o corretor de linha reta está ativo no eixo
       if (state.isTouching && state.snapLockedAxis && state.snapLockStrength > 0.35) {
-        const guideAlpha = Math.min(0.42, (state.snapLockStrength - 0.35) * 0.65);
+        const guideAlpha = Math.min(0.45, (state.snapLockStrength - 0.35) * 0.65);
         ctx.save();
         ctx.beginPath();
-        ctx.setLineDash([2, 6]);
+        ctx.setLineDash([3, 6]);
         ctx.lineCap = "round";
-        ctx.lineWidth = 1.4;
-        ctx.strokeStyle = `rgba(6, 182, 212, ${guideAlpha})`;
+        ctx.lineWidth = 1.25;
+        ctx.strokeStyle = `rgba(99, 102, 241, ${guideAlpha})`;
         if (state.snapLockedAxis === "x") {
           ctx.moveTo(12, state.currentLocalY);
           ctx.lineTo(width - 12, state.currentLocalY);
@@ -209,20 +209,20 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
         ctx.restore();
       }
 
-      // Ondas de clique (ripples)
+      // Ondas de clique (ripples) — acabamento fosco limpo
       for (let i = 0; i < state.ripples.length; i++) {
         const r = state.ripples[i];
         const progress = (now - r.time) / rippleLifetime;
-        const radius = 6 + progress * 30;
-        const alpha = (1 - progress) * 0.65;
+        const radius = 6 + progress * 26;
+        const alpha = (1 - progress) * 0.55;
         ctx.beginPath();
         ctx.arc(r.x, r.y, radius, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(139, 92, 246, ${alpha})`;
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = `rgba(129, 140, 248, ${alpha})`;
+        ctx.lineWidth = 1.8;
         ctx.stroke();
       }
 
-      // Rastro neon acelerado por GPU (sem shadowBlur de CPU para manter 60/120fps no mobile)
+      // Rastro tátil suave (sem brilho neon)
       const pts = state.points;
       if (pts.length > 1) {
         ctx.lineCap = "round";
@@ -238,40 +238,22 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
           ctx.moveTo(prev.x, prev.y);
           ctx.lineTo(curr.x, curr.y);
 
-          // Camada externa de glow (substitui shadowBlur pesado)
-          ctx.strokeStyle = `rgba(139, 92, 246, ${life * 0.24})`;
-          ctx.lineWidth = Math.max(3.5, 14 * life);
-          ctx.stroke();
-
-          // Camada intermediária neon
-          ctx.strokeStyle = `rgba(139, 92, 246, ${life * 0.78})`;
-          ctx.lineWidth = Math.max(1.6, 6.5 * life);
-          ctx.stroke();
-
-          // Núcleo brilhante
-          ctx.strokeStyle = `rgba(196, 181, 253, ${life * 0.95})`;
-          ctx.lineWidth = Math.max(0.8, 2.4 * life);
+          ctx.strokeStyle = `rgba(99, 102, 241, ${life * 0.65})`;
+          ctx.lineWidth = Math.max(1.5, 4.5 * life);
           ctx.stroke();
         }
       }
 
-      // Halo pulsante sob o dedo
+      // Indicador discreto sob o dedo
       if (state.isTouching) {
-        const grad = ctx.createRadialGradient(
-          state.currentLocalX,
-          state.currentLocalY,
-          2,
-          state.currentLocalX,
-          state.currentLocalY,
-          22
-        );
-        grad.addColorStop(0, "rgba(224, 231, 255, 0.9)");
-        grad.addColorStop(0.45, "rgba(139, 92, 246, 0.45)");
-        grad.addColorStop(1, "rgba(59, 130, 246, 0)");
+        ctx.beginPath();
+        ctx.arc(state.currentLocalX, state.currentLocalY, 12, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(99, 102, 241, 0.2)";
+        ctx.fill();
 
         ctx.beginPath();
-        ctx.arc(state.currentLocalX, state.currentLocalY, 22, 0, Math.PI * 2);
-        ctx.fillStyle = grad;
+        ctx.arc(state.currentLocalX, state.currentLocalY, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(199, 210, 254, 0.9)";
         ctx.fill();
       }
 
@@ -502,14 +484,14 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
               <path
                 d="M 0 14 H 28 M 14 0 V 28"
                 fill="none"
-                stroke="rgba(167, 139, 250, 0.26)"
-                strokeWidth="1.2"
+                stroke="rgba(148, 163, 184, 0.14)"
+                strokeWidth="1"
                 strokeDasharray="0.5 3.5"
                 strokeDashoffset="-1.75"
                 strokeLinecap="round"
               />
               {/* Ponto sutil na interseção de cada célula da grade */}
-              <circle cx="14" cy="14" r="1.3" fill="rgba(196, 181, 253, 0.38)" />
+              <circle cx="14" cy="14" r="1.1" fill="rgba(148, 163, 184, 0.24)" />
             </pattern>
           </defs>
           <rect width="100%" height="100%" fill={`url(#${gridPatternId})`} />
@@ -519,9 +501,9 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
             y1="50%"
             x2="100%"
             y2="50%"
-            stroke="rgba(167, 139, 250, 0.34)"
-            strokeWidth="1.15"
-            strokeDasharray="1.5 4.5"
+            stroke="rgba(148, 163, 184, 0.18)"
+            strokeWidth="1"
+            strokeDasharray="2 5"
             strokeLinecap="round"
           />
           <line
@@ -529,9 +511,9 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
             y1="0"
             x2="50%"
             y2="100%"
-            stroke="rgba(167, 139, 250, 0.34)"
-            strokeWidth="1.15"
-            strokeDasharray="1.5 4.5"
+            stroke="rgba(148, 163, 184, 0.18)"
+            strokeWidth="1"
+            strokeDasharray="2 5"
             strokeLinecap="round"
           />
         </svg>

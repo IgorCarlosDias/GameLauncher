@@ -1,6 +1,7 @@
-import React, { useState, useRef } from "react";
-import { Sliders, MousePointer, ShieldAlert, ChevronUp, ChevronDown } from "lucide-react";
+import React, { useState, useRef, useEffect } from "react";
+import { Sliders, MousePointer, ShieldAlert, ChevronUp, ChevronDown, Keyboard } from "lucide-react";
 import Segmented from "../components/ui/Segmented";
+import Sheet from "../components/ui/Sheet";
 import TouchpadCanvas from "../components/remote/TouchpadCanvas";
 import RemoteControls from "../components/remote/RemoteControls";
 import RemoteTypeCard from "../components/remote/RemoteTypeCard";
@@ -16,13 +17,25 @@ export default function RemotePage({
   onOpenPower,
   pcOnline,
   sensitivity = 2.1,
+  onTouchpadModeChange,
 }) {
-  const [tab, setTab] = useState("controls"); // 'controls' | 'touchpad'
+  const [tab, setTab] = useState("touchpad"); // 'touchpad' | 'controls'
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const lastRightClickTimeRef = useRef(0);
 
+  const isTouchpad = tab === "touchpad";
+
+  // Informa o App Shell para travar a altura útil (Zero Scroll) no modo Touchpad Virtual
+  useEffect(() => {
+    onTouchpadModeChange?.(isTouchpad);
+    return () => {
+      onTouchpadModeChange?.(false);
+    };
+  }, [isTouchpad, onTouchpadModeChange]);
+
   const TABS = [
-    { id: "controls", label: "Sistema & Teclas", icon: Sliders },
     { id: "touchpad", label: "Touchpad Virtual", icon: MousePointer },
+    { id: "controls", label: "Sistema & Teclas", icon: Sliders },
   ];
 
   async function handleMouseClick(button) {
@@ -80,7 +93,7 @@ export default function RemotePage({
   }
 
   return (
-    <div className="remote-page-container">
+    <div className={`remote-page-container${isTouchpad ? " is-touchpad" : ""}`}>
       <div className="remote-top-bar">
         <Segmented
           options={TABS}
@@ -93,20 +106,31 @@ export default function RemotePage({
 
       {!pcOnline && (
         <div className="offline-warning-card">
-          <ShieldAlert size={20} />
-          <div>
+          <ShieldAlert size={18} aria-hidden="true" />
+          <div className="offline-warning-card__text">
             <strong>Computador offline</strong>
-            <p>Ligue o PC pelo botão de Wake-on-LAN para enviar comandos remotos.</p>
+            <p>Toque no badge de status no topo para ligar o PC via Wake-on-LAN.</p>
           </div>
+          {onOpenPower && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                haptic.select();
+                onOpenPower();
+              }}
+            >
+              Energia
+            </button>
+          )}
         </div>
       )}
 
-      {tab === "controls" ? (
+      {!isTouchpad ? (
         <RemoteControls
           audio={audio}
           remoteInfo={remoteInfo}
           onCloseGameSoft={onCloseGameSoft}
-          onOpenPower={onOpenPower}
           pcOnline={pcOnline}
         />
       ) : (
@@ -115,7 +139,7 @@ export default function RemotePage({
             <TouchpadCanvas sensitivity={sensitivity} />
           </div>
 
-          <div className="real-mouse-deck" role="group" aria-label="Botões do Mouse">
+          <div className="real-mouse-deck" role="group" aria-label="Botões do Mouse e Teclado">
             <button
               type="button"
               className={`real-mouse-btn real-mouse-btn--left ${leftMouseHold.holding ? "is-holding" : ""}`}
@@ -124,12 +148,11 @@ export default function RemotePage({
               title="Botão Esquerdo do Mouse (Segure para manter pressionado)"
               aria-label="Botão Esquerdo do Mouse"
             >
-              <div className="real-mouse-btn-indicator" aria-hidden="true" />
               <div className="real-mouse-btn-content">
                 <svg
                   className="real-mouse-icon"
-                  width="22"
-                  height="28"
+                  width="20"
+                  height="26"
                   viewBox="0 0 24 32"
                   fill="none"
                   stroke="currentColor"
@@ -148,7 +171,7 @@ export default function RemotePage({
                   />
                 </svg>
                 <div className="real-mouse-btn-info">
-                  <span className="real-mouse-btn-title">Botão Esquerdo</span>
+                  <span className="real-mouse-btn-title">Esquerdo</span>
                   <span className="real-mouse-btn-subtitle">Clique Principal</span>
                 </div>
               </div>
@@ -157,20 +180,20 @@ export default function RemotePage({
             <div className="real-mouse-scroll-column" role="group" aria-label="Rolagem do Mouse">
               <button
                 type="button"
-                className="real-mouse-scroll-btn real-mouse-scroll-btn--up"
+                className="real-mouse-scroll-btn"
                 onClick={() => handleMouseScroll(84)}
                 disabled={!pcOnline}
-                title="Rolar para cima (Scroll Up)"
+                title="Rolar para cima"
                 aria-label="Rolar para cima"
               >
                 <ChevronUp size={16} strokeWidth={2.5} />
               </button>
               <button
                 type="button"
-                className="real-mouse-scroll-btn real-mouse-scroll-btn--down"
+                className="real-mouse-scroll-btn"
                 onClick={() => handleMouseScroll(-84)}
                 disabled={!pcOnline}
-                title="Rolar para baixo (Scroll Down)"
+                title="Rolar para baixo"
                 aria-label="Rolar para baixo"
               >
                 <ChevronDown size={16} strokeWidth={2.5} />
@@ -186,12 +209,11 @@ export default function RemotePage({
               title="Botão Direito do Mouse"
               aria-label="Botão Direito do Mouse"
             >
-              <div className="real-mouse-btn-indicator" aria-hidden="true" />
               <div className="real-mouse-btn-content">
                 <svg
                   className="real-mouse-icon"
-                  width="22"
-                  height="28"
+                  width="20"
+                  height="26"
                   viewBox="0 0 24 32"
                   fill="none"
                   stroke="currentColor"
@@ -210,16 +232,39 @@ export default function RemotePage({
                   />
                 </svg>
                 <div className="real-mouse-btn-info">
-                  <span className="real-mouse-btn-title">Botão Direito</span>
+                  <span className="real-mouse-btn-title">Direito</span>
                   <span className="real-mouse-btn-subtitle">Menu / Secundário</span>
                 </div>
               </div>
             </button>
-          </div>
 
-          <RemoteTypeCard pcOnline={pcOnline} />
+            <button
+              type="button"
+              className="real-mouse-kbd-btn"
+              onClick={() => {
+                haptic.select();
+                setKeyboardOpen(true);
+              }}
+              disabled={!pcOnline}
+              title="Abrir teclado remoto"
+              aria-label="Abrir teclado remoto"
+            >
+              <Keyboard size={20} aria-hidden="true" />
+              <span className="real-mouse-kbd-label">Teclado</span>
+            </button>
+          </div>
         </div>
       )}
+
+      {/* Teclado Sob Demanda em Bottom-Sheet / Modal */}
+      <Sheet
+        open={keyboardOpen}
+        onClose={() => setKeyboardOpen(false)}
+        title="Digitar no Computador"
+        subtitle="Envie texto ou acione teclas rápidas"
+      >
+        <RemoteTypeCard pcOnline={pcOnline} autoFocus />
+      </Sheet>
     </div>
   );
 }

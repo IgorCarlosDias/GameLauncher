@@ -1,5 +1,5 @@
 import React from "react";
-import { X, Rocket, CheckCircle2 } from "lucide-react";
+import { X, Rocket, CheckCircle2, Gamepad2 } from "lucide-react";
 import { useImageCache } from "../../hooks/useImageCache";
 
 export default function SphericalNotification({ notification, isLeaving, onDismiss }) {
@@ -20,7 +20,6 @@ export default function SphericalNotification({ notification, isLeaving, onDismi
       aria-live="polite"
     >
       <div className="launch-toast-card">
-        <span className="launch-toast-orb" aria-hidden="true" />
         <div className="launch-toast-body">
           {coverSrc ? (
             <img
@@ -31,7 +30,9 @@ export default function SphericalNotification({ notification, isLeaving, onDismi
               onError={handleCoverError}
             />
           ) : (
-            <div className="launch-toast-thumb placeholder">🎮</div>
+            <div className="launch-toast-thumb placeholder">
+              <Gamepad2 size={20} aria-hidden="true" />
+            </div>
           )}
 
           <div className="launch-toast-info">

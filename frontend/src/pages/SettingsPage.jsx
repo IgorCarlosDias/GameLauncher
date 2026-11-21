@@ -1,7 +1,40 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  Cloud,
+  Copy,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  Gamepad2,
+  Globe,
+  HardDrive,
+  Info,
+  Loader2,
+  Save,
+  Search,
+  Settings,
+  Trophy,
+  Upload,
+  Wifi,
+  X,
+  Zap,
+} from "lucide-react";
 import { getServerConfig, isNativeApp, setApiToken } from "../api";
 import { formatMacInput, getWolConfig, syncLearnedWolConfig } from "../lib/wol";
+
+const SETTINGS_TABS = [
+  { id: "steam", label: "Steam & Conquistas", Icon: Gamepad2 },
+  { id: "games", label: "Biblioteca & Capas", Icon: FolderOpen },
+  { id: "network", label: "Rede & Servidor", Icon: Globe },
+  { id: "supabase", label: "Supabase Cloud", Icon: Cloud },
+  { id: "automation", label: "Automação", Icon: Zap },
+];
 
 export default function SettingsPage({
   api,
@@ -174,7 +207,7 @@ export default function SettingsPage({
         if (res.data.steamId64) {
           setForm((prev) => ({ ...prev, steamUserId: res.data.steamId64 }));
           showToast(
-            `🎮 SteamID64 detectado: ${res.data.steamId64} (Conta: ${res.data.accountId})`,
+            `SteamID64 detectado: ${res.data.steamId64} (Conta: ${res.data.accountId})`,
             "success"
           );
         } else {
@@ -200,7 +233,7 @@ export default function SettingsPage({
       });
       setSteamKeyTestResult(res.data);
       if (res.data?.valid) {
-        showToast("🔑 Chave da API Steam válida!", "success");
+        showToast("Chave da API Steam válida!", "success");
       } else {
         showToast(res.data?.message || "Chave da Steam inválida", "error");
       }
@@ -241,7 +274,7 @@ export default function SettingsPage({
       const res = await axios.post(`${api}/settings/validate-folder`, { gameFolder: folderToTest });
       setFolderValidation(res.data);
       if (res.data?.valid) {
-        showToast(`📁 ${res.data.message}`, "success");
+        showToast(`${res.data.message}`, "success");
       } else {
         showToast(res.data?.message || "Pasta inválida", "warning");
       }
@@ -263,7 +296,7 @@ export default function SettingsPage({
       });
       setGridKeyTestResult(res.data);
       if (res.data?.valid) {
-        showToast("🔑 Chave SteamGridDB válida!", "success");
+        showToast("Chave SteamGridDB válida!", "success");
       } else {
         showToast(res.data?.message || "Chave inválida", "error");
       }
@@ -297,7 +330,7 @@ export default function SettingsPage({
       if (res.data?.success) {
         const achCount = res.data.achievementsSynced ?? 0;
         showToast(
-          `☁️ Enviado ao Supabase (${res.data.gamesSynced || 0} jogos, ${achCount} conquistas)!`,
+          `Enviado ao Supabase (${res.data.gamesSynced || 0} jogos, ${achCount} conquistas)!`,
           "success"
         );
         checkSupabaseStatus();
@@ -319,7 +352,7 @@ export default function SettingsPage({
       if (res.data?.success) {
         const achCount = res.data.stats?.importedAchievements ?? 0;
         showToast(
-          `📥 Dados e conquistas (${achCount}) restaurados da nuvem!`,
+          `Dados e conquistas (${achCount}) restaurados da nuvem!`,
           "success"
         );
         checkSupabaseStatus();
@@ -340,7 +373,7 @@ export default function SettingsPage({
       const res = await axios.get(`${api}/supabase/saves-setup`);
       if (res.data?.sql) {
         await navigator.clipboard.writeText(res.data.sql);
-        showToast("📋 Script SQL de Cloud Saves copiado! Cole no SQL Editor do Supabase.", "success");
+        showToast("Script SQL de Cloud Saves copiado! Cole no SQL Editor do Supabase.", "success");
       }
     } catch (err) {
       showToast(err.response?.data?.message || "Erro ao obter script SQL", "error");
@@ -355,7 +388,7 @@ export default function SettingsPage({
       if (res.data?.success) {
         const { backedUp = 0, skippedUnchanged = 0 } = res.data;
         showToast(
-          `☁️ Cloud Saves: ${backedUp} enviado(s), ${skippedUnchanged} já atualizado(s)!`,
+          `Cloud Saves: ${backedUp} enviado(s), ${skippedUnchanged} já atualizado(s)!`,
           "success"
         );
         checkSupabaseStatus();
@@ -457,126 +490,89 @@ export default function SettingsPage({
 
   return (
     <div className="settings-page-wrapper">
-      {/* Topo da Página de Configuração */}
+      {/* Cabeçalho Padronizado */}
       <header className="settings-page-header">
         <div className="settings-header-left">
-          <button
-            className="btn btn-back-library"
-            onClick={onBack}
-            aria-label="Voltar para a biblioteca"
-          >
-            ← Voltar à Biblioteca
-          </button>
-          <div className="settings-header-title">
-            <h1>⚙️ Configurações do Sistema</h1>
-            <p>Gerencie integrações, redes, biblioteca, nuvem e automação do seu GameLauncher</p>
+          <div className="page-header__title-row">
+            <Settings size={20} className="page-header__icon page-header__icon--nav" aria-hidden="true" />
+            <h2 className="page-title">Configurações</h2>
           </div>
+          <p className="page-subtitle">
+            Integrações, rede local, biblioteca, nuvem e automação do GameLauncher
+          </p>
         </div>
 
         <div className="settings-header-actions">
           <button
             type="button"
-            className="btn btn-primary btn-save-header"
+            className="btn btn-secondary"
+            onClick={onBack}
+            aria-label="Voltar para a biblioteca"
+          >
+            <ArrowLeft size={16} />
+            <span>Biblioteca</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
             onClick={handleSave}
             disabled={saving}
           >
-            {saving ? "Salvando..." : "💾 Salvar Alterações"}
+            {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+            <span>{saving ? "Salvando..." : "Salvar"}</span>
           </button>
         </div>
       </header>
 
-      {/* Conteúdo Principal com Sidebar / Navegação por Abas */}
-      <div className="settings-page-container">
-        <aside className="settings-page-sidebar">
-          <nav className="settings-nav-tabs">
+      {/* Navegação por Abas Horizontal Compacta */}
+      <nav className="settings-tabs-strip" role="tablist" aria-label="Categorias de configurações">
+        {SETTINGS_TABS.map(({ id, label, Icon }) => {
+          const active = activeTab === id;
+          return (
             <button
+              key={id}
               type="button"
-              className={`settings-nav-btn ${activeTab === "steam" ? "active" : ""}`}
-              onClick={() => setActiveTab("steam")}
+              role="tab"
+              aria-selected={active}
+              className={`settings-tab-pill${active ? " is-active" : ""}`}
+              onClick={() => setActiveTab(id)}
             >
-              <span className="nav-icon">🎮</span>
-              <div className="nav-text">
-                <strong>Steam & Conquistas</strong>
-                <small>API Key, SteamID64 e Sincronização</small>
-              </div>
+              <Icon size={16} aria-hidden="true" />
+              <span>{label}</span>
             </button>
+          );
+        })}
+      </nav>
 
-            <button
-              type="button"
-              className={`settings-nav-btn ${activeTab === "games" ? "active" : ""}`}
-              onClick={() => setActiveTab("games")}
-            >
-              <span className="nav-icon">📁</span>
-              <div className="nav-text">
-                <strong>Biblioteca & Capas</strong>
-                <small>Diretório de jogos e SteamGridDB</small>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              className={`settings-nav-btn ${activeTab === "network" ? "active" : ""}`}
-              onClick={() => setActiveTab("network")}
-            >
-              <span className="nav-icon">🌐</span>
-              <div className="nav-text">
-                <strong>Rede & Servidor</strong>
-                <small>IP local, portas e segurança</small>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              className={`settings-nav-btn ${activeTab === "supabase" ? "active" : ""}`}
-              onClick={() => setActiveTab("supabase")}
-            >
-              <span className="nav-icon">☁️</span>
-              <div className="nav-text">
-                <strong>Supabase Cloud</strong>
-                <small>Backup e sync de tempo de jogo</small>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              className={`settings-nav-btn ${activeTab === "automation" ? "active" : ""}`}
-              onClick={() => setActiveTab("automation")}
-            >
-              <span className="nav-icon">⚡</span>
-              <div className="nav-text">
-                <strong>Automação & Processos</strong>
-                <small>Detecção em segundo plano e controle</small>
-              </div>
-            </button>
-          </nav>
-        </aside>
-
-        <main className="settings-page-content">
-          {loading ? (
-            <div className="settings-loading-card">
-              <span className="btn-spinner"></span> Carregando configurações...
-            </div>
-          ) : (
-            <form onSubmit={handleSave} className="settings-form">
-              {/* ABA 1: STEAM & CONQUISTAS */}
-              {activeTab === "steam" && (
+      {/* Conteúdo Principal */}
+      <div className="settings-page-content">
+        {loading ? (
+          <div className="settings-loading-card">
+            <Loader2 size={20} className="spin" />
+            <span>Carregando configurações...</span>
+          </div>
+        ) : (
+          <form onSubmit={handleSave} className="settings-form">
+            {/* ABA 1: STEAM & CONQUISTAS */}
+            {activeTab === "steam" && (
+              <div className="settings-cards-grid">
                 <section className="settings-section-card">
                   <div className="section-card-header">
-                    <h2>🎮 Integração Steam & Conquistas</h2>
+                    <div className="section-card-title-row">
+                      <Gamepad2 size={17} className="section-icon section-icon--nav" aria-hidden="true" />
+                      <h3>Credenciais Steam Web API</h3>
+                    </div>
                     <p>
-                      Importe o catálogo oficial de conquistas, ícones e o status de desbloqueio dos
-                      seus jogos na Steam via Steam Web API.
+                      Importe conquistas oficiais, ícones e status de desbloqueio da sua conta Steam.
                     </p>
                   </div>
 
                   <div className="settings-info-box">
-                    <span className="info-icon">ℹ️</span>
+                    <Info size={16} className="info-icon" aria-hidden="true" />
                     <div>
-                      <strong>Como funciona:</strong> O GameLauncher já detecta automaticamente seu
-                      tempo de jogo via Steam local. Para carregar os troféus e conquistas
-                      oficiais, informe sua <strong>Steam Web API Key</strong> gratuita e certifique-se
-                      de que o seu perfil da Steam (e os detalhes de jogos) estejam definidos como{" "}
-                      <strong>Públicos</strong> na Steam.
+                      <strong>Perfil público necessário:</strong> Informe sua{" "}
+                      <strong>Steam Web API Key</strong> gratuita e mantenha os detalhes de jogos
+                      definidos como <strong>Públicos</strong> na Steam.
                     </div>
                   </div>
 
@@ -591,8 +587,8 @@ export default function SettingsPage({
                         className="form-control"
                         placeholder={
                           secretsMeta.hasSteamApiKey
-                            ? `Chave salva: ${secretsMeta.steamApiKeyHint} (Digite para alterar)`
-                            : "Cole sua chave da Steam Web API aqui..."
+                            ? `Salva: ${secretsMeta.steamApiKeyHint} (digite para alterar)`
+                            : "Cole sua chave da Steam Web API..."
                         }
                         value={form.steamApiKey}
                         onChange={(e) =>
@@ -604,33 +600,36 @@ export default function SettingsPage({
                         className="btn btn-secondary btn-icon-only"
                         onClick={() => setShowSteamKey(!showSteamKey)}
                         title={showSteamKey ? "Ocultar chave" : "Mostrar chave"}
+                        aria-label={showSteamKey ? "Ocultar chave" : "Mostrar chave"}
                       >
-                        {showSteamKey ? "🙈" : "👁️"}
+                        {showSteamKey ? <EyeOff size={16} /> : <Eye size={16} />}
                       </button>
                       <button
                         type="button"
-                        className="btn btn-secondary"
+                        className="btn btn-nav-soft"
                         onClick={testSteamKey}
                         disabled={testingSteamKey}
                       >
-                        {testingSteamKey ? "Testando..." : "Testar Chave"}
+                        {testingSteamKey ? "Testando..." : "Testar"}
                       </button>
                     </div>
 
                     <div className="form-help-row">
                       <span className="form-help">
-                        Precisa de uma chave? Obtenha instantaneamente em:{" "}
+                        Obtenha em:{" "}
                         <a
                           href="https://steamcommunity.com/dev/apikey"
                           target="_blank"
                           rel="noreferrer"
                           className="settings-link"
                         >
-                          steamcommunity.com/dev/apikey ↗
+                          steamcommunity.com/dev/apikey <ExternalLink size={11} />
                         </a>
                       </span>
                       {secretsMeta.hasSteamApiKey && (
-                        <span className="badge-status success">✓ Chave configurada no sistema</span>
+                        <span className="badge-status success">
+                          <Check size={12} /> Configurada
+                        </span>
                       )}
                     </div>
 
@@ -640,17 +639,27 @@ export default function SettingsPage({
                           steamKeyTestResult.valid ? "success" : "error"
                         }`}
                       >
-                        <span>{steamKeyTestResult.valid ? "✓" : "✕"}</span>
+                        {steamKeyTestResult.valid ? <Check size={15} /> : <X size={15} />}
                         <div>
                           <strong>{steamKeyTestResult.message}</strong>
                           {steamKeyTestResult.playerCheck && (
-                            <p style={{ margin: "4px 0 0 0", fontSize: "0.85rem" }}>
+                            <p className="test-result-sub">
                               {steamKeyTestResult.playerCheck.message}
                             </p>
                           )}
                         </div>
                       </div>
                     )}
+                  </div>
+                </section>
+
+                <section className="settings-section-card">
+                  <div className="section-card-header">
+                    <div className="section-card-title-row">
+                      <Trophy size={17} className="section-icon section-icon--audio" aria-hidden="true" />
+                      <h3>Identificação & Sincronização</h3>
+                    </div>
+                    <p>Vincule seu SteamID64 e atualize troféus de toda a biblioteca.</p>
                   </div>
 
                   <div className="form-group">
@@ -675,17 +684,23 @@ export default function SettingsPage({
                         disabled={detectingSteamUser}
                         title="Detecta a instalação da Steam e usuário ativo no seu computador"
                       >
-                        {detectingSteamUser ? "Detectando..." : "🔍 Detectar do PC"}
+                        {detectingSteamUser ? (
+                          <Loader2 size={15} className="spin" />
+                        ) : (
+                          <Search size={15} />
+                        )}
+                        <span>{detectingSteamUser ? "Buscando..." : "Detectar"}</span>
                       </button>
                     </div>
 
                     {detectedSteamData && (
                       <div className="steam-detected-box">
                         <small>
-                          🖥️ Steam detectada em:{" "}
-                          <code>{detectedSteamData.steamPath || "Caminho padrão"}</code>
+                          Steam em <code>{detectedSteamData.steamPath || "Caminho padrão"}</code>
                           {detectedSteamData.accountId && (
-                            <> • Conta ativa: <strong>{detectedSteamData.accountId}</strong></>
+                            <>
+                              {" · "}Conta ativa: <strong>{detectedSteamData.accountId}</strong>
+                            </>
                           )}
                         </small>
                       </div>
@@ -696,35 +711,49 @@ export default function SettingsPage({
 
                   <div className="settings-action-block">
                     <div>
-                      <strong>🏆 Sincronização em Massa de Conquistas</strong>
+                      <strong>Sincronização em Massa de Conquistas</strong>
                       <p>
-                        Percorre todos os jogos cadastrados na sua biblioteca que possuem identificador
-                        da Steam e baixa as conquistas e status para o banco de dados local.
+                        Percorre todos os jogos vinculados à Steam e atualiza o banco local.
                       </p>
                     </div>
                     <button
                       type="button"
                       className="btn btn-primary"
                       onClick={syncAllAchievements}
-                      disabled={syncingAllAchievements || (!secretsMeta.hasSteamApiKey && !form.steamApiKey)}
+                      disabled={
+                        syncingAllAchievements ||
+                        (!secretsMeta.hasSteamApiKey && !form.steamApiKey)
+                      }
                     >
-                      {syncingAllAchievements ? "Sincronizando biblioteca..." : "Sincronizar Todos os Jogos"}
+                      {syncingAllAchievements ? (
+                        <Loader2 size={15} className="spin" />
+                      ) : (
+                        <Trophy size={15} />
+                      )}
+                      <span>
+                        {syncingAllAchievements ? "Sincronizando..." : "Sincronizar Tudo"}
+                      </span>
                     </button>
                   </div>
                 </section>
-              )}
+              </div>
+            )}
 
-              {/* ABA 2: BIBLIOTECA & CAPAS */}
-              {activeTab === "games" && (
+            {/* ABA 2: BIBLIOTECA & CAPAS */}
+            {activeTab === "games" && (
+              <div className="settings-cards-grid">
                 <section className="settings-section-card">
                   <div className="section-card-header">
-                    <h2>📁 Biblioteca de Jogos & Capas</h2>
-                    <p>Defina o diretório de escaneamento dos jogos e configure a busca de pôsteres em alta resolução.</p>
+                    <div className="section-card-title-row">
+                      <FolderOpen size={17} className="section-icon section-icon--nav" aria-hidden="true" />
+                      <h3>Diretório de Jogos</h3>
+                    </div>
+                    <p>Defina a pasta raiz monitorada para atalhos Steam e jogos locais.</p>
                   </div>
 
                   <div className="form-group">
                     <label className="form-label" htmlFor="gameFolder">
-                      Diretório Raiz dos Jogos (GAME_FOLDER)
+                      Diretório Raiz (GAME_FOLDER)
                     </label>
                     <div className="input-with-actions">
                       <input
@@ -739,11 +768,11 @@ export default function SettingsPage({
                       />
                       <button
                         type="button"
-                        className="btn btn-secondary"
+                        className="btn btn-nav-soft"
                         onClick={() => validateFolder()}
                         disabled={validatingFolder}
                       >
-                        {validatingFolder ? "Validando..." : "Testar Pasta"}
+                        {validatingFolder ? "Validando..." : "Testar"}
                       </button>
                     </div>
 
@@ -753,9 +782,16 @@ export default function SettingsPage({
                           folderValidation.valid ? "valid" : "invalid"
                         }`}
                       >
-                        <strong>
-                          {folderValidation.valid ? "✓ Pasta Válida" : "⚠️ Pasta Não Encontrada"}
-                        </strong>
+                        <div className="folder-status-head">
+                          {folderValidation.valid ? (
+                            <Check size={15} />
+                          ) : (
+                            <AlertTriangle size={15} />
+                          )}
+                          <strong>
+                            {folderValidation.valid ? "Pasta Válida" : "Pasta Não Encontrada"}
+                          </strong>
+                        </div>
                         <p>{folderValidation.message}</p>
                         {folderValidation.gameCount !== undefined && (
                           <small>Jogos encontrados: {folderValidation.gameCount}</small>
@@ -763,12 +799,20 @@ export default function SettingsPage({
                       </div>
                     )}
                   </div>
+                </section>
 
-                  <div className="settings-divider" />
+                <section className="settings-section-card">
+                  <div className="section-card-header">
+                    <div className="section-card-title-row">
+                      <HardDrive size={17} className="section-icon section-icon--input" aria-hidden="true" />
+                      <h3>Capas (SteamGridDB)</h3>
+                    </div>
+                    <p>Busca automática de pôsteres em alta resolução para sua biblioteca.</p>
+                  </div>
 
                   <div className="form-group">
                     <label className="form-label" htmlFor="steamGridDbKey">
-                      Chave da API SteamGridDB (Busca de Capas em Alta Resolução)
+                      Chave da API SteamGridDB
                     </label>
                     <div className="input-with-actions">
                       <input
@@ -777,8 +821,8 @@ export default function SettingsPage({
                         className="form-control"
                         placeholder={
                           secretsMeta.hasSteamGridDbKey
-                            ? `Chave salva: ${secretsMeta.steamGridDbKeyHint} (Digite para alterar)`
-                            : "Cole sua chave do SteamGridDB aqui..."
+                            ? `Salva: ${secretsMeta.steamGridDbKeyHint} (digite para alterar)`
+                            : "Cole sua chave do SteamGridDB..."
                         }
                         value={form.steamGridDbKey}
                         onChange={(e) =>
@@ -790,33 +834,36 @@ export default function SettingsPage({
                         className="btn btn-secondary btn-icon-only"
                         onClick={() => setShowSteamGridKey(!showSteamGridKey)}
                         title={showSteamGridKey ? "Ocultar chave" : "Mostrar chave"}
+                        aria-label={showSteamGridKey ? "Ocultar chave" : "Mostrar chave"}
                       >
-                        {showSteamGridKey ? "🙈" : "👁️"}
+                        {showSteamGridKey ? <EyeOff size={16} /> : <Eye size={16} />}
                       </button>
                       <button
                         type="button"
-                        className="btn btn-secondary"
+                        className="btn btn-nav-soft"
                         onClick={testGridKey}
                         disabled={testingGridKey}
                       >
-                        {testingGridKey ? "Testando..." : "Testar Chave"}
+                        {testingGridKey ? "Testando..." : "Testar"}
                       </button>
                     </div>
 
                     <div className="form-help-row">
                       <span className="form-help">
-                        Gere sua chave em:{" "}
+                        Gere em:{" "}
                         <a
                           href="https://www.steamgriddb.com/profile/preferences/api"
                           target="_blank"
                           rel="noreferrer"
                           className="settings-link"
                         >
-                          steamgriddb.com/profile/preferences/api ↗
+                          steamgriddb.com/profile/preferences/api <ExternalLink size={11} />
                         </a>
                       </span>
                       {secretsMeta.hasSteamGridDbKey && (
-                        <span className="badge-status success">✓ Chave configurada</span>
+                        <span className="badge-status success">
+                          <Check size={12} /> Configurada
+                        </span>
                       )}
                     </div>
 
@@ -826,131 +873,152 @@ export default function SettingsPage({
                           gridKeyTestResult.valid ? "success" : "error"
                         }`}
                       >
-                        <span>{gridKeyTestResult.valid ? "✓" : "✕"}</span>
+                        {gridKeyTestResult.valid ? <Check size={15} /> : <X size={15} />}
                         <strong>{gridKeyTestResult.message}</strong>
                       </div>
                     )}
                   </div>
                 </section>
-              )}
+              </div>
+            )}
 
-              {/* ABA 3: REDE & SERVIDOR */}
-              {activeTab === "network" && (
+            {/* ABA 3: REDE & SERVIDOR */}
+            {activeTab === "network" && (
+              <div className="settings-cards-grid">
                 <section className="settings-section-card">
                   <div className="section-card-header">
-                    <h2>🌐 Rede & Servidor</h2>
-                    <p>Configure o endereço IP e as portas para acessar o GameLauncher de outros dispositivos (celular, tablet ou TV).</p>
+                    <div className="section-card-title-row">
+                      <Globe size={17} className="section-icon section-icon--nav" aria-hidden="true" />
+                      <h3>Endereço & Portas</h3>
+                    </div>
+                    <p>Configure IP e portas para acessar de outros dispositivos na rede.</p>
                   </div>
 
                   {onOpenConnection && (
-                    <div className="settings-info-box" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
-                      <div>
-                        <strong>
-                          {isNativeApp()
-                            ? "📱 Aplicativo Android — Pareamento de Host:"
-                            : "🔗 Conexão deste Dispositivo:"}
-                        </strong>{" "}
-                        Conectado em <code>{getServerConfig().apiBase || "não configurado"}</code>
-                        {" · "}WoL MAC:{" "}
-                        <code>{getWolConfig().mac || "pendente (automático ao conectar)"}</code>.
+                    <div className="settings-info-box settings-info-box--split">
+                      <div className="settings-info-box__body">
+                        <Wifi size={16} className="info-icon" aria-hidden="true" />
+                        <div>
+                          <strong>
+                            {isNativeApp()
+                              ? "Aplicativo Android — Pareamento:"
+                              : "Conexão deste Dispositivo:"}
+                          </strong>{" "}
+                          <code>{getServerConfig().apiBase || "não configurado"}</code>
+                          {" · "}WoL MAC:{" "}
+                          <code>{getWolConfig().mac || "automático"}</code>
+                        </div>
                       </div>
                       <button
                         type="button"
-                        className="btn btn-secondary"
+                        className="btn btn-secondary btn-sm"
                         onClick={onOpenConnection}
                       >
-                        Alterar IP / Token neste Aparelho
+                        Alterar IP / Token
                       </button>
                     </div>
                   )}
 
-                  <div className="form-row-2">
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="serverIp">
-                        IP da Máquina na Rede Local (SERVER_IP)
-                      </label>
-                      <input
-                        id="serverIp"
-                        type="text"
-                        className="form-control"
-                        placeholder="Ex: 192.168.1.100"
-                        value={form.serverIp}
-                        onChange={(e) =>
-                          setForm((prev) => ({ ...prev, serverIp: e.target.value }))
-                        }
-                      />
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="serverIp">
+                      IP na Rede Local (SERVER_IP)
+                    </label>
+                    <input
+                      id="serverIp"
+                      type="text"
+                      className="form-control"
+                      placeholder="Ex: 192.168.1.100"
+                      value={form.serverIp}
+                      onChange={(e) =>
+                        setForm((prev) => ({ ...prev, serverIp: e.target.value }))
+                      }
+                    />
 
-                      {networkInterfaces.length > 0 && (
-                        <div className="ip-suggestions-list">
-                          <small>IPs detectados no computador:</small>
-                          <div className="suggestion-chips">
-                            {networkInterfaces.map((iface) => (
-                              <button
-                                key={iface.address}
-                                type="button"
-                                className="suggestion-chip"
-                                onClick={() =>
-                                  setForm((prev) => ({
-                                    ...prev,
-                                    serverIp: iface.address,
-                                    targetMac: prev.targetMac || (!iface.isVirtual && iface.mac ? iface.mac : ""),
-                                  }))
-                                }
-                                title={`Usar ${iface.address} (${iface.name})`}
-                              >
-                                {iface.address} <span className="chip-name">({iface.name})</span>
-                              </button>
-                            ))}
-                          </div>
+                    {networkInterfaces.length > 0 && (
+                      <div className="ip-suggestions-list">
+                        <small>IPs detectados no computador:</small>
+                        <div className="suggestion-chips">
+                          {networkInterfaces.map((iface) => (
+                            <button
+                              key={iface.address}
+                              type="button"
+                              className="suggestion-chip"
+                              onClick={() =>
+                                setForm((prev) => ({
+                                  ...prev,
+                                  serverIp: iface.address,
+                                  targetMac:
+                                    prev.targetMac ||
+                                    (!iface.isVirtual && iface.mac ? iface.mac : ""),
+                                }))
+                              }
+                              title={`Usar ${iface.address} (${iface.name})`}
+                            >
+                              {iface.address} <span className="chip-name">({iface.name})</span>
+                            </button>
+                          ))}
                         </div>
-                      )}
-                    </div>
-
-                    <div className="form-row-inner">
-                      <div className="form-group">
-                        <label className="form-label" htmlFor="port">
-                          Porta da API (PORT)
-                        </label>
-                        <input
-                          id="port"
-                          type="number"
-                          className="form-control"
-                          value={form.port}
-                          onChange={(e) =>
-                            setForm((prev) => ({ ...prev, port: parseInt(e.target.value, 10) || 3060 }))
-                          }
-                        />
                       </div>
-
-                      <div className="form-group">
-                        <label className="form-label" htmlFor="frontendPort">
-                          Porta Web (FRONTEND_PORT)
-                        </label>
-                        <input
-                          id="frontendPort"
-                          type="number"
-                          className="form-control"
-                          value={form.frontendPort}
-                          onChange={(e) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              frontendPort: parseInt(e.target.value, 10) || 8060,
-                            }))
-                          }
-                        />
-                      </div>
-                    </div>
+                    )}
                   </div>
 
-                  <div className="form-group" style={{ marginTop: "14px" }}>
+                  <div className="form-row-inner">
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="port">
+                        Porta da API (PORT)
+                      </label>
+                      <input
+                        id="port"
+                        type="number"
+                        className="form-control"
+                        value={form.port}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            port: parseInt(e.target.value, 10) || 3060,
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="frontendPort">
+                        Porta Web (FRONTEND_PORT)
+                      </label>
+                      <input
+                        id="frontendPort"
+                        type="number"
+                        className="form-control"
+                        value={form.frontendPort}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            frontendPort: parseInt(e.target.value, 10) || 8060,
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                <section className="settings-section-card">
+                  <div className="section-card-header">
+                    <div className="section-card-title-row">
+                      <Wifi size={17} className="section-icon section-icon--play" aria-hidden="true" />
+                      <h3>Wake-on-LAN & Segurança</h3>
+                    </div>
+                    <p>Endereço MAC físico para ligar o PC desligado e Bearer Token da API.</p>
+                  </div>
+
+                  <div className="form-group">
                     <label className="form-label" htmlFor="targetMac">
-                      Endereço MAC para Wake-on-LAN (TARGET_MAC)
+                      Endereço MAC Wake-on-LAN (TARGET_MAC)
                     </label>
                     <input
                       id="targetMac"
                       type="text"
                       className="form-control"
-                      placeholder="Automático pela placa Ethernet física (ex: D8:BB:C1:12:34:56)"
+                      placeholder="Automático pela placa física (ex: D8:BB:C1:12:34:56)"
                       value={form.targetMac}
                       onChange={(e) =>
                         setForm((prev) => ({
@@ -962,12 +1030,12 @@ export default function SettingsPage({
                       spellCheck={false}
                     />
                     <span className="form-help">
-                      Memorizado automaticamente pelo APK Android para enviar o Magic Packet UDP via Wi-Fi e ligar o PC totalmente desligado. Se deixado em branco, a placa física é detectada sozinha.
+                      Memorizado pelo app para enviar Magic Packet UDP via Wi-Fi e ligar o PC.
                     </span>
 
                     {networkInterfaces.some((iface) => iface.mac && !iface.isVirtual) && (
                       <div className="ip-suggestions-list">
-                        <small>Placas físicas detectadas (clique para fixar o MAC):</small>
+                        <small>Placas físicas detectadas:</small>
                         <div className="suggestion-chips">
                           {networkInterfaces
                             .filter((iface) => iface.mac && !iface.isVirtual)
@@ -993,7 +1061,7 @@ export default function SettingsPage({
 
                   <div className="form-group">
                     <label className="form-label" htmlFor="apiToken">
-                      Token de Segurança da API (API_TOKEN)
+                      Token de Segurança (API_TOKEN)
                     </label>
                     <div className="input-with-actions">
                       <input
@@ -1002,7 +1070,7 @@ export default function SettingsPage({
                         className="form-control"
                         placeholder={
                           secretsMeta.hasApiToken
-                            ? `Token ativo: ${secretsMeta.apiTokenHint} (Deixe em branco para manter)`
+                            ? `Ativo: ${secretsMeta.apiTokenHint} (vazio para manter)`
                             : "Token gerado automaticamente"
                         }
                         value={form.apiToken}
@@ -1015,23 +1083,29 @@ export default function SettingsPage({
                         className="btn btn-secondary btn-icon-only"
                         onClick={() => setShowApiToken(!showApiToken)}
                         title={showApiToken ? "Ocultar token" : "Mostrar token"}
+                        aria-label={showApiToken ? "Ocultar token" : "Mostrar token"}
                       >
-                        {showApiToken ? "🙈" : "👁️"}
+                        {showApiToken ? <EyeOff size={16} /> : <Eye size={16} />}
                       </button>
                     </div>
                     <span className="form-help">
-                      Protege comandos críticos como iniciar jogos, controle remoto e encerramento de processos.
+                      Protege comandos críticos como iniciar jogos, controle remoto e energia.
                     </span>
                   </div>
                 </section>
-              )}
+              </div>
+            )}
 
-              {/* ABA 4: SUPABASE CLOUD */}
-              {activeTab === "supabase" && (
+            {/* ABA 4: SUPABASE CLOUD */}
+            {activeTab === "supabase" && (
+              <div className="settings-cards-grid">
                 <section className="settings-section-card">
                   <div className="section-card-header">
-                    <h2>☁️ Sincronização em Nuvem (Supabase)</h2>
-                    <p>Faça backup automático do tempo de jogo, conquistas, contador de sessões e estatísticas na nuvem.</p>
+                    <div className="section-card-title-row">
+                      <Cloud size={17} className="section-icon section-icon--nav" aria-hidden="true" />
+                      <h3>Conexão Supabase</h3>
+                    </div>
+                    <p>Sincronize tempo de jogo, conquistas e sessões na nuvem.</p>
                   </div>
 
                   {supabaseStatus && (
@@ -1054,7 +1128,7 @@ export default function SettingsPage({
 
                   <div className="form-group">
                     <label className="form-label" htmlFor="supabaseUrl">
-                      URL do Projeto Supabase (SUPABASE_URL)
+                      URL do Projeto (SUPABASE_URL)
                     </label>
                     <input
                       id="supabaseUrl"
@@ -1070,7 +1144,7 @@ export default function SettingsPage({
 
                   <div className="form-group">
                     <label className="form-label" htmlFor="supabaseKey">
-                      Chave Supabase Anon/Public (SUPABASE_KEY)
+                      Chave Anon/Public (SUPABASE_KEY)
                     </label>
                     <div className="input-with-actions">
                       <input
@@ -1079,7 +1153,7 @@ export default function SettingsPage({
                         className="form-control"
                         placeholder={
                           secretsMeta.hasSupabaseKey
-                            ? `Chave salva: ${secretsMeta.supabaseKeyHint}`
+                            ? `Salva: ${secretsMeta.supabaseKeyHint}`
                             : "Cole sua chave anon/public..."
                         }
                         value={form.supabaseKey}
@@ -1092,16 +1166,17 @@ export default function SettingsPage({
                         className="btn btn-secondary btn-icon-only"
                         onClick={() => setShowSupabaseKey(!showSupabaseKey)}
                         title={showSupabaseKey ? "Ocultar" : "Mostrar"}
+                        aria-label={showSupabaseKey ? "Ocultar" : "Mostrar"}
                       >
-                        {showSupabaseKey ? "🙈" : "👁️"}
+                        {showSupabaseKey ? <EyeOff size={16} /> : <Eye size={16} />}
                       </button>
                     </div>
                   </div>
 
-                  <div className="form-row-2">
+                  <div className="form-row-inner">
                     <div className="form-group">
                       <label className="form-label" htmlFor="supabaseEmail">
-                        E-mail de Autenticação (Opcional)
+                        E-mail (Opcional)
                       </label>
                       <input
                         id="supabaseEmail"
@@ -1117,7 +1192,7 @@ export default function SettingsPage({
 
                     <div className="form-group">
                       <label className="form-label" htmlFor="supabasePassword">
-                        Senha de Autenticação (Opcional)
+                        Senha (Opcional)
                       </label>
                       <div className="input-with-actions">
                         <input
@@ -1137,14 +1212,13 @@ export default function SettingsPage({
                           className="btn btn-secondary btn-icon-only"
                           onClick={() => setShowSupabasePassword(!showSupabasePassword)}
                           title={showSupabasePassword ? "Ocultar" : "Mostrar"}
+                          aria-label={showSupabasePassword ? "Ocultar" : "Mostrar"}
                         >
-                          {showSupabasePassword ? "🙈" : "👁️"}
+                          {showSupabasePassword ? <EyeOff size={16} /> : <Eye size={16} />}
                         </button>
                       </div>
                     </div>
                   </div>
-
-                  <div className="settings-divider" />
 
                   <div className="supabase-actions-row">
                     <button
@@ -1153,7 +1227,8 @@ export default function SettingsPage({
                       onClick={triggerSupabasePush}
                       disabled={supabaseSyncing}
                     >
-                      ☁️ Enviar Dados Locais para Nuvem (Push)
+                      <Upload size={15} />
+                      <span>Enviar para Nuvem (Push)</span>
                     </button>
                     <button
                       type="button"
@@ -1161,16 +1236,21 @@ export default function SettingsPage({
                       onClick={() => triggerSupabasePull("merge")}
                       disabled={supabaseSyncing}
                     >
-                      📥 Mesclar Dados da Nuvem (Pull)
+                      <Download size={15} />
+                      <span>Mesclar da Nuvem (Pull)</span>
                     </button>
                   </div>
+                </section>
 
-                  <div className="settings-divider" />
-
-                  <div className="section-card-header" style={{ marginBottom: 10 }}>
-                    <h3 style={{ fontSize: "1rem", marginBottom: 4 }}>💾 Cloud Saves (Jogos Não-Steam)</h3>
+                <section className="settings-section-card">
+                  <div className="section-card-header">
+                    <div className="section-card-title-row">
+                      <HardDrive size={17} className="section-icon section-icon--play" aria-hidden="true" />
+                      <h3>Cloud Saves (Jogos Não-Steam)</h3>
+                    </div>
                     <p>
-                      Compacta e envia automaticamente os arquivos de save de jogos locais e emuladores para o bucket privado <code>game-saves</code> no Supabase Storage.
+                      Compacta e envia saves de jogos locais e emuladores para o bucket privado{" "}
+                      <code>game-saves</code> no Supabase Storage.
                     </p>
                   </div>
 
@@ -1201,33 +1281,49 @@ export default function SettingsPage({
                       onClick={triggerBackupAllSaves}
                       disabled={backingUpAllSaves || !supabaseStatus?.savesStorage?.ready}
                     >
-                      {backingUpAllSaves
-                        ? "⏳ Enviando Saves…"
-                        : "💾 Backup de Todos os Saves Não-Steam"}
+                      {backingUpAllSaves ? (
+                        <Loader2 size={15} className="spin" />
+                      ) : (
+                        <Upload size={15} />
+                      )}
+                      <span>
+                        {backingUpAllSaves
+                          ? "Enviando Saves…"
+                          : "Backup de Todos os Saves"}
+                      </span>
                     </button>
                     <button
                       type="button"
                       className="btn btn-secondary"
                       onClick={copyCloudSavesSql}
                     >
-                      📋 Copiar SQL do Bucket de Saves
+                      <Copy size={15} />
+                      <span>Copiar SQL do Bucket</span>
                     </button>
                   </div>
                 </section>
-              )}
+              </div>
+            )}
 
-              {/* ABA 5: AUTOMAÇÃO & PROCESSOS */}
-              {activeTab === "automation" && (
+            {/* ABA 5: AUTOMAÇÃO & PROCESSOS */}
+            {activeTab === "automation" && (
+              <div className="settings-cards-grid">
                 <section className="settings-section-card">
                   <div className="section-card-header">
-                    <h2>⚡ Automação & Detecção de Processos</h2>
-                    <p>Ajuste o comportamento do monitor em segundo plano e do controle remoto.</p>
+                    <div className="section-card-title-row">
+                      <Zap size={17} className="section-icon section-icon--audio" aria-hidden="true" />
+                      <h3>Monitoramento & Backups</h3>
+                    </div>
+                    <p>Comportamento automático de detecção e proteção de saves.</p>
                   </div>
 
                   <div className="form-group-toggle">
                     <div>
-                      <strong>Detecção Automática de Jogos em Segundo Plano</strong>
-                      <p>Contabiliza o tempo mesmo se o jogo for iniciado diretamente pela Steam, Epic ou Explorer.</p>
+                      <strong>Detecção Automática de Jogos</strong>
+                      <p>
+                        Contabiliza o tempo mesmo se o jogo for iniciado diretamente pela Steam,
+                        Epic ou Explorer.
+                      </p>
                     </div>
                     <label className="toggle-switch">
                       <input
@@ -1237,14 +1333,17 @@ export default function SettingsPage({
                           setForm((prev) => ({ ...prev, autoDetectGames: e.target.checked }))
                         }
                       />
-                      <span className="toggle-slider"></span>
+                      <span className="toggle-slider" />
                     </label>
                   </div>
 
                   <div className="form-group-toggle">
                     <div>
-                      <strong>Backup Automático de Saves Não-Steam ao Fechar</strong>
-                      <p>Envia os saves compactados para o Supabase Storage sempre que houver progresso novo ao sair do jogo.</p>
+                      <strong>Backup Automático de Saves ao Fechar</strong>
+                      <p>
+                        Envia saves não-Steam compactados para o Supabase quando houver novo
+                        progresso.
+                      </p>
                     </div>
                     <label className="toggle-switch">
                       <input
@@ -1254,14 +1353,47 @@ export default function SettingsPage({
                           setForm((prev) => ({ ...prev, autoBackupSaves: e.target.checked }))
                         }
                       />
-                      <span className="toggle-slider"></span>
+                      <span className="toggle-slider" />
                     </label>
                   </div>
 
-                  <div className="form-row-2">
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="maxSaveBackupsPerGame">
+                      Versões de Save Mantidas por Jogo
+                    </label>
+                    <input
+                      id="maxSaveBackupsPerGame"
+                      type="number"
+                      min="1"
+                      max="25"
+                      className="form-control"
+                      value={form.maxSaveBackupsPerGame}
+                      onChange={(e) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          maxSaveBackupsPerGame: parseInt(e.target.value, 10) || 5,
+                        }))
+                      }
+                    />
+                    <span className="form-help">
+                      Versões mais antigas são removidas automaticamente (padrão: 5).
+                    </span>
+                  </div>
+                </section>
+
+                <section className="settings-section-card">
+                  <div className="section-card-header">
+                    <div className="section-card-title-row">
+                      <Settings size={17} className="section-icon section-icon--input" aria-hidden="true" />
+                      <h3>Controle & Processos</h3>
+                    </div>
+                    <p>Sensibilidade do touchpad, passo de volume e fechamento de jogos.</p>
+                  </div>
+
+                  <div className="form-row-inner">
                     <div className="form-group">
                       <label className="form-label" htmlFor="monitorInterval">
-                        Intervalo do Monitor (segundos)
+                        Intervalo do Monitor (s)
                       </label>
                       <input
                         id="monitorInterval"
@@ -1277,52 +1409,12 @@ export default function SettingsPage({
                           }))
                         }
                       />
-                      <span className="form-help">Padrão recomendado: 8 segundos.</span>
-                    </div>
-
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="defaultCloseMode">
-                        Método Padrão de Fechamento de Jogo
-                      </label>
-                      <select
-                        id="defaultCloseMode"
-                        className="form-control"
-                        value={form.defaultCloseMode}
-                        onChange={(e) =>
-                          setForm((prev) => ({ ...prev, defaultCloseMode: e.target.value }))
-                        }
-                      >
-                        <option value="force">Forçar Encerramento Imediato (taskkill /F)</option>
-                        <option value="soft">Fechamento Suave (WM_CLOSE / Alt+F4)</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="form-row-2">
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="touchpadSensitivity">
-                        Sensibilidade do Touchpad Virtual
-                      </label>
-                      <input
-                        id="touchpadSensitivity"
-                        type="number"
-                        step="0.1"
-                        min="0.5"
-                        max="5.0"
-                        className="form-control"
-                        value={form.touchpadSensitivity}
-                        onChange={(e) =>
-                          setForm((prev) => ({
-                            ...prev,
-                            touchpadSensitivity: parseFloat(e.target.value) || 2.1,
-                          }))
-                        }
-                      />
+                      <span className="form-help">Recomendado: 8s.</span>
                     </div>
 
                     <div className="form-group">
                       <label className="form-label" htmlFor="volumeStep">
-                        Passo de Ajuste de Volume (%)
+                        Passo de Volume (%)
                       </label>
                       <input
                         id="volumeStep"
@@ -1342,42 +1434,58 @@ export default function SettingsPage({
                   </div>
 
                   <div className="form-group">
-                    <label className="form-label" htmlFor="maxSaveBackupsPerGame">
-                      Versões de Save Mantidas por Jogo na Nuvem
+                    <label className="form-label" htmlFor="touchpadSensitivity">
+                      Sensibilidade do Touchpad Virtual
                     </label>
                     <input
-                      id="maxSaveBackupsPerGame"
+                      id="touchpadSensitivity"
                       type="number"
-                      min="1"
-                      max="25"
+                      step="0.1"
+                      min="0.5"
+                      max="5.0"
                       className="form-control"
-                      value={form.maxSaveBackupsPerGame}
+                      value={form.touchpadSensitivity}
                       onChange={(e) =>
                         setForm((prev) => ({
                           ...prev,
-                          maxSaveBackupsPerGame: parseInt(e.target.value, 10) || 5,
+                          touchpadSensitivity: parseFloat(e.target.value) || 2.1,
                         }))
                       }
                     />
-                    <span className="form-help">
-                      Versões mais antigas são removidas automaticamente para economizar espaço do Supabase Storage (padrão: 5).
-                    </span>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="defaultCloseMode">
+                      Método Padrão de Fechamento de Jogo
+                    </label>
+                    <select
+                      id="defaultCloseMode"
+                      className="form-control"
+                      value={form.defaultCloseMode}
+                      onChange={(e) =>
+                        setForm((prev) => ({ ...prev, defaultCloseMode: e.target.value }))
+                      }
+                    >
+                      <option value="force">Forçar Encerramento Imediato (taskkill /F)</option>
+                      <option value="soft">Fechamento Suave (WM_CLOSE / Alt+F4)</option>
+                    </select>
                   </div>
                 </section>
-              )}
-
-              {/* Botões Inferiores Fixos */}
-              <div className="settings-page-bottom-bar">
-                <button type="button" className="btn btn-secondary" onClick={onBack}>
-                  Cancelar
-                </button>
-                <button type="submit" className="btn btn-primary btn-lg" disabled={saving}>
-                  {saving ? "Salvando Alterações..." : "💾 Salvar Todas as Configurações"}
-                </button>
               </div>
-            </form>
-          )}
-        </main>
+            )}
+
+            {/* Barra Inferior de Confirmação */}
+            <div className="settings-page-bottom-bar">
+              <button type="button" className="btn btn-secondary" onClick={onBack}>
+                Cancelar
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={saving}>
+                {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+                <span>{saving ? "Salvando Alterações..." : "Salvar Todas as Configurações"}</span>
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );

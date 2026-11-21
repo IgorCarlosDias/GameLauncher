@@ -13,6 +13,7 @@ import { useAutomationSettings } from "./hooks/useAutomationSettings";
 import { useWebSocket } from "./hooks/useWebSocket";
 
 import AppHeader from "./components/layout/AppHeader";
+import AppSidebar from "./components/layout/AppSidebar";
 import BottomDock from "./components/layout/BottomDock";
 import PowerSheet from "./components/layout/PowerSheet";
 import ShutdownBanner from "./components/layout/ShutdownBanner";
@@ -43,6 +44,18 @@ function GameLauncherApp() {
   const toast = useToast();
   const { page, settingsTab, navigate } = useRoute();
   const [apiBase, setApiBase] = useState(() => API_BASE);
+
+  // Altura dinâmica da barra inferior mobile (para padding-bottom exato sem vazamento)
+  const [dockHeight, setDockHeight] = useState(0);
+  // Trava viewport na altura útil quando o Touchpad Virtual está ativo (Zero Scroll)
+  const [touchpadLocked, setTouchpadLocked] = useState(() => page === "remote");
+
+  // Garante desbloqueio da viewport ao sair da página Controle
+  useEffect(() => {
+    if (page !== "remote" && touchpadLocked) {
+      setTouchpadLocked(false);
+    }
+  }, [page, touchpadLocked]);
 
   // 0. Autenticação Bearer Token & Pareamento de IP Host (APK Android / Web)
   const [authModal, setAuthModal] = useState(() => {
@@ -220,7 +233,7 @@ function GameLauncherApp() {
     if (!isNativeApp()) return undefined;
 
     StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
-    StatusBar.setBackgroundColor({ color: "#08080c" }).catch(() => {});
+    StatusBar.setBackgroundColor({ color: "#0F1115" }).catch(() => {});
     StatusBar.setStyle({ style: StatusBarStyle.Dark }).catch(() => {});
 
     let listenerHandle = null;
@@ -232,8 +245,8 @@ function GameLauncherApp() {
         setAchievementsGame(null);
         return;
       }
-      if (pageRef.current !== "library") {
-        navigate("library");
+      if (pageRef.current !== "remote") {
+        navigate("remote");
         return;
       }
       CapApp.minimizeApp().catch(() => {
@@ -260,6 +273,10 @@ function GameLauncherApp() {
     setAuthModal({ open: true, reason: "connection", voluntary: true });
   }, []);
 
+  const openPowerModal = useCallback(() => {
+    setPowerSheetOpen(true);
+  }, []);
+
   const handleAuthenticated = useCallback(
     (result) => {
       setAuthModal({ open: false, reason: "", voluntary: false });
@@ -280,8 +297,14 @@ function GameLauncherApp() {
   const canDismissAuthModal =
     authModal.voluntary && hasAuthToken() && (!isNativeApp() || hasServerHost());
 
+  const isViewportLocked = page === "remote" && touchpadLocked;
+  const layoutStyle = dockHeight > 0 ? { "--dock-measured": `${dockHeight}px` } : undefined;
+
   return (
-    <div className="app-layout">
+    <div
+      className={`app-layout${isViewportLocked ? " is-viewport-locked" : ""}`}
+      style={layoutStyle}
+    >
       {/* Modal de Pareamento de Host e Autenticação por Bearer Token */}
       {authModal.open && (
         <AuthModal
@@ -293,103 +316,122 @@ function GameLauncherApp() {
         />
       )}
 
-      {/* Notificação esférica de início/término de jogo */}
+      {/* Notificação de início/término de jogo */}
       <SphericalNotification
         notification={notification}
         isLeaving={notificationLeaving}
         onDismiss={dismissNotification}
       />
 
-      {/* Alerta flutuante se houver desligamento agendado */}
-      {power.shutdownScheduled && (
-        <ShutdownBanner
-          schedule={power.schedule}
-          remainingSec={power.remainingSec}
-          onCancel={() => power.run("cancel")}
-          busy={power.busy}
-        />
-      )}
-
-      {/* Header Fixo com Status do PC e Botão WoL */}
-      <AppHeader
+      {/* Sidebar Fixa à Esquerda (Desktop lg: >= 1024px) */}
+      <AppSidebar
+        page={page}
+        onNavigate={navigate}
         pc={pcStatus}
+        audio={audio}
+        hasRunningGame={activeGamesManager.activeGames.length > 0}
         onRefresh={library.rescan}
         refreshing={library.refreshing}
         onOpenConnection={openConnectionModal}
+        onOpenPower={openPowerModal}
       />
 
-      {/* Conteúdo da Página Ativa */}
-      <main className="app-main">
-        {page === "library" && (
-          <LibraryPage
-            library={library}
-            activeGamesManager={activeGamesManager}
-            pcStatus={pcStatus}
-            onOpenAchievements={(game) => {
-              haptic.tap();
-              setAchievementsGame(game);
-            }}
-            onOpenStats={() => navigate("stats")}
-            onOpenSupabaseSettings={() => navigate("settings", { tab: "supabase" })}
-            onSoftClose={handleSoftCloseGame}
+      <div className="app-content-shell">
+        {/* Alerta flutuante se houver desligamento agendado */}
+        {power.shutdownScheduled && (
+          <ShutdownBanner
+            schedule={power.schedule}
+            remainingSec={power.remainingSec}
+            onCancel={() => power.run("cancel")}
+            busy={power.busy}
           />
         )}
 
-        {page === "remote" && (
-          <RemotePage
-            audio={audio}
-            remoteInfo={remoteInfo}
-            onCloseGameSoft={() => handleSoftCloseGame(activeGamesManager.activeGames[0])}
-            onOpenPower={() => setPowerSheetOpen(true)}
-            pcOnline={pcStatus.online}
-            sensitivity={autoSettings.touchpadSensitivity}
-          />
-        )}
+        {/* Header Mobile Fixo no Topo com Status/Energia */}
+        <AppHeader
+          pc={pcStatus}
+          onRefresh={library.rescan}
+          refreshing={library.refreshing}
+          onOpenConnection={openConnectionModal}
+          onOpenPower={openPowerModal}
+        />
 
-        {page === "stats" && (
-          <StatsPage
-            times={times}
-            games={library.games}
-            activeSession={activeGamesManager.activeGames[0]}
-            onOpenGame={(_game) => {
-              navigate("library");
-            }}
-          />
-        )}
+        {/* Conteúdo da Página Ativa */}
+        <main className="app-main">
+          {page === "library" && (
+            <LibraryPage
+              library={library}
+              activeGamesManager={activeGamesManager}
+              pcStatus={pcStatus}
+              onOpenAchievements={(game) => {
+                haptic.tap();
+                setAchievementsGame(game);
+              }}
+              onOpenStats={() => navigate("stats")}
+              onOpenSupabaseSettings={() => navigate("settings", { tab: "supabase" })}
+              onSoftClose={handleSoftCloseGame}
+            />
+          )}
 
-        {page === "settings" && (
-          <SettingsPage
-            api={apiBase}
-            onBack={() => navigate("library")}
-            showToast={toast.show}
-            triggerHaptic={haptic}
-            initialTab={settingsTab}
-            onReloadGames={() => library.load()}
-            onOpenConnection={openConnectionModal}
-          />
-        )}
-      </main>
+          {page === "remote" && (
+            <RemotePage
+              audio={audio}
+              remoteInfo={remoteInfo}
+              onCloseGameSoft={() => handleSoftCloseGame(activeGamesManager.activeGames[0])}
+              onOpenPower={openPowerModal}
+              pcOnline={pcStatus.online}
+              sensitivity={autoSettings.touchpadSensitivity}
+              onTouchpadModeChange={setTouchpadLocked}
+            />
+          )}
 
-      {/* Dock Inferior com Quick Actions e Barra de Abas */}
+          {page === "stats" && (
+            <StatsPage
+              times={times}
+              games={library.games}
+              activeSession={activeGamesManager.activeGames[0]}
+              onOpenGame={(_game) => {
+                navigate("library");
+              }}
+            />
+          )}
+
+          {page === "settings" && (
+            <SettingsPage
+              api={apiBase}
+              onBack={() => navigate("library")}
+              showToast={toast.show}
+              triggerHaptic={haptic}
+              initialTab={settingsTab}
+              onReloadGames={() => library.load()}
+              onOpenConnection={openConnectionModal}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Dock Inferior Fixo Mobile (100% opaco, z-50): Volume + Abas */}
       <BottomDock
         page={page}
         onNavigate={navigate}
         pc={pcStatus}
         audio={audio}
-        onOpenPower={() => setPowerSheetOpen(true)}
         hasRunningGame={activeGamesManager.activeGames.length > 0}
+        onHeightChange={setDockHeight}
       />
 
-      {/* Folha de Energia (Suspender / Sleep / Desligar) */}
+      {/* Modal de Energia com confirmação (WoL / Suspender / Sleep / Reiniciar / Desligar) */}
       <PowerSheet
         open={powerSheetOpen}
         onClose={() => setPowerSheetOpen(false)}
+        pc={pcStatus}
         shutdownScheduled={power.shutdownScheduled}
         schedule={power.schedule}
         remainingSec={power.remainingSec}
         timerSec={autoSettings.shutdownTimerSec}
         busy={power.busy}
         onRun={power.run}
+        onOpenConnection={openConnectionModal}
       />
 
       {/* Modal de Conquistas da Steam */}

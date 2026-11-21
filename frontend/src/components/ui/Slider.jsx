@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { haptic } from "../../lib/haptics";
 
-const THUMB = 26;
+const THUMB = 20;
 
 /**
  * Slider por Pointer Events. Preenchimento (scaleX) e thumb (translate3d) usam apenas

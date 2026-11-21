@@ -1,0 +1,752 @@
+/* ==========================================================================
+   CONTROLE REMOTO — BENTO GRID 2 COLUNAS (DESKTOP) & TOUCHPAD ZERO-SCROLL
+   ========================================================================== */
+
+.remote-page-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+/* Modo Touchpad Virtual: altura travada na área útil (h-full overflow-hidden flex flex-col) */
+.remote-page-container.is-touchpad {
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  gap: 10px;
+}
+
+.remote-top-bar {
+  flex-shrink: 0;
+}
+
+.offline-warning-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  background-color: var(--sem-warn-soft);
+  border: 1px solid var(--sem-warn-border);
+  color: var(--sem-warn-text);
+  flex-shrink: 0;
+}
+
+.offline-warning-card__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.offline-warning-card strong {
+  font-size: 0.85rem;
+  display: block;
+}
+
+.offline-warning-card p {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  margin-top: 1px;
+}
+
+/* ==========================================================================
+   SISTEMA & TECLAS — BENTO GRID RESPONSIVO (1 COL MOBILE, 2 COLS DESKTOP)
+   ========================================================================== */
+
+.remote-bento-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 768px) {
+  .remote-bento-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .remote-bento-full {
+    grid-column: 1 / -1;
+  }
+}
+
+.remote-card {
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.remote-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.remote-card-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.remote-card-icon {
+  flex-shrink: 0;
+}
+
+.remote-card-icon--nav {
+  color: var(--sem-nav);
+}
+
+.remote-card-icon--audio {
+  color: var(--sem-audio);
+}
+
+.remote-card-icon--input {
+  color: var(--sem-input-text);
+}
+
+.remote-card-header h3 {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.remote-badge-status {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: var(--radius-xs);
+  white-space: nowrap;
+}
+
+.remote-badge-status--nav {
+  background-color: var(--sem-nav-soft);
+  border: 1px solid var(--sem-nav-border);
+  color: var(--sem-nav-text);
+}
+
+.remote-badge-status--audio {
+  background-color: var(--sem-audio-soft);
+  border: 1px solid var(--sem-audio-border);
+  color: var(--sem-audio-text);
+}
+
+/* Telemetria Horizontal do PC */
+.pc-telemetry-strip {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 12px;
+}
+
+.telemetry-bar-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.telemetry-bar-item--cpu {
+  flex: 0.78 1 0;
+}
+
+.telemetry-bar-item--ram {
+  flex: 1.32 1 0;
+}
+
+.telemetry-bar-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.69rem;
+}
+
+.telemetry-bar-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-tertiary);
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.telemetry-bar-label strong,
+.telemetry-bar-value--nowrap {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 0.69rem;
+}
+
+@media (min-width: 480px) {
+  .pc-telemetry-strip {
+    gap: 16px;
+    padding: 12px 16px;
+  }
+
+  .telemetry-bar-item--cpu,
+  .telemetry-bar-item--ram {
+    flex: 1 1 0;
+  }
+
+  .telemetry-bar-label {
+    gap: 6px;
+    font-size: 0.75rem;
+  }
+
+  .telemetry-bar-label strong,
+  .telemetry-bar-value--nowrap {
+    font-size: 0.75rem;
+  }
+}
+
+.meter-track {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background-color: var(--bg-surface);
+  overflow: hidden;
+}
+
+.meter-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  transition: width 300ms ease;
+}
+
+.meter-fill--cpu {
+  background-color: var(--sem-nav);
+}
+
+.meter-fill--ram {
+  background-color: var(--sem-input);
+}
+
+.telemetry-uptime-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.telemetry-uptime-pill strong {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  color: var(--sem-audio);
+}
+
+/* Projeção de Tela (Azul Real) */
+.remote-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.btn-selector {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 13px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
+}
+
+.btn-selector:hover:not(:disabled) {
+  background-color: var(--bg-card-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.btn-selector:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.btn-selector.is-active {
+  background-color: var(--sem-nav-soft);
+  border-color: var(--sem-nav);
+  color: var(--text-primary);
+}
+
+.btn-selector.is-active svg {
+  color: var(--sem-nav);
+}
+
+.btn-selector-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.btn-selector-text strong {
+  font-size: 0.86rem;
+  line-height: 1.2;
+}
+
+.btn-selector-text small {
+  font-size: 0.71rem;
+  color: var(--text-tertiary);
+}
+
+/* Dispositivo de Áudio: Select Compacto com camada visual limpa (zero dupla seta) */
+.audio-select-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 46px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-card);
+  transition: border-color var(--duration-fast), background-color var(--duration-fast);
+}
+
+.audio-select-wrap:hover:not(.is-disabled) {
+  background-color: var(--bg-card-hover);
+  border-color: var(--sem-audio-border);
+}
+
+.audio-select-wrap:focus-within {
+  border-color: var(--sem-audio);
+}
+
+.audio-select-wrap.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.audio-select-icon {
+  color: var(--sem-audio);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.audio-select-display {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.audio-select-chevron {
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.audio-select-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 2;
+}
+
+/* Reprodução de Mídia (Âmbar) */
+.remote-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: auto 0;
+}
+
+.media-ctrl-btn {
+  width: 52px;
+  height: 48px;
+  padding: 0;
+  border-radius: var(--radius-md);
+}
+
+.media-ctrl-btn--play {
+  width: 68px;
+  height: 52px;
+}
+
+/* Atalhos do Windows (Ardósia / Índigo Fosco) */
+.shortcut-buttons-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 480px) {
+  .shortcut-buttons-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.shortcut-buttons-grid--4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 380px) {
+  .shortcut-buttons-grid--4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* ==========================================================================
+   TOUCHPAD VIRTUAL (ZERO SCROLL — flex-1 + touch-action: none)
+   ========================================================================== */
+
+.touchpad-page-view {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.touchpad-fullscreen-wrapper {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-card);
+  touch-action: none;
+}
+
+.touchpad-container {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.touchpad-surface {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.touchpad-grid {
+  position: absolute;
+  inset: 6px;
+  width: calc(100% - 12px);
+  height: calc(100% - 12px);
+  border-radius: calc(var(--radius-lg) - 4px);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.touchpad-canvas {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.touchpad-watermark {
+  position: absolute;
+  bottom: 16px;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  text-align: center;
+  pointer-events: none;
+  color: var(--text-dim);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.touchpad-watermark span {
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.touchpad-watermark small {
+  font-size: 0.7rem;
+}
+
+.touchpad-snap-toggle {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-card);
+  background-color: var(--bg-card);
+  color: var(--text-tertiary);
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color var(--duration-fast), color var(--duration-fast), background-color var(--duration-fast);
+}
+
+.touchpad-snap-toggle.is-active {
+  border-color: var(--sem-input-border);
+  background-color: var(--sem-input-soft);
+  color: var(--sem-input-text);
+}
+
+.touchpad-snap-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--text-dim);
+}
+
+.touchpad-snap-toggle.is-active .touchpad-snap-dot {
+  background-color: var(--sem-input);
+}
+
+/* ==========================================================================
+   MOUSE DECK + BOTÃO TECLADO SOB DEMANDA (SEMÂNTICA SLATE / ÍNDIGO)
+   ========================================================================== */
+
+.real-mouse-deck {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 70px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 5px;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.real-mouse-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  padding: 6px 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), transform 80ms ease;
+}
+
+.real-mouse-btn:hover:not(:disabled) {
+  background-color: var(--bg-card-hover);
+  border-color: var(--border-strong);
+}
+
+.real-mouse-btn:active:not(:disabled),
+.real-mouse-btn.is-holding:not(:disabled) {
+  transform: scale(0.97);
+  background-color: var(--sem-input-soft);
+  border-color: var(--sem-input);
+}
+
+.real-mouse-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.real-mouse-btn-content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.real-mouse-icon {
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.real-mouse-icon-active {
+  color: var(--sem-input);
+}
+
+.real-mouse-btn-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.real-mouse-btn-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.15;
+}
+
+.real-mouse-btn-subtitle {
+  display: none;
+  font-size: 0.66rem;
+  color: var(--text-tertiary);
+}
+
+@media (min-width: 540px) {
+  .real-mouse-deck {
+    height: 76px;
+  }
+
+  .real-mouse-btn-subtitle {
+    display: block;
+  }
+}
+
+.real-mouse-scroll-column {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 38px;
+  flex-shrink: 0;
+}
+
+.real-mouse-scroll-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
+}
+
+.real-mouse-scroll-btn:hover:not(:disabled) {
+  background-color: var(--bg-card-hover);
+  color: var(--text-primary);
+}
+
+.real-mouse-scroll-btn:active:not(:disabled) {
+  background-color: var(--sem-input-soft);
+  border-color: var(--sem-input);
+  color: var(--sem-input-text);
+}
+
+.real-mouse-scroll-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Botão de Teclado Sob Demanda junto aos botões do mouse */
+.real-mouse-kbd-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 56px;
+  flex-shrink: 0;
+  border-radius: var(--radius-md);
+  background-color: var(--sem-input-soft);
+  border: 1px solid var(--sem-input-border);
+  color: var(--sem-input-text);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--duration-fast), transform 80ms ease;
+}
+
+.real-mouse-kbd-btn:hover:not(:disabled) {
+  background-color: rgba(99, 102, 241, 0.24);
+}
+
+.real-mouse-kbd-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.real-mouse-kbd-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.real-mouse-kbd-label {
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+
+@media (min-width: 540px) {
+  .real-mouse-kbd-btn {
+    width: 76px;
+  }
+
+  .real-mouse-kbd-label {
+    font-size: 0.7rem;
+  }
+}
+
+/* Modal / Bottom-Sheet de Teclado Sob Demanda */
+.remote-keyboard-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.remote-type-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.remote-type-input {
+  height: 44px;
+  font-size: 0.92rem;
+}
+
+.remote-type-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.remote-quick-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}

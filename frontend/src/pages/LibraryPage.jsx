@@ -106,8 +106,8 @@ export default function LibraryPage({
         onDismiss={dismiss}
       />
 
-      {/* 2. Card de Telemetria Compacto */}
-      {!search && filter === "all" && activeGenre === "all" && (
+      {/* 2. Card de Telemetria Compacto — exibido apenas quando há um jogo em execução */}
+      {Boolean(currentSession) && !search && filter === "all" && activeGenre === "all" && (
         <TelemetryCard
           session={currentSession}
           totalSeconds={totalSeconds}

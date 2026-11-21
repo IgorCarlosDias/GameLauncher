@@ -1,34 +1,45 @@
 import { useEffect, useState } from "react";
-import { Clock, Moon, Power, RotateCcw, ShieldX, Timer } from "lucide-react";
+import { Clock, Loader2, Moon, Power, Radio, RotateCcw, ShieldX, Timer, Wifi } from "lucide-react";
 import Segmented from "../ui/Segmented";
 import Sheet from "../ui/Sheet";
 import { formatPowerDurationPt, formatTargetClockTime, formatTimer } from "../../lib/format";
 import { haptic } from "../../lib/haptics";
 
 const ACTIONS = {
+  wake: {
+    label: "Ligar PC (Wake-on-LAN)",
+    hint: "Envia Magic Packet na rede para ligar o computador",
+    Icon: Radio,
+    tone: "play",
+    requiresOnline: false,
+  },
   sleep: {
     label: "Suspender",
     hint: "Economiza energia e acorda com Wake-on-LAN",
     Icon: Moon,
-    tone: "warning",
+    tone: "warn",
+    requiresOnline: true,
   },
   sleep_timer: {
-    label: "Sleep",
-    hint: "Programa um tempo para desligar o PC",
+    label: "Sleep Programado",
+    hint: "Agenda um tempo para desligar o PC",
     Icon: Timer,
-    tone: "accent",
+    tone: "input",
+    requiresOnline: true,
   },
   restart: {
     label: "Reiniciar",
     hint: "Fecha tudo e reinicia o Windows",
     Icon: RotateCcw,
-    tone: "warning",
+    tone: "warn",
+    requiresOnline: true,
   },
   shutdown: {
     label: "Desligar",
     hint: "Encerra o Windows por completo",
     Icon: Power,
     tone: "danger",
+    requiresOnline: true,
   },
 };
 
@@ -72,21 +83,34 @@ function parseSleepSeconds(rawAmount, unit) {
 }
 
 function confirmText(action, timerSec) {
-  if (action === "sleep") return "O computador entrará em modo de suspensão agora.";
+  if (action === "wake") {
+    return "Um pacote Wake-on-LAN (Magic Packet) será enviado para ligar o computador.";
+  }
+  if (action === "sleep") {
+    return "O computador entrará em modo de suspensão imediatamente.";
+  }
   const verb = action === "restart" ? "reiniciado" : "desligado";
-  return `O computador será ${verb} em ${timerSec} segundos. Você poderá cancelar.`;
+  return `O computador será ${verb} em ${timerSec} segundos. Você poderá cancelar antes do encerramento.`;
 }
 
-/** Folha de energia em duas etapas (escolher → configurar/confirmar) para evitar toques acidentais. */
+function confirmButtonClass(tone) {
+  if (tone === "danger") return "btn btn-danger";
+  if (tone === "warn") return "btn btn-warn";
+  return "btn btn-primary";
+}
+
+/** Modal/Sheet de Energia em duas etapas (escolher → confirmar) com WoL, Suspender, Sleep, Reiniciar e Desligar. */
 export default function PowerSheet({
   open,
   onClose,
+  pc,
   shutdownScheduled,
   schedule,
   remainingSec = 0,
   timerSec,
   busy,
   onRun,
+  onOpenConnection,
 }) {
   const [pending, setPending] = useState(null);
   const [prevOpen, setPrevOpen] = useState(open);
@@ -94,6 +118,10 @@ export default function PowerSheet({
   const [sleepUnit, setSleepUnit] = useState("minutes");
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [previewNowMs, setPreviewNowMs] = useState(() => Date.now());
+
+  const pcOnline = Boolean(pc?.online);
+  const wakeState = pc?.wakeState || "idle";
+  const isWaking = wakeState === "sending" || wakeState === "waiting";
 
   if (prevOpen !== open) {
     setPrevOpen(open);
@@ -114,6 +142,11 @@ export default function PowerSheet({
   }, [open, pending]);
 
   const run = async (action, payload) => {
+    if (action === "wake") {
+      onClose();
+      pc?.wake?.();
+      return;
+    }
     const ok = await onRun(action, payload);
     if (ok) onClose();
   };
@@ -134,7 +167,47 @@ export default function PowerSheet({
   const isSleepActive = schedule?.action === "sleep_timer";
 
   return (
-    <Sheet open={open} onClose={onClose} title="Energia do PC">
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Energia do PC"
+      subtitle={pcOnline ? "Computador online na rede" : isWaking ? "Enviando sinal Wake-on-LAN…" : "Computador offline"}
+    >
+      {/* Estado atual do computador */}
+      <div className={`power-status-banner power-status-banner--${pcOnline ? "online" : isWaking ? "waking" : "offline"}`}>
+        <div className="power-status-banner__left">
+          <span className="power-status-banner__dot" aria-hidden="true" />
+          <div>
+            <strong>
+              {pcOnline
+                ? "PC Ligado"
+                : isWaking
+                ? "Aguardando PC iniciar…"
+                : "PC Offline"}
+            </strong>
+            <small>
+              {pcOnline
+                ? "Controles de energia disponíveis"
+                : "Use Wake-on-LAN para ligar remotamente"}
+            </small>
+          </div>
+        </div>
+        {onOpenConnection && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              haptic.tap();
+              onClose();
+              onOpenConnection();
+            }}
+          >
+            <Wifi size={14} />
+            <span>Rede</span>
+          </button>
+        )}
+      </div>
+
       {shutdownScheduled && (
         <button type="button" className="power-cancel" onClick={() => run("cancel")} disabled={busy}>
           <ShieldX size={20} />
@@ -156,31 +229,46 @@ export default function PowerSheet({
 
       {!pending ? (
         <div className="power-list">
-          {Object.entries(ACTIONS).map(([id, { label, hint, Icon, tone }]) => (
-            <button
-              key={id}
-              type="button"
-              className={`power-item power-item--${tone}`}
-              onClick={() => {
-                haptic.select();
-                setPreviewNowMs(Date.now());
-                if (id === "sleep_timer") {
-                  setSleepAmount("");
-                  setSleepUnit("minutes");
-                  setSubmitAttempted(false);
-                }
-                setPending(id);
-              }}
-            >
-              <span className="power-item__icon">
-                <Icon size={22} />
-              </span>
-              <span className="power-item__text">
-                <strong>{label}</strong>
-                <small>{hint}</small>
-              </span>
-            </button>
-          ))}
+          {Object.entries(ACTIONS).map(([id, { label, hint, Icon, tone, requiresOnline }]) => {
+            const isWakeItem = id === "wake";
+            const disabled = isWakeItem ? pcOnline || isWaking : requiresOnline && !pcOnline;
+            const itemHint = isWakeItem
+              ? pcOnline
+                ? "O computador já está ligado"
+                : isWaking
+                ? "Magic Packet enviado, aguardando resposta…"
+                : hint
+              : !pcOnline
+              ? "Disponível apenas com o PC ligado"
+              : hint;
+
+            return (
+              <button
+                key={id}
+                type="button"
+                className={`power-item power-item--${tone}${disabled ? " is-disabled" : ""}`}
+                disabled={disabled}
+                onClick={() => {
+                  haptic.select();
+                  setPreviewNowMs(Date.now());
+                  if (id === "sleep_timer") {
+                    setSleepAmount("");
+                    setSleepUnit("minutes");
+                    setSubmitAttempted(false);
+                  }
+                  setPending(id);
+                }}
+              >
+                <span className="power-item__icon">
+                  {isWakeItem && isWaking ? <Loader2 size={20} className="spin" /> : <Icon size={20} />}
+                </span>
+                <span className="power-item__text">
+                  <strong>{label}</strong>
+                  <small>{itemHint}</small>
+                </span>
+              </button>
+            );
+          })}
         </div>
       ) : pending === "sleep_timer" ? (
         <form className="power-sleep" onSubmit={handleConfirmSleep}>
@@ -256,7 +344,7 @@ export default function PowerSheet({
                 {shutdownScheduled && " A programação atual será substituída."}
               </span>
             </div>
-          ) : (sleepError || submitAttempted) ? (
+          ) : sleepError || submitAttempted ? (
             <p className="power-sleep__error" role="alert">
               {sleepError || "Digite ou selecione um tempo para programar o Sleep."}
             </p>
@@ -275,7 +363,7 @@ export default function PowerSheet({
             </button>
             <button
               type="submit"
-              className="btn btn-primary"
+              className="btn btn-warn"
               disabled={!canConfirmSleep || busy}
             >
               Programar Sleep
@@ -284,7 +372,9 @@ export default function PowerSheet({
         </form>
       ) : (
         <div className="power-confirm">
-          <h3>{ACTIONS[pending].label} o PC?</h3>
+          <h3>
+            {pending === "wake" ? "Ligar o PC agora?" : `${ACTIONS[pending].label} o PC?`}
+          </h3>
           <p>{confirmText(pending, timerSec)}</p>
           <div className="modal-actions">
             <button
@@ -299,9 +389,9 @@ export default function PowerSheet({
             </button>
             <button
               type="button"
-              className={`btn ${ACTIONS[pending].tone === "danger" ? "btn-danger" : "btn-primary"}`}
+              className={confirmButtonClass(ACTIONS[pending].tone)}
               onClick={() => run(pending)}
-              disabled={busy}
+              disabled={busy || (pending === "wake" && isWaking)}
             >
               Confirmar
             </button>

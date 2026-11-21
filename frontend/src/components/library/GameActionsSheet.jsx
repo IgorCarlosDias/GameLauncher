@@ -105,7 +105,7 @@ export default function GameActionsSheet({
             )}
             {running && (
               <>
-                <Action icon={XSquare} label="Fechar janela" hint="Envia Alt+F4" onClick={act(onSoftClose)} />
+                <Action icon={XSquare} label="Fechar janela" hint="Envia Alt+F4" tone="danger" onClick={act(onSoftClose)} />
                 <Action icon={Square} label="Forçar encerramento" hint="taskkill — pode perder progresso" tone="danger" onClick={act(onForceClose)} />
               </>
             )}

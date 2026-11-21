@@ -1,0 +1,252 @@
+/* ==========================================================================
+   GAMELAUNCHER — MATTE DARK SLATE DESIGN SYSTEM & SEMANTIC TOKENS
+   Sem neon, sem gradientes fluorescentes, alto contraste nativo.
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  /* Base Dark Slate / Grafite Fosca */
+  --bg-app: #0f1115;
+  --bg-surface: #14171d;
+  --bg-card: #181b21;
+  --bg-card-hover: #1e222a;
+  --bg-card-active: #242933;
+  --bg-elevated: #1a1e26;
+  --bg-input: #12151a;
+
+  /* Bordas Sutis e Limpas */
+  --border-subtle: #272b33;
+  --border-card: #2d323c;
+  --border-strong: #3b4252;
+
+  /* Tipografia */
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Escala de Texto (Alto Contraste) */
+  --text-primary: #f3f5f8;
+  --text-secondary: #a1aab8;
+  --text-tertiary: #757f90;
+  --text-dim: #525b6b;
+
+  /* ------------------------------------------------------------------------
+     CORES SEMÂNTICAS POR FUNÇÃO
+     ------------------------------------------------------------------------ */
+
+  /* 1. Jogar / Ação Principal / Online (Emerald) */
+  --sem-play: #10b981;
+  --sem-play-strong: #059669;
+  --sem-play-hover: #047857;
+  --sem-play-soft: rgba(16, 185, 129, 0.14);
+  --sem-play-border: rgba(16, 185, 129, 0.34);
+  --sem-play-text: #6ee7b7;
+
+  /* 2. Navegação Ativa / Projeção / Telas (Royal Blue) */
+  --sem-nav: #3b82f6;
+  --sem-nav-strong: #2563eb;
+  --sem-nav-hover: #1d4ed8;
+  --sem-nav-soft: rgba(59, 130, 246, 0.14);
+  --sem-nav-border: rgba(59, 130, 246, 0.36);
+  --sem-nav-text: #93c5fd;
+
+  /* 3. Áudio / Mídia / Volume (Amber) */
+  --sem-audio: #f59e0b;
+  --sem-audio-strong: #d97706;
+  --sem-audio-hover: #b45309;
+  --sem-audio-soft: rgba(245, 158, 11, 0.14);
+  --sem-audio-border: rgba(245, 158, 11, 0.36);
+  --sem-audio-text: #fcd34d;
+
+  /* 4. Atalhos de Sistema / Teclado / Touchpad (Slate / Matte Indigo) */
+  --sem-input: #6366f1;
+  --sem-input-strong: #4f46e5;
+  --sem-input-hover: #4338ca;
+  --sem-input-slate: #475569;
+  --sem-input-soft: rgba(99, 102, 241, 0.14);
+  --sem-input-border: rgba(99, 102, 241, 0.34);
+  --sem-input-text: #c7d2fe;
+
+  /* 5. Ações Destrutivas: Alt+F4 / Desligar / Encerrar (Crimson / Rose) */
+  --sem-danger: #e11d48;
+  --sem-danger-strong: #be123c;
+  --sem-danger-hover: #9f1239;
+  --sem-danger-soft: rgba(225, 29, 72, 0.14);
+  --sem-danger-border: rgba(225, 29, 72, 0.36);
+  --sem-danger-text: #fda4af;
+
+  /* 6. Reiniciar / Suspender / Alertas (Alert Orange) */
+  --sem-warn: #f97316;
+  --sem-warn-strong: #ea580c;
+  --sem-warn-hover: #c2410c;
+  --sem-warn-soft: rgba(249, 115, 22, 0.14);
+  --sem-warn-border: rgba(249, 115, 22, 0.36);
+  --sem-warn-text: #fdba74;
+
+  /* Raios */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  /* Elevação Fosca Limpa (sem brilho neon) */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.56);
+
+  /* Layout */
+  --sidebar-width: 260px;
+  --container-max: 1280px; /* max-w-7xl */
+  --dock-fallback: calc(116px + env(safe-area-inset-bottom, 0px));
+
+  /* Transições */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+  --duration-fast: 140ms;
+  --duration-normal: 220ms;
+}
+
+/* ==========================================================================
+   RESET & BASE
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html {
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: none;
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  overscroll-behavior-y: none;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  color: inherit;
+  border: none;
+  background: none;
+  outline: none;
+}
+
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+select {
+  color-scheme: dark;
+}
+
+select option,
+select optgroup {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+/* Scrollbar discreta no desktop */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-card);
+  border-radius: var(--radius-full);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+/* ==========================================================================
+   UTILITÁRIOS & ANIMAÇÕES
+   ========================================================================== */
+
+.spin {
+  animation: gl-spin 0.8s linear infinite;
+}
+
+@keyframes gl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes gl-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.truncate {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.muted-hint {
+  font-size: 0.82rem;
+  color: var(--text-tertiary);
+}
+
+.mt-2 {
+  margin-top: 8px;
+}
+
+.mt-3 {
+  margin-top: 12px;
+}
+
+.py-4 {
+  padding-top: 16px;
+  padding-bottom: 16px;
+}
+
+.text-center {
+  text-align: center;
+}

@@ -1,17 +1,15 @@
 import React, { useState } from "react";
-import {
-  Send,
-  Delete,
-  Space,
-  CornerDownLeft,
-  Keyboard,
-} from "lucide-react";
+import { Send, Delete, Space, CornerDownLeft } from "lucide-react";
 import { systemApi } from "../../api";
 import { haptic } from "../../lib/haptics";
 import { useToast } from "../../hooks/useToast";
 import { usePersistentHold } from "../../hooks/useLongPress";
 
-export default function RemoteTypeCard({ pcOnline }) {
+/**
+ * Conteúdo de digitação remota sob demanda (renderizado no Modal/Bottom-Sheet do Touchpad).
+ * Preserva 100% da lógica de envio de texto, Enter e Backspace contínuo (hold).
+ */
+export default function RemoteTypeCard({ pcOnline, autoFocus = false }) {
   const toast = useToast();
   const [keyboardText, setKeyboardText] = useState("");
   const [sendingKey, setSendingKey] = useState(false);
@@ -63,77 +61,75 @@ export default function RemoteTypeCard({ pcOnline }) {
   }
 
   return (
-    <section className="remote-card remote-card--type" aria-label="Digitação Remota">
-      <div className="remote-card-header">
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <Keyboard size={18} className="text-secondary" />
-          <h3>Digitar no Computador</h3>
-        </div>
-      </div>
+    <div className="remote-keyboard-panel" aria-label="Digitação Remota">
       <form onSubmit={(e) => handleSendText(e, false)} className="remote-type-form">
         <input
           type="text"
-          className="field__input"
+          className="field__input remote-type-input"
           placeholder="Digite texto, pesquisa ou senha..."
           value={keyboardText}
           onChange={(e) => setKeyboardText(e.target.value)}
           disabled={!pcOnline}
+          autoFocus={autoFocus}
         />
         <div className="remote-type-actions">
           <button
             type="submit"
-            className="btn btn-secondary"
+            className="btn btn-input-soft"
             disabled={!keyboardText || sendingKey || !pcOnline}
           >
             Digitar
           </button>
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-input"
             onClick={(e) => handleSendText(e, true)}
             disabled={!keyboardText || sendingKey || !pcOnline}
           >
-            <Send size={16} />
+            <Send size={15} />
             <span>Enviar ↵</span>
           </button>
         </div>
       </form>
 
-      <div className="shortcut-buttons-grid mt-2">
-        <button
-          type="button"
-          className={`btn btn-secondary btn-sm ${backspaceHold.holding ? "is-holding" : ""}`}
-          {...backspaceHold.handlers}
-          disabled={!pcOnline}
-          title="Backspace (Segure para apagar continuamente)"
-        >
-          <Delete size={15} /> <span>Apagar</span>
-        </button>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={() => handleKey("space", "Espaço")}
-          disabled={!pcOnline}
-        >
-          <Space size={15} /> <span>Espaço</span>
-        </button>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={() => handleKey("tab", "Tab")}
-          disabled={!pcOnline}
-        >
-          <span>Tab</span>
-        </button>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={() => handleKey("enter", "Enter")}
-          disabled={!pcOnline}
-        >
-          <CornerDownLeft size={15} /> <span>Enter</span>
-        </button>
+      <div className="remote-quick-keys">
+        <span className="field__label">Teclas rápidas</span>
+        <div className="shortcut-buttons-grid shortcut-buttons-grid--4">
+          <button
+            type="button"
+            className={`btn btn-input-soft btn-sm ${backspaceHold.holding ? "is-holding" : ""}`}
+            {...backspaceHold.handlers}
+            disabled={!pcOnline}
+            title="Backspace (Segure para apagar continuamente)"
+          >
+            <Delete size={15} /> <span>Apagar</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-input-soft btn-sm"
+            onClick={() => handleKey("space", "Espaço")}
+            disabled={!pcOnline}
+          >
+            <Space size={15} /> <span>Espaço</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-input-soft btn-sm"
+            onClick={() => handleKey("tab", "Tab")}
+            disabled={!pcOnline}
+          >
+            <span>Tab</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-input-soft btn-sm"
+            onClick={() => handleKey("enter", "Enter")}
+            disabled={!pcOnline}
+          >
+            <CornerDownLeft size={15} /> <span>Enter</span>
+          </button>
+        </div>
       </div>
-    </section>
+    </div>
   );
 }

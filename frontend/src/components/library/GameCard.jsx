@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { Clock, Gamepad2, Loader2, MoreHorizontal, Star, Trophy } from "lucide-react";
 import PlatformBadge from "../ui/PlatformBadge";
-import { getGameGenre, getPlatform } from "../../lib/games";
+import { getPlatform } from "../../lib/games";
 import { formatPlayTime } from "../../lib/format";
 import { useImageCache } from "../../hooks/useImageCache";
 import { useLongPress } from "../../hooks/useLongPress";
@@ -12,8 +12,10 @@ const markLoaded = (el) => {
 };
 
 /**
- * Card de capa (grade / carrossel). Toque = jogar; segurar ou “⋯” = ações.
- * O feedback de pressão (scale + anel) é puro CSS (`:active` / `.is-holding`).
+ * Card de capa limpo (grade / carrossel Continuar Jogando):
+ * - Sem tags de gênero sobre a arte
+ * - Ícone minimalista da plataforma em bg-black/70 no canto superior
+ * - Gradiente escuro na base com título (line-clamp-2) + botão "..." alinhados sem colisão
  */
 function GameCard({ game, running, launching, variant = "grid", onLaunch, onOpenActions }) {
   const { holding, handlers } = useLongPress({
@@ -25,7 +27,6 @@ function GameCard({ game, running, launching, variant = "grid", onLaunch, onOpen
   });
 
   const platform = getPlatform(game);
-  const genre = getGameGenre(game);
   const playTime = formatPlayTime(game.playTime);
   const { src: cover, isCachedBlob, onError: handleCoverError } = useImageCache(game.cover);
 
@@ -63,20 +64,26 @@ function GameCard({ game, running, launching, variant = "grid", onLaunch, onOpen
             />
           ) : (
             <span className="game-card__placeholder" aria-hidden="true">
-              <Gamepad2 size={34} />
+              <Gamepad2 size={32} />
               <span className="game-card__placeholder-initials">
                 {(game.name || "GL").slice(0, 2).toUpperCase()}
               </span>
             </span>
           )}
         </span>
+
         <span className="game-card__shade" aria-hidden="true" />
 
-        <span className="game-card__badges">
-          <span className="game-card__badges-left">
-            <PlatformBadge platform={platform} compact />
-            {genre && <span className="genre-badge is-compact">{genre}</span>}
+        <span className="game-card__top-row">
+          <span className="game-card__top-left">
+            <PlatformBadge platform={platform} iconOnly />
+            {running && (
+              <span className="game-card__live">
+                <i aria-hidden="true" /> Em jogo
+              </span>
+            )}
           </span>
+
           {game.favorite && (
             <span className="game-card__fav" aria-label="Favorito">
               <Star size={12} fill="currentColor" />
@@ -84,18 +91,12 @@ function GameCard({ game, running, launching, variant = "grid", onLaunch, onOpen
           )}
         </span>
 
-        {running && (
-          <span className="game-card__live">
-            <i aria-hidden="true" /> Em jogo
-          </span>
-        )}
-
         <span className="game-card__info">
           <strong className="game-card__title">{game.name}</strong>
           <span className="game-card__meta">
-            <span>
+            <span className="game-card__meta-time">
               <Clock size={11} aria-hidden="true" />
-              {playTime || "Nunca jogado"}
+              <span>{playTime || "Nunca jogado"}</span>
             </span>
             {game.achievementsTotal > 0 && (
               <span
@@ -103,7 +104,9 @@ function GameCard({ game, running, launching, variant = "grid", onLaunch, onOpen
                 title={`Conquistas: ${game.achievementsUnlocked || 0} de ${game.achievementsTotal}`}
               >
                 <Trophy size={11} aria-hidden="true" />
-                {game.achievementsUnlocked || 0}/{game.achievementsTotal}
+                <span>
+                  {game.achievementsUnlocked || 0}/{game.achievementsTotal}
+                </span>
               </span>
             )}
           </span>
@@ -111,7 +114,7 @@ function GameCard({ game, running, launching, variant = "grid", onLaunch, onOpen
 
         {launching && (
           <span className="game-card__launching" role="status">
-            <Loader2 size={26} className="spin" aria-hidden="true" />
+            <Loader2 size={24} className="spin" aria-hidden="true" />
             <span>Iniciando…</span>
           </span>
         )}
@@ -126,7 +129,7 @@ function GameCard({ game, running, launching, variant = "grid", onLaunch, onOpen
         }}
         aria-label={`Mais ações para ${game.name}`}
       >
-        <MoreHorizontal size={18} />
+        <MoreHorizontal size={17} />
       </button>
     </div>
   );
