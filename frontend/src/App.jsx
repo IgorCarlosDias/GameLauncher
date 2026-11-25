@@ -17,10 +17,15 @@ import AppHeader from "./components/layout/AppHeader";
 import AppSidebar from "./components/layout/AppSidebar";
 import BottomDock from "./components/layout/BottomDock";
 import PowerSheet from "./components/layout/PowerSheet";
+import InputsSheet from "./components/layout/InputsSheet";
+import MultitaskSheet from "./components/layout/MultitaskSheet";
+import RemoteHubCarousel from "./components/layout/RemoteHubCarousel";
 import ShutdownBanner from "./components/layout/ShutdownBanner";
 import UpdateSheet from "./components/layout/UpdateSheet";
 import SphericalNotification from "./components/notifications/SphericalNotification";
 import AuthModal from "./components/auth/AuthModal";
+import Sheet from "./components/ui/Sheet";
+import RemoteTypeCard from "./components/remote/RemoteTypeCard";
 
 import LibraryPage from "./pages/LibraryPage";
 import RemotePage from "./pages/RemotePage";
@@ -38,6 +43,7 @@ import {
   isNativeApp,
   onServerConfigChange,
   onUnauthorized,
+  systemApi,
 } from "./api";
 import { formatPlayTimeDetailed } from "./lib/format";
 import { haptic } from "./lib/haptics";
@@ -162,15 +168,19 @@ function GameLauncherApp() {
     toast,
   });
 
-  // 7. Informações remotas (CPU, RAM, Display)
+  // 7. Informações remotas (CPU, RAM, Display — ativas no Hub Inicial e no Controle Remoto)
   const remoteInfo = useRemoteInfo({
-    enabled: pcStatus.online && page === "remote",
+    enabled: pcStatus.online && (page === "remote" || page === "library"),
     toast,
   });
 
-  // 8. Energia do Computador
+  // 8. Energia, Entradas, Multitarefa e Carrossel Superior LG
   const power = usePower({ toast, enabled: pcStatus.online });
   const [powerSheetOpen, setPowerSheetOpen] = useState(false);
+  const [inputsSheetOpen, setInputsSheetOpen] = useState(false);
+  const [multitaskSheetOpen, setMultitaskSheetOpen] = useState(false);
+  const [quickKeyboardOpen, setQuickKeyboardOpen] = useState(false);
+  const [hubSlide, setHubSlide] = useState(0);
 
   // 8.1 Atualização Automática do APK Android
   const appUpdate = useAppUpdate({
@@ -242,7 +252,7 @@ function GameLauncherApp() {
     if (!isNativeApp()) return undefined;
 
     StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
-    StatusBar.setBackgroundColor({ color: "#0F1115" }).catch(() => {});
+    StatusBar.setBackgroundColor({ color: "#111214" }).catch(() => {});
     StatusBar.setStyle({ style: StatusBarStyle.Dark }).catch(() => {});
 
     let listenerHandle = null;
@@ -254,8 +264,8 @@ function GameLauncherApp() {
         setAchievementsGame(null);
         return;
       }
-      if (pageRef.current !== "remote") {
-        navigate("remote");
+      if (pageRef.current !== "library") {
+        navigate("library");
         return;
       }
       CapApp.minimizeApp().catch(() => {
@@ -285,6 +295,54 @@ function GameLauncherApp() {
   const openPowerModal = useCallback(() => {
     setPowerSheetOpen(true);
   }, []);
+
+  const openInputsModal = useCallback(() => {
+    setInputsSheetOpen(true);
+  }, []);
+
+  const openSettingsToggle = useCallback(() => {
+    if (page === "settings") {
+      navigate("library");
+    } else {
+      navigate("settings");
+    }
+  }, [page, navigate]);
+
+  const handleBottomHome = useCallback(() => {
+    if (page !== "library") {
+      navigate("library");
+    }
+    setHubSlide(0);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }, [page, navigate]);
+
+  const handleBottomBack = useCallback(async () => {
+    if (consumeTopEscapeHandler()) return;
+    if (achievementsGame) {
+      setAchievementsGame(null);
+      return;
+    }
+    if (page !== "library") {
+      navigate("library");
+      return;
+    }
+    if (hubSlide > 0) {
+      setHubSlide(0);
+      return;
+    }
+    if (pcStatus.online) {
+      try {
+        await systemApi.key("escape");
+        toast.show("Voltar (Esc) enviado ao PC", "info");
+      } catch {
+        toast.show("Não foi possível enviar Esc ao PC", "error");
+      }
+    } else {
+      toast.show("Você já está na tela inicial", "info");
+    }
+  }, [achievementsGame, page, navigate, hubSlide, pcStatus.online, toast]);
 
   const handleAuthenticated = useCallback(
     (result) => {
@@ -343,6 +401,7 @@ function GameLauncherApp() {
         refreshing={library.refreshing}
         onOpenConnection={openConnectionModal}
         onOpenPower={openPowerModal}
+        onOpenInputs={openInputsModal}
         appUpdate={appUpdate}
       />
 
@@ -357,13 +416,13 @@ function GameLauncherApp() {
           />
         )}
 
-        {/* Header Mobile Fixo no Topo com Status/Energia */}
+        {/* Header Mobile Estilo Controle LG (Energia · Entradas · Configurações) */}
         <AppHeader
           pc={pcStatus}
-          onRefresh={library.rescan}
-          refreshing={library.refreshing}
-          onOpenConnection={openConnectionModal}
+          page={page}
           onOpenPower={openPowerModal}
+          onOpenInputs={openInputsModal}
+          onOpenSettings={openSettingsToggle}
           appUpdate={appUpdate}
         />
 
@@ -374,6 +433,29 @@ function GameLauncherApp() {
               library={library}
               activeGamesManager={activeGamesManager}
               pcStatus={pcStatus}
+              topPanel={
+                <RemoteHubCarousel
+                  activeSlide={hubSlide}
+                  onSlideChange={setHubSlide}
+                  pc={pcStatus}
+                  audio={audio}
+                  remoteInfo={remoteInfo}
+                  appUpdate={appUpdate}
+                  onOpenMapping={() => navigate("remote")}
+                  onOpenCloudNetwork={() => {
+                    if (pcStatus.online) {
+                      navigate("settings", { tab: "network" });
+                    } else {
+                      openConnectionModal();
+                    }
+                  }}
+                  onOpenPerformance={() => navigate("stats")}
+                  onOpenSecurity={openConnectionModal}
+                  onOpenKeyboard={() => setQuickKeyboardOpen(true)}
+                  onSoftCloseGame={() => handleSoftCloseGame(activeGamesManager.activeGames[0])}
+                  toast={toast}
+                />
+              }
               onOpenAchievements={(game) => {
                 haptic.tap();
                 setAchievementsGame(game);
@@ -422,13 +504,13 @@ function GameLauncherApp() {
         </main>
       </div>
 
-      {/* Dock Inferior Fixo Mobile (100% opaco, z-50): Volume + Abas */}
+      {/* Barra de Navegação Inferior Fixa Estilo LG: Voltar · Início · Multitarefa */}
       <BottomDock
         page={page}
-        onNavigate={navigate}
-        pc={pcStatus}
-        audio={audio}
         hasRunningGame={activeGamesManager.activeGames.length > 0}
+        onBack={handleBottomBack}
+        onHome={handleBottomHome}
+        onMultitask={() => setMultitaskSheetOpen(true)}
         onHeightChange={setDockHeight}
       />
 
@@ -445,6 +527,42 @@ function GameLauncherApp() {
         onRun={power.run}
         onOpenConnection={openConnectionModal}
       />
+
+      {/* Modal "Entradas" (Vídeo, Áudio e Conexão de Rede) */}
+      <InputsSheet
+        open={inputsSheetOpen}
+        onClose={() => setInputsSheetOpen(false)}
+        pc={pcStatus}
+        remoteInfo={remoteInfo}
+        audio={audio}
+        onOpenConnection={openConnectionModal}
+        onRefreshLibrary={library.rescan}
+        refreshing={library.refreshing}
+        appUpdate={appUpdate}
+      />
+
+      {/* Modal "Multitarefa" (Alt+Tab, Jogos Ativos, Volume e Telas do App) */}
+      <MultitaskSheet
+        open={multitaskSheetOpen}
+        onClose={() => setMultitaskSheetOpen(false)}
+        page={page}
+        onNavigate={navigate}
+        pc={pcStatus}
+        audio={audio}
+        activeGames={activeGamesManager.activeGames}
+        onSoftCloseGame={handleSoftCloseGame}
+        toast={toast}
+      />
+
+      {/* Teclado Rápido acionado pelo Carrossel de Mídia */}
+      <Sheet
+        open={quickKeyboardOpen}
+        onClose={() => setQuickKeyboardOpen(false)}
+        title="Digitar no Computador"
+        subtitle="Envie texto ou acione teclas rápidas"
+      >
+        <RemoteTypeCard pcOnline={pcStatus.online} autoFocus />
+      </Sheet>
 
       {/* Modal de Atualização Automática do APK */}
       <UpdateSheet appUpdate={appUpdate} />

@@ -1,15 +1,15 @@
-import { ArrowDownToLine, RefreshCw, Volume2, Wifi } from "lucide-react";
+import { ArrowDownToLine, Monitor, RefreshCw, Volume2, Wifi } from "lucide-react";
 import { SERVER_HOST } from "../../api";
 import { NAV_TABS } from "./navTabs";
 import PowerStatusBadge from "./PowerStatusBadge";
 import QuickBar from "./QuickBar";
 import { haptic } from "../../lib/haptics";
 
-const APP_VERSION = import.meta.env.VITE_APP_VERSION || "1.14.0";
+const APP_VERSION = import.meta.env.VITE_APP_VERSION || "1.15.0";
 
 /**
  * Sidebar fixa à esquerda para Desktop (lg: >= 1024px):
- * Logo, status/energia do PC, conexão host, navegação principal e volume mestre.
+ * Logo, status/energia do PC, entradas, conexão host, navegação principal e volume mestre.
  */
 export default function AppSidebar({
   page,
@@ -21,6 +21,7 @@ export default function AppSidebar({
   refreshing,
   onOpenConnection,
   onOpenPower,
+  onOpenInputs,
   appUpdate,
 }) {
   const host = pc.info?.serverIp || SERVER_HOST || "Configurar IP";
@@ -66,15 +67,31 @@ export default function AppSidebar({
 
         <div className="app-sidebar__status-block">
           <PowerStatusBadge pc={pc} onOpenPower={onOpenPower} variant="full" />
-          <button
-            type="button"
-            className="app-sidebar__host-btn"
-            onClick={onOpenConnection}
-            title="Alterar IP do PC ou chave de acesso"
-          >
-            <Wifi size={13} aria-hidden="true" />
-            <span className="truncate">{host}</span>
-          </button>
+          <div className="app-sidebar__quick-links">
+            <button
+              type="button"
+              className="app-sidebar__host-btn"
+              onClick={onOpenConnection}
+              title="Alterar IP do PC ou chave de acesso"
+            >
+              <Wifi size={13} aria-hidden="true" />
+              <span className="truncate">{host}</span>
+            </button>
+            {onOpenInputs && (
+              <button
+                type="button"
+                className="app-sidebar__host-btn"
+                onClick={() => {
+                  haptic.tap();
+                  onOpenInputs();
+                }}
+                title="Entradas de vídeo e áudio"
+              >
+                <Monitor size={13} aria-hidden="true" />
+                <span>Entradas</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

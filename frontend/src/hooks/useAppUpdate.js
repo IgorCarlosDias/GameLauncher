@@ -49,15 +49,18 @@ export function useAppUpdate({ pcOnline, authModalOpen = false, toast } = {}) {
   const [lastCheckedAt, setLastCheckedAt] = useState(() => getLastUpdateCheckAt());
 
   const installedVersionRef = useRef(installedVersion);
-  installedVersionRef.current = installedVersion;
   const statusRef = useRef(status);
-  statusRef.current = status;
   const toastRef = useRef(toast);
-  toastRef.current = toast;
   const authModalOpenRef = useRef(authModalOpen);
-  authModalOpenRef.current = authModalOpen;
   const hasAutoCheckedSessionRef = useRef(false);
   const checkingRef = useRef(false);
+
+  useEffect(() => {
+    installedVersionRef.current = installedVersion;
+    statusRef.current = status;
+    toastRef.current = toast;
+    authModalOpenRef.current = authModalOpen;
+  }, [installedVersion, status, toast, authModalOpen]);
 
   // Lê versão real instalada no Android na inicialização
   useEffect(() => {

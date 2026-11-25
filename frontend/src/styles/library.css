@@ -5,7 +5,25 @@
 .library-page-container {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+}
+
+/* Superfície inferior arredondada da Biblioteca (estilo painel escuro unificado) */
+.library-surface {
+  display: flex;
+  flex-direction: column;
   gap: 14px;
+  background-color: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.045);
+  border-radius: 22px;
+  padding: 16px 14px 18px;
+}
+
+@media (min-width: 768px) {
+  .library-surface {
+    padding: 20px 20px 24px;
+    border-radius: 24px;
+  }
 }
 
 /* Now Playing Banner (Emerald — Online / Jogando) */
@@ -799,8 +817,8 @@
   z-index: 3;
   width: 28px;
   height: 28px;
-  border-radius: var(--radius-sm);
-  background-color: rgba(15, 17, 21, 0.8);
+  border-radius: var(--radius-full);
+  background-color: rgba(15, 17, 21, 0.84);
   border: 1px solid rgba(255, 255, 255, 0.14);
   color: var(--text-primary);
   display: flex;

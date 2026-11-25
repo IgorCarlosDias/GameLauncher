@@ -18,6 +18,7 @@ export default function LibraryPage({
   library,
   activeGamesManager,
   pcStatus,
+  topPanel,
   onOpenAchievements,
   onOpenStats,
   onOpenSupabaseSettings,
@@ -99,91 +100,97 @@ export default function LibraryPage({
 
   return (
     <div className="library-page-container">
-      {/* 1. Banner "Jogando agora" no topo */}
-      <NowPlaying
-        activeGames={activeGames}
-        onForceClose={handleConfirmForceClose}
-        onDismiss={dismiss}
-      />
+      {/* 0. Painel Superior Unificado (Carrossel Estilo LG: Atalhos Rápidos / Mídia / Controle / Telemetria) */}
+      {topPanel}
 
-      {/* 2. Card de Telemetria Compacto — exibido apenas quando há um jogo em execução */}
-      {Boolean(currentSession) && !search && filter === "all" && activeGenre === "all" && (
-        <TelemetryCard
-          session={currentSession}
-          totalSeconds={totalSeconds}
-          gamesCount={games.length}
-          onOpen={onOpenStats}
+      {/* Container Inferior Arredondado da Biblioteca */}
+      <div className="library-surface">
+        {/* 1. Banner "Jogando agora" no topo */}
+        <NowPlaying
+          activeGames={activeGames}
+          onForceClose={handleConfirmForceClose}
+          onDismiss={dismiss}
         />
-      )}
 
-      {/* 3. Carrossel Continuar Jogando */}
-      {recentGames.length > 0 && (
-        <ContinueRail
-          games={recentGames}
-          runningIds={runningIds}
-          launchingId={launchingId}
-          onLaunch={launch}
-          onOpenActions={handleOpenActions}
+        {/* 2. Card de Telemetria Compacto — exibido apenas quando há um jogo em execução */}
+        {Boolean(currentSession) && !search && filter === "all" && activeGenre === "all" && (
+          <TelemetryCard
+            session={currentSession}
+            totalSeconds={totalSeconds}
+            gamesCount={games.length}
+            onOpen={onOpenStats}
+          />
+        )}
+
+        {/* 3. Carrossel Continuar Jogando */}
+        {recentGames.length > 0 && (
+          <ContinueRail
+            games={recentGames}
+            runningIds={runningIds}
+            launchingId={launchingId}
+            onLaunch={launch}
+            onOpenActions={handleOpenActions}
+          />
+        )}
+
+        {/* 4. Toolbar: Busca, Filtros, Gêneros, Ordenação e Grade/Lista */}
+        <LibraryToolbar
+          search={search}
+          onSearch={setSearch}
+          filter={filter}
+          onFilter={setFilter}
+          counts={counts}
+          genre={activeGenre}
+          onGenre={setGenre}
+          genres={genres}
+          sortBy={sortBy}
+          onSort={setSortBy}
+          viewMode={viewMode}
+          onViewMode={setViewMode}
         />
-      )}
 
-      {/* 4. Toolbar: Busca, Filtros, Gêneros, Ordenação e Grade/Lista */}
-      <LibraryToolbar
-        search={search}
-        onSearch={setSearch}
-        filter={filter}
-        onFilter={setFilter}
-        counts={counts}
-        genre={activeGenre}
-        onGenre={setGenre}
-        genres={genres}
-        sortBy={sortBy}
-        onSort={setSortBy}
-        viewMode={viewMode}
-        onViewMode={setViewMode}
-      />
-
-      {/* 5. Catálogo de Jogos (ou Skeleton / Vazio) */}
-      {loading ? (
-        <LibrarySkeleton count={viewMode === "list" ? 8 : 6} viewMode={viewMode} />
-      ) : displayedGames.length === 0 ? (
-        <EmptyLibrary
-          hasFilter={Boolean(search.trim() || filter !== "all" || activeGenre !== "all")}
-          onClearFilter={() => {
-            setSearch("");
-            setFilter("all");
-            setGenre("all");
-          }}
-          onRescan={rescan}
-          refreshing={refreshing}
-        />
-      ) : viewMode === "grid" ? (
-        <div className="games-grid">
-          {displayedGames.map((game) => (
-            <GameCard
-              key={game.id}
-              game={game}
-              running={runningIds.has(game.id)}
-              launching={launchingId === game.id}
-              onLaunch={launch}
-              onOpenActions={handleOpenActions}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="games-list">
-          {displayedGames.map((game) => (
-            <GameRow
-              key={game.id}
-              game={game}
-              running={runningIds.has(game.id)}
-              launching={launchingId === game.id}
-              onLaunch={launch}
-              onOpenActions={handleOpenActions}
-            />
-          ))}
-        </div>
-      )}
+        {/* 5. Catálogo de Jogos (ou Skeleton / Vazio) */}
+        {loading ? (
+          <LibrarySkeleton count={viewMode === "list" ? 8 : 6} viewMode={viewMode} />
+        ) : displayedGames.length === 0 ? (
+          <EmptyLibrary
+            hasFilter={Boolean(search.trim() || filter !== "all" || activeGenre !== "all")}
+            onClearFilter={() => {
+              setSearch("");
+              setFilter("all");
+              setGenre("all");
+            }}
+            onRescan={rescan}
+            refreshing={refreshing}
+          />
+        ) : viewMode === "grid" ? (
+          <div className="games-grid">
+            {displayedGames.map((game) => (
+              <GameCard
+                key={game.id}
+                game={game}
+                running={runningIds.has(game.id)}
+                launching={launchingId === game.id}
+                onLaunch={launch}
+                onOpenActions={handleOpenActions}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="games-list">
+            {displayedGames.map((game) => (
+              <GameRow
+                key={game.id}
+                game={game}
+                running={runningIds.has(game.id)}
+                launching={launchingId === game.id}
+                onLaunch={launch}
+                onOpenActions={handleOpenActions}
+              />
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* 6. Sheets e Diálogos de Ação */}
       <GameActionsSheet

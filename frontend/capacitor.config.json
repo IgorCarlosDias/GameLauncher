@@ -2,7 +2,7 @@
   "appId": "com.gamelauncher.remote",
   "appName": "GameLauncher",
   "webDir": "dist",
-  "backgroundColor": "#08080c",
+  "backgroundColor": "#111214",
   "server": {
     "androidScheme": "http",
     "cleartext": true
@@ -10,7 +10,7 @@
   "plugins": {
     "StatusBar": {
       "style": "DARK",
-      "backgroundColor": "#08080c",
+      "backgroundColor": "#111214",
       "overlaysWebView": false
     }
   }

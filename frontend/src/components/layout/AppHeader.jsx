@@ -1,69 +1,121 @@
-import { ArrowDownToLine, RefreshCw, Wifi } from "lucide-react";
+import { ChevronDown, Power, Settings } from "lucide-react";
 import { SERVER_HOST } from "../../api";
-import PowerStatusBadge from "./PowerStatusBadge";
 import { haptic } from "../../lib/haptics";
 
+function InputPlugIcon({ size = 18 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M5 12h4" />
+      <path d="M9 8h4a4 4 0 0 1 4 4v0a4 4 0 0 1-4 4H9z" fill="currentColor" stroke="currentColor" />
+      <path d="M17 10h3" />
+      <path d="M17 14h3" />
+    </svg>
+  );
+}
+
+/**
+ * Cabeçalho superior unificado estilo Controle LG:
+ * - Esquerda: botão circular vermelho de Energia / Standby (Wake-on-LAN / PowerSheet)
+ * - Centro: pill "Entradas" com ícone de conector e chevron para alternar vídeo/áudio/conexão
+ * - Direita: botão circular de Configurações/Ajustes
+ */
 export default function AppHeader({
   pc,
-  onRefresh,
-  refreshing,
-  onOpenConnection,
+  page,
   onOpenPower,
+  onOpenInputs,
+  onOpenSettings,
   appUpdate,
 }) {
   const host = pc.info?.serverIp || SERVER_HOST || "Configurar IP";
+  const powerState = pc.waking
+    ? "waking"
+    : pc.online
+      ? "online"
+      : pc.checking
+        ? "checking"
+        : "offline";
+
+  const isSettings = page === "settings";
 
   return (
-    <header className="app-header">
-      <div className="app-header__brand">
-        <img src="/gamepad.svg" alt="" className="app-header__logo" width="30" height="30" />
-        <div className="app-header__text">
-          <div className="app-header__title-row">
-            <h1 className="app-header__title">GameLauncher</h1>
-            <span className="app-header__version">v1.15.0</span>
-            {appUpdate?.hasUpdate && (
-              <button
-                type="button"
-                className="app-update-pill"
-                onClick={() => {
-                  haptic.tap();
-                  appUpdate.openSheet();
-                }}
-                title={`Atualizar para v${appUpdate.updateInfo?.latestVersion}`}
-                aria-label={`Nova versão v${appUpdate.updateInfo?.latestVersion} disponível`}
-              >
-                <ArrowDownToLine size={10} aria-hidden="true" />
-                <span>v{appUpdate.updateInfo?.latestVersion}</span>
-              </button>
-            )}
-          </div>
-          <button
-            type="button"
-            className="host-chip"
-            onClick={onOpenConnection}
-            title="Configurar IP do PC e Chave de Acesso"
-          >
-            <Wifi size={11} aria-hidden="true" />
-            <span className="host-chip__text">{host}</span>
-          </button>
-        </div>
+    <header className="lg-header">
+      <div className="lg-header__grabber" aria-hidden="true" />
+
+      <div className="lg-header__bar">
+        {/* Esquerda: Botão Circular Vermelho de Energia / Standby */}
+        <button
+          type="button"
+          className={`lg-power-btn lg-power-btn--${powerState}`}
+          onClick={() => {
+            haptic.select();
+            onOpenPower?.();
+          }}
+          aria-label={
+            pc.online
+              ? "Opções de energia do PC (Online)"
+              : "Ligar PC via Wake-on-LAN (Offline)"
+          }
+          title={
+            pc.online
+              ? `PC Online (${host}) — Opções de energia`
+              : `PC Offline (${host}) — Ligar via Wake-on-LAN`
+          }
+        >
+          <Power size={21} strokeWidth={2.2} aria-hidden="true" />
+          <span className={`lg-power-btn__dot lg-power-btn__dot--${powerState}`} aria-hidden="true" />
+        </button>
+
+        {/* Centro: Pill "Entradas" (Conexão, Vídeo e Áudio) */}
+        <button
+          type="button"
+          className="lg-inputs-pill"
+          onClick={() => {
+            haptic.tap();
+            onOpenInputs?.();
+          }}
+          aria-label={`Entradas e conexões — ${host}`}
+          title={`Entradas de vídeo, áudio e rede (${host})`}
+        >
+          <InputPlugIcon size={18} />
+          <span className="lg-inputs-pill__label">Entradas</span>
+          <ChevronDown size={17} strokeWidth={2.1} className="lg-inputs-pill__chevron" aria-hidden="true" />
+        </button>
+
+        {/* Direita: Botão Circular de Configurações */}
+        <button
+          type="button"
+          className={`lg-icon-circle${isSettings ? " is-active" : ""}`}
+          onClick={() => {
+            haptic.tap();
+            onOpenSettings?.();
+          }}
+          aria-label={isSettings ? "Voltar para o início" : "Abrir configurações"}
+          title={
+            appUpdate?.hasUpdate
+              ? `Configurações • Atualização v${appUpdate.updateInfo?.latestVersion} disponível`
+              : "Configurações"
+          }
+        >
+          <Settings size={21} strokeWidth={1.9} aria-hidden="true" />
+          {appUpdate?.hasUpdate && <span className="lg-icon-circle__badge" aria-hidden="true" />}
+        </button>
       </div>
 
-      <div className="app-header__actions">
-        {onRefresh && (
-          <button
-            type="button"
-            className="icon-btn icon-btn--surface"
-            onClick={onRefresh}
-            disabled={refreshing || !pc.online}
-            aria-label="Atualizar biblioteca"
-            title="Escanear biblioteca"
-          >
-            <RefreshCw size={16} className={refreshing ? "spin" : undefined} />
-          </button>
-        )}
-        <PowerStatusBadge pc={pc} onOpenPower={onOpenPower} variant="compact" />
-      </div>
+      {/* Referência semântica de versão mantida para sincronização automática do hook post-commit */}
+      <span className="sr-only">
+        <span className="app-header__version">v1.16.0</span>
+      </span>
     </header>
   );
 }

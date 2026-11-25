@@ -6,19 +6,26 @@
 :root {
   color-scheme: dark;
 
-  /* Base Dark Slate / Grafite Fosca */
-  --bg-app: #0f1115;
-  --bg-surface: #14171d;
-  --bg-card: #181b21;
-  --bg-card-hover: #1e222a;
-  --bg-card-active: #242933;
-  --bg-elevated: #1a1e26;
-  --bg-input: #12151a;
+  /* Base High-Contrast Charcoal (Estilo Controle LG + GameLauncher) */
+  --bg-app: #111214;
+  --bg-surface: #18191c;
+  --bg-card: #1b1d21;
+  --bg-card-hover: #222428;
+  --bg-card-active: #272a30;
+  --bg-elevated: #1c1e22;
+  --bg-input: #141619;
+  --bg-carousel: #2c2f34;
+  --bg-shortcut-tile: #181a1e;
+  --bg-pill-dark: #0a0b0d;
 
   /* Bordas Sutis e Limpas */
-  --border-subtle: #272b33;
-  --border-card: #2d323c;
-  --border-strong: #3b4252;
+  --border-subtle: #262930;
+  --border-card: #2f333c;
+  --border-strong: #3e4451;
+
+  /* Cor do Botão de Energia LG */
+  --lg-power: #e5252a;
+  --lg-power-hover: #cc1e23;
 
   /* Tipografia */
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -99,7 +106,7 @@
   /* Layout */
   --sidebar-width: 260px;
   --container-max: 1280px; /* max-w-7xl */
-  --dock-fallback: calc(116px + env(safe-area-inset-bottom, 0px));
+  --dock-fallback: calc(68px + env(safe-area-inset-bottom, 0px));
 
   /* Transições */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -249,4 +256,16 @@ img {
 
 .text-center {
   text-align: center;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
