@@ -1,32 +1,78 @@
 import React, { useRef, useEffect, useState, useId } from "react";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  MousePointer,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { systemApi } from "../../api";
 import { wsClient } from "../../hooks/useWebSocket";
 import { haptic } from "../../lib/haptics";
+import LgScrollWheel from "./LgScrollWheel";
 import {
   applyAdaptiveAngleSnap,
   createAngleSnapState,
   resetAngleSnapState,
 } from "../../lib/touchpadMotion";
 
-const ANGLE_SNAP_STORAGE_KEY = "gl_touchpad_angle_snap";
-
-function loadAngleSnapPreference() {
-  try {
-    const saved = window.localStorage.getItem(ANGLE_SNAP_STORAGE_KEY);
-    if (saved === "0" || saved === "false") return false;
-    return true;
-  } catch {
-    return true;
-  }
+function DirectionalToggleIcon({ size = 20 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9.5 6.5 12 4l2.5 2.5" />
+      <path d="M9.5 17.5 12 20l2.5-2.5" />
+      <path d="M6.5 9.5 4 12l2.5 2.5" />
+      <path d="M17.5 9.5 20 12l-2.5 2.5" />
+      <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+    </svg>
+  );
 }
 
-export default function TouchpadCanvas({ sensitivity = 2.1 }) {
+/**
+ * Superfície de Touchpad estilo LG Magic Remote:
+ * - Retângulo escuro minimalista (#0d0e10) com cantos bem arredondados
+ * - Topo esquerdo: botão de Mudo (Volume)
+ * - Canto inferior esquerdo: alterna entre Touchpad (cursor livre) e D-Pad (↑↓←→ + OK)
+ * - Borda direita: roda vertical de rolagem estilo LG (LgScrollWheel)
+ * - Suporta WebSocket ultrarrápido (<1ms), corretor de linha reta, toque curto = clique esquerdo
+ *   e toque simultâneo com 2 dedos = clique direito
+ */
+export default function TouchpadCanvas({
+  sensitivity = 2.1,
+  angleSnapEnabled = true,
+  pcOnline = true,
+  muted = false,
+  onToggleMute,
+  onScroll,
+  onSendKey,
+}) {
   const rawPatternId = useId();
   const gridPatternId = `touchpad-grid-${rawPatternId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
-  const [angleSnapEnabled, setAngleSnapEnabled] = useState(loadAngleSnapPreference);
+  const [padMode, setPadMode] = useState("touchpad"); // 'touchpad' | 'dpad'
+
   const angleSnapEnabledRef = useRef(angleSnapEnabled);
-  angleSnapEnabledRef.current = angleSnapEnabled;
+  useEffect(() => {
+    angleSnapEnabledRef.current = angleSnapEnabled;
+    if (!angleSnapEnabled) {
+      const state = touchStateRef.current;
+      state.snapLockedAxis = null;
+      state.snapLockStrength = 0;
+      resetAngleSnapState(state.angleSnap, performance.now());
+    }
+  }, [angleSnapEnabled]);
 
   const canvasRef = useRef(null);
   const ctxRef = useRef(null);
@@ -40,6 +86,8 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
     startTime: 0,
     lastTouchTime: 0,
     moved: false,
+    twoFingerTap: false,
+    twoFingerStartTime: 0,
     accumX: 0,
     accumY: 0,
     sending: false,
@@ -55,26 +103,6 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
     snapLockedAxis: null,
     snapLockStrength: 0,
   });
-
-  function toggleAngleSnap() {
-    haptic.tap();
-    setAngleSnapEnabled((prev) => {
-      const next = !prev;
-      angleSnapEnabledRef.current = next;
-      try {
-        window.localStorage.setItem(ANGLE_SNAP_STORAGE_KEY, next ? "1" : "0");
-      } catch {
-        // Ignora indisponibilidade de storage
-      }
-      if (!next) {
-        const state = touchStateRef.current;
-        state.snapLockedAxis = null;
-        state.snapLockStrength = 0;
-        resetAngleSnapState(state.angleSnap, performance.now());
-      }
-      return next;
-    });
-  }
 
   function updateCanvasMetrics() {
     const canvas = canvasRef.current;
@@ -110,7 +138,6 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
     const sendY = Math.trunc(state.accumY);
     if (sendX === 0 && sendY === 0) return;
 
-    // Via WebSocket (fire-and-forget, latência <1ms e sem bloqueio de fila HTTP)
     const sentViaWs = wsClient.send({
       action: "MOUSE_MOVE",
       dx: sendX,
@@ -123,7 +150,6 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
       return;
     }
 
-    // Fallback HTTP caso o WebSocket esteja reconectando
     if (state.sending) return;
     state.accumX -= sendX;
     state.accumY -= sendY;
@@ -178,8 +204,8 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
       ctx.clearRect(0, 0, width, height);
 
       const now = performance.now();
-      const trailLifetime = 280;
-      const rippleLifetime = 360;
+      const trailLifetime = 260;
+      const rippleLifetime = 340;
 
       const state = touchStateRef.current;
       while (state.points.length > 0 && now - state.points[0].time >= trailLifetime) {
@@ -191,38 +217,38 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
 
       // Guia pontilhada discreta quando o corretor de linha reta está ativo no eixo
       if (state.isTouching && state.snapLockedAxis && state.snapLockStrength > 0.35) {
-        const guideAlpha = Math.min(0.45, (state.snapLockStrength - 0.35) * 0.65);
+        const guideAlpha = Math.min(0.4, (state.snapLockStrength - 0.35) * 0.6);
         ctx.save();
         ctx.beginPath();
         ctx.setLineDash([3, 6]);
         ctx.lineCap = "round";
-        ctx.lineWidth = 1.25;
-        ctx.strokeStyle = `rgba(99, 102, 241, ${guideAlpha})`;
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = `rgba(99, 130, 246, ${guideAlpha})`;
         if (state.snapLockedAxis === "x") {
-          ctx.moveTo(12, state.currentLocalY);
-          ctx.lineTo(width - 12, state.currentLocalY);
+          ctx.moveTo(16, state.currentLocalY);
+          ctx.lineTo(width - 48, state.currentLocalY);
         } else {
-          ctx.moveTo(state.currentLocalX, 12);
-          ctx.lineTo(state.currentLocalX, height - 12);
+          ctx.moveTo(state.currentLocalX, 16);
+          ctx.lineTo(state.currentLocalX, height - 16);
         }
         ctx.stroke();
         ctx.restore();
       }
 
-      // Ondas de clique (ripples) — acabamento fosco limpo
+      // Ripples de toque
       for (let i = 0; i < state.ripples.length; i++) {
         const r = state.ripples[i];
         const progress = (now - r.time) / rippleLifetime;
-        const radius = 6 + progress * 26;
-        const alpha = (1 - progress) * 0.55;
+        const radius = 6 + progress * 24;
+        const alpha = (1 - progress) * 0.45;
         ctx.beginPath();
         ctx.arc(r.x, r.y, radius, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(129, 140, 248, ${alpha})`;
-        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = `rgba(148, 163, 184, ${alpha})`;
+        ctx.lineWidth = 1.6;
         ctx.stroke();
       }
 
-      // Rastro tátil suave (sem brilho neon)
+      // Rastro tátil discreto
       const pts = state.points;
       if (pts.length > 1) {
         ctx.lineCap = "round";
@@ -238,22 +264,22 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
           ctx.moveTo(prev.x, prev.y);
           ctx.lineTo(curr.x, curr.y);
 
-          ctx.strokeStyle = `rgba(99, 102, 241, ${life * 0.65})`;
-          ctx.lineWidth = Math.max(1.5, 4.5 * life);
+          ctx.strokeStyle = `rgba(148, 163, 184, ${life * 0.48})`;
+          ctx.lineWidth = Math.max(1.4, 4 * life);
           ctx.stroke();
         }
       }
 
-      // Indicador discreto sob o dedo
+      // Ponto sutil sob o dedo
       if (state.isTouching) {
         ctx.beginPath();
-        ctx.arc(state.currentLocalX, state.currentLocalY, 12, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(99, 102, 241, 0.2)";
+        ctx.arc(state.currentLocalX, state.currentLocalY, 11, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.1)";
         ctx.fill();
 
         ctx.beginPath();
-        ctx.arc(state.currentLocalX, state.currentLocalY, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(199, 210, 254, 0.9)";
+        ctx.arc(state.currentLocalX, state.currentLocalY, 4, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(243, 245, 248, 0.85)";
         ctx.fill();
       }
 
@@ -279,7 +305,7 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
     state.currentLocalX = x;
     state.currentLocalY = y;
     state.points.push({ x, y, time: now });
-    if (state.points.length > 28) {
+    if (state.points.length > 26) {
       state.points.shift();
     }
     if (addRipple) {
@@ -314,7 +340,6 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
 
     const baseSens = Number(sensitivity) || 2.1;
     const stepSpeed = Math.hypot(snapped.dx, snapped.dy);
-    // Curva suave de aceleração balística: precisão 1:1 em movimentos curtos e ganho progressivo em deslizes rápidos
     const ballisticFactor = 1 + Math.min(1.25, stepSpeed * 0.028);
     const effectiveSens = baseSens * ballisticFactor;
 
@@ -327,6 +352,7 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
   }
 
   function handleTouchStart(e) {
+    if (padMode !== "touchpad") return;
     updateCanvasMetrics();
     const state = touchStateRef.current;
     state.lastTouchTime = Date.now();
@@ -339,6 +365,7 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
       state.startY = t.clientY;
       state.startTime = Date.now();
       state.moved = false;
+      state.twoFingerTap = false;
       state.isTouching = true;
       state.accumX = 0;
       state.accumY = 0;
@@ -348,10 +375,13 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
       recordTrailPoint(t.clientX, t.clientY, true);
     } else if (touches.length === 2) {
       state.moved = true;
+      state.twoFingerTap = true;
+      state.twoFingerStartTime = Date.now();
     }
   }
 
   function handleTouchMove(e) {
+    if (padMode !== "touchpad") return;
     const state = touchStateRef.current;
     state.lastTouchTime = Date.now();
     const touches = e.targetTouches || e.touches;
@@ -361,9 +391,24 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
     accumulatePointerDelta(t.clientX, t.clientY);
   }
 
-  function handleTouchEnd() {
+  function handleTouchEnd(e) {
+    if (padMode !== "touchpad") return;
     const state = touchStateRef.current;
     state.lastTouchTime = Date.now();
+    const remaining = (e.targetTouches || e.touches || []).length;
+
+    if (remaining === 0 && state.twoFingerTap) {
+      state.twoFingerTap = false;
+      state.isTouching = false;
+      if (Date.now() - state.twoFingerStartTime < 300) {
+        haptic.select();
+        sendFastClick("right");
+      }
+      return;
+    }
+
+    if (remaining > 0) return;
+
     state.isTouching = false;
     state.snapLockedAxis = null;
     state.snapLockStrength = 0;
@@ -383,8 +428,8 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
     }
   }
 
-  // Mouse emulation for desktop testing
   function handleMouseDown(e) {
+    if (padMode !== "touchpad") return;
     const state = touchStateRef.current;
     if (Date.now() - state.lastTouchTime < 800) return;
     updateCanvasMetrics();
@@ -404,6 +449,7 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
   }
 
   function handleMouseMove(e) {
+    if (padMode !== "touchpad") return;
     const state = touchStateRef.current;
     if (!state.mouseDown) return;
     recordTrailPoint(e.clientX, e.clientY, false);
@@ -411,6 +457,7 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
   }
 
   function handleMouseUp() {
+    if (padMode !== "touchpad") return;
     const state = touchStateRef.current;
     if (!state.mouseDown) return;
     state.mouseDown = false;
@@ -423,6 +470,7 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
   }
 
   function handleClick(e) {
+    if (padMode !== "touchpad") return;
     const state = touchStateRef.current;
     if (Date.now() - state.lastTouchTime < 800) return;
     if (state.moved) return;
@@ -432,6 +480,7 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
   }
 
   useEffect(() => {
+    if (padMode !== "touchpad") return undefined;
     updateCanvasMetrics();
     const canvas = canvasRef.current;
     let observer = null;
@@ -456,90 +505,134 @@ export default function TouchpadCanvas({ sensitivity = 2.1 }) {
         cancelAnimationFrame(touchState.moveRafId);
       }
     };
-  }, []);
+  }, [padMode]);
+
+  function stopOverlayPropagation(e) {
+    e.stopPropagation();
+  }
 
   return (
-    <div className="touchpad-container">
-      <div
-        className="touchpad-surface"
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchEnd}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseUp}
-        onClick={handleClick}
-      >
-        <svg className="touchpad-grid" aria-hidden="true">
-          <defs>
-            <pattern
-              id={gridPatternId}
-              width="28"
-              height="28"
-              patternUnits="userSpaceOnUse"
-            >
-              {/* Linhas pontilhadas horizontal e vertical formando grade interna */}
-              <path
-                d="M 0 14 H 28 M 14 0 V 28"
-                fill="none"
-                stroke="rgba(148, 163, 184, 0.14)"
-                strokeWidth="1"
-                strokeDasharray="0.5 3.5"
-                strokeDashoffset="-1.75"
-                strokeLinecap="round"
-              />
-              {/* Ponto sutil na interseção de cada célula da grade */}
-              <circle cx="14" cy="14" r="1.1" fill="rgba(148, 163, 184, 0.24)" />
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill={`url(#${gridPatternId})`} />
-          {/* Guias centrais discretas para referência visual de linha reta */}
-          <line
-            x1="0"
-            y1="50%"
-            x2="100%"
-            y2="50%"
-            stroke="rgba(148, 163, 184, 0.18)"
-            strokeWidth="1"
-            strokeDasharray="2 5"
-            strokeLinecap="round"
-          />
-          <line
-            x1="50%"
-            y1="0"
-            x2="50%"
-            y2="100%"
-            stroke="rgba(148, 163, 184, 0.18)"
-            strokeWidth="1"
-            strokeDasharray="2 5"
-            strokeLinecap="round"
-          />
-        </svg>
+    <div className="touchpad-container lg-touchpad">
+      {padMode === "touchpad" ? (
+        <div
+          className="touchpad-surface"
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={handleMouseUp}
+          onMouseLeave={handleMouseUp}
+          onClick={handleClick}
+        >
+          <svg className="touchpad-grid" aria-hidden="true">
+            <defs>
+              <pattern
+                id={gridPatternId}
+                width="32"
+                height="32"
+                patternUnits="userSpaceOnUse"
+              >
+                <circle cx="16" cy="16" r="0.9" fill="rgba(255, 255, 255, 0.08)" />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill={`url(#${gridPatternId})`} />
+          </svg>
 
-        <canvas ref={canvasRef} className="touchpad-canvas" />
-
-        <div className="touchpad-watermark" aria-hidden="true">
-          <span>Deslize para mover o cursor</span>
-          <small>Toque curto para clicar</small>
+          <canvas ref={canvasRef} className="touchpad-canvas" />
         </div>
-      </div>
+      ) : (
+        /* Modo D-Pad Direcional (alternado pelo ícone inferior esquerdo, como no LG ThinQ) */
+        <div className="lg-pad-dpad-stage" role="group" aria-label="Controle Direcional">
+          <div className="lg-pad-dpad">
+            <button
+              type="button"
+              className="lg-pad-dpad__btn lg-pad-dpad__up"
+              disabled={!pcOnline}
+              onClick={() => onSendKey?.("up")}
+              aria-label="Cima"
+            >
+              <ChevronUp size={26} />
+            </button>
+            <button
+              type="button"
+              className="lg-pad-dpad__btn lg-pad-dpad__left"
+              disabled={!pcOnline}
+              onClick={() => onSendKey?.("left")}
+              aria-label="Esquerda"
+            >
+              <ChevronLeft size={26} />
+            </button>
+            <button
+              type="button"
+              className="lg-pad-dpad__btn lg-pad-dpad__ok"
+              disabled={!pcOnline}
+              onClick={() => onSendKey?.("enter", "Enter")}
+              aria-label="Confirmar (OK / Enter)"
+            >
+              OK
+            </button>
+            <button
+              type="button"
+              className="lg-pad-dpad__btn lg-pad-dpad__right"
+              disabled={!pcOnline}
+              onClick={() => onSendKey?.("right")}
+              aria-label="Direita"
+            >
+              <ChevronRight size={26} />
+            </button>
+            <button
+              type="button"
+              className="lg-pad-dpad__btn lg-pad-dpad__down"
+              disabled={!pcOnline}
+              onClick={() => onSendKey?.("down")}
+              aria-label="Baixo"
+            >
+              <ChevronDown size={26} />
+            </button>
+          </div>
+        </div>
+      )}
 
+      {/* Canto Superior Esquerdo: Mudo / Volume (idêntico às 3 imagens de referência) */}
       <button
         type="button"
-        className={`touchpad-snap-toggle ${angleSnapEnabled ? "is-active" : ""}`}
-        onClick={toggleAngleSnap}
-        aria-pressed={angleSnapEnabled}
-        title={
-          angleSnapEnabled
-            ? "Corretor de linha reta ativado (toque para desativar)"
-            : "Corretor de linha reta desativado (toque para ativar)"
-        }
+        className={`lg-pad-corner-btn lg-pad-corner-btn--top-left${muted ? " is-muted" : ""}`}
+        disabled={!pcOnline}
+        onPointerDown={stopOverlayPropagation}
+        onTouchStart={stopOverlayPropagation}
+        onMouseDown={stopOverlayPropagation}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleMute?.();
+        }}
+        aria-label={muted ? "Ativar som do PC" : "Silenciar som do PC"}
+        title={muted ? "Ativar som (Mudo ativo)" : "Silenciar PC"}
       >
-        <span className="touchpad-snap-dot" aria-hidden="true" />
-        <span>Linha reta</span>
+        {muted ? <VolumeX size={21} strokeWidth={1.9} /> : <Volume2 size={21} strokeWidth={1.9} />}
       </button>
+
+      {/* Canto Inferior Esquerdo: Alternador Touchpad ↔ D-Pad (idêntico às 3 imagens de referência) */}
+      <button
+        type="button"
+        className={`lg-pad-corner-btn lg-pad-corner-btn--bottom-left${padMode === "dpad" ? " is-active" : ""}`}
+        onPointerDown={stopOverlayPropagation}
+        onTouchStart={stopOverlayPropagation}
+        onMouseDown={stopOverlayPropagation}
+        onClick={(e) => {
+          e.stopPropagation();
+          haptic.select();
+          setPadMode((prev) => (prev === "touchpad" ? "dpad" : "touchpad"));
+        }}
+        aria-label={padMode === "touchpad" ? "Alternar para setas direcionais" : "Alternar para touchpad"}
+        title={padMode === "touchpad" ? "Alternar para modo direcional (D-Pad)" : "Voltar para modo Touchpad"}
+      >
+        {padMode === "touchpad" ? <DirectionalToggleIcon size={21} /> : <MousePointer size={19} strokeWidth={1.9} />}
+      </button>
+
+      {/* Borda Direita: Barra Vertical de Rolagem Estilo LG */}
+      <LgScrollWheel disabled={!pcOnline} onScroll={onScroll} />
     </div>
   );
 }

@@ -419,10 +419,29 @@
 }
 
 /* ==========================================================================
-   TOUCHPAD VIRTUAL (ZERO SCROLL — flex-1 + touch-action: none)
+   TOUCHPAD VIRTUAL ESTILO LG MAGIC REMOTE (ZERO SCROLL)
    ========================================================================== */
 
-.touchpad-page-view {
+.remote-system-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.remote-system-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.remote-system-header__title {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.lg-touchpad-screen {
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -430,17 +449,417 @@
   flex-direction: column;
   gap: 10px;
   width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
 }
 
+/* Carrossel Superior de Rockers & Mídia (4 páginas + pontos) */
+.lg-remote-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lg-remote-deck__track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.lg-remote-deck__track::-webkit-scrollbar {
+  display: none;
+}
+
+.lg-remote-deck__slide {
+  flex: 0 0 100%;
+  width: 100%;
+  min-width: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.lg-deck-page {
+  height: 156px;
+  width: 100%;
+}
+
+@media (max-height: 700px) {
+  .lg-deck-page {
+    height: 136px;
+  }
+}
+
+/* Página 1: VOL Rocker | 2 Pills Centrais | PG Rocker */
+.lg-deck-page--rockers {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 12px;
+}
+
+/* Página 2: VOL Rocker | Mídia Larga (Play/Pause + Prev/Next) */
+.lg-deck-page--media {
+  display: grid;
+  grid-template-columns: 1fr 2.08fr;
+  gap: 12px;
+}
+
+.lg-rocker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  height: 100%;
+  border-radius: 30px;
+  background-color: #434549;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+  padding: 4px 0;
+}
+
+.lg-rocker__half {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #f3f5f8;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--duration-fast), transform 80ms ease;
+}
+
+.lg-rocker__half:active:not(:disabled),
+.lg-rocker__half.is-holding:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.lg-rocker__half:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.lg-rocker__center {
+  font-size: 0.88rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: rgba(243, 245, 248, 0.9);
+  line-height: 1;
+  padding: 2px 0;
+  pointer-events: none;
+}
+
+.lg-deck-center-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+}
+
+.lg-center-pill {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 26px;
+  background-color: #434549;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: #f3f5f8;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--duration-fast), transform 80ms ease;
+}
+
+.lg-center-pill:active:not(:disabled) {
+  background-color: #505358;
+  transform: scale(0.96);
+}
+
+.lg-center-pill:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.lg-center-pill__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.lg-center-pill__sub {
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: rgba(243, 245, 248, 0.9);
+}
+
+.lg-color-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lg-color-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  display: block;
+}
+
+/* Página 2 — Mídia Larga */
+.lg-deck-media-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+}
+
+.lg-media-wide-pill {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 30px;
+  background-color: #434549;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: #f3f5f8;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--duration-fast), transform 80ms ease;
+}
+
+.lg-media-wide-pill:active:not(:disabled) {
+  background-color: #52555b;
+  transform: scale(0.97);
+}
+
+.lg-media-wide-pill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.lg-pause-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.lg-pause-bars i {
+  width: 3px;
+  height: 14px;
+  border-radius: 1.5px;
+  background-color: currentColor;
+  display: block;
+}
+
+.lg-media-split-pill {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-radius: 30px;
+  background-color: #434549;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.lg-media-split-pill__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #f3f5f8;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--duration-fast);
+}
+
+.lg-media-split-pill__btn:active:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.lg-media-split-pill__btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Página 3 — Card Arredondado com Grade 4×2 de Atalhos do PC */
+.lg-deck-page--grid-card {
+  background-color: #434549;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 26px;
+  padding: 10px;
+  display: flex;
+}
+
+.lg-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+}
+
+.lg-quick-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 14px;
+  background-color: #181a1e;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font-size: 0.65rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  padding: 4px 2px;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), transform 80ms ease;
+}
+
+.lg-quick-tile:active:not(:disabled) {
+  transform: scale(0.94);
+  background-color: #242830;
+}
+
+.lg-quick-tile:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.lg-quick-tile.is-active {
+  background-color: var(--sem-nav-soft);
+  border-color: var(--sem-nav-border);
+  color: var(--sem-nav-text);
+}
+
+.lg-quick-tile--danger {
+  background-color: rgba(225, 29, 72, 0.18);
+  border-color: var(--sem-danger-border);
+  color: var(--sem-danger-text);
+}
+
+.lg-quick-tile__mono {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.lg-snap-indicator {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: var(--text-dim);
+  border: 2px solid var(--border-strong);
+}
+
+.lg-snap-indicator.is-active {
+  background-color: var(--sem-play);
+  border-color: var(--sem-play-text);
+}
+
+/* Página 4 — Telemetria & Vídeo */
+.lg-deck-page--telemetry {
+  background-color: #2c2f34;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 26px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lg-deck-meters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lg-deck-meter {
+  background-color: #181a1e;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lg-deck-meter__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.lg-deck-meter__head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+}
+
+.lg-deck-meter__head strong {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+}
+
+.lg-deck-display-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lg-deck-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 38px;
+  border-radius: 12px;
+  background-color: #181a1e;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lg-deck-mini-btn.is-active {
+  background-color: var(--sem-nav-soft);
+  border-color: var(--sem-nav-border);
+  color: var(--sem-nav-text);
+}
+
+.lg-deck-mini-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.lg-remote-deck__dots {
+  padding: 0;
+}
+
+/* Grande Superfície Escura do Touchpad LG */
 .touchpad-fullscreen-wrapper {
   position: relative;
   flex: 1;
-  min-height: 0;
+  min-height: 180px;
   width: 100%;
-  border-radius: var(--radius-lg);
+  border-radius: 24px;
   overflow: hidden;
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-card);
+  background-color: #0d0e10;
+  border: 1px solid rgba(255, 255, 255, 0.045);
   touch-action: none;
 }
 
@@ -465,7 +884,7 @@
   inset: 6px;
   width: calc(100% - 12px);
   height: calc(100% - 12px);
-  border-radius: calc(var(--radius-lg) - 4px);
+  border-radius: 18px;
   pointer-events: none;
   z-index: 0;
 }
@@ -478,245 +897,212 @@
   display: block;
 }
 
-.touchpad-watermark {
+/* Botões flutuantes nos cantos esquerdos do Touchpad (Mudo + Alternador D-Pad) */
+.lg-pad-corner-btn {
   position: absolute;
-  bottom: 16px;
-  left: 0;
-  right: 0;
-  z-index: 2;
-  text-align: center;
-  pointer-events: none;
-  color: var(--text-dim);
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.touchpad-watermark span {
-  font-size: 0.82rem;
-  font-weight: 600;
-}
-
-.touchpad-watermark small {
-  font-size: 0.7rem;
-}
-
-.touchpad-snap-toggle {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 3;
+  z-index: 4;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border-card);
-  background-color: var(--bg-card);
-  color: var(--text-tertiary);
-  font-size: 0.7rem;
-  font-weight: 700;
+  justify-content: center;
+  color: rgba(243, 245, 248, 0.9);
+  background-color: transparent;
   cursor: pointer;
   touch-action: manipulation;
-  transition: border-color var(--duration-fast), color var(--duration-fast), background-color var(--duration-fast);
+  transition: background-color var(--duration-fast), color var(--duration-fast), transform 80ms ease;
 }
 
-.touchpad-snap-toggle.is-active {
-  border-color: var(--sem-input-border);
-  background-color: var(--sem-input-soft);
-  color: var(--sem-input-text);
+.lg-pad-corner-btn:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.08);
 }
 
-.touchpad-snap-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background-color: var(--text-dim);
+.lg-pad-corner-btn:active:not(:disabled) {
+  transform: scale(0.9);
+  background-color: rgba(255, 255, 255, 0.14);
 }
 
-.touchpad-snap-toggle.is-active .touchpad-snap-dot {
-  background-color: var(--sem-input);
+.lg-pad-corner-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
-/* ==========================================================================
-   MOUSE DECK + BOTÃO TECLADO SOB DEMANDA (SEMÂNTICA SLATE / ÍNDIGO)
-   ========================================================================== */
+.lg-pad-corner-btn--top-left {
+  top: 10px;
+  left: 10px;
+}
 
-.real-mouse-deck {
+.lg-pad-corner-btn--bottom-left {
+  bottom: 10px;
+  left: 10px;
+}
+
+.lg-pad-corner-btn.is-muted {
+  color: var(--sem-danger-text);
+  background-color: var(--sem-danger-soft);
+}
+
+.lg-pad-corner-btn.is-active {
+  color: var(--sem-nav-text);
+  background-color: var(--sem-nav-soft);
+}
+
+/* Barra Vertical de Rolagem Estilo LG (borda direita do Touchpad) */
+.lg-scroll-wheel {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  width: 28px;
+  height: 68%;
+  min-height: 120px;
+  max-height: 240px;
+  border-radius: 14px;
+  background-color: #828489;
+  padding: 3px;
   display: flex;
-  align-items: stretch;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: ns-resize;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: background-color var(--duration-fast);
+}
+
+.lg-scroll-wheel.is-dragging {
+  background-color: #9699a0;
+}
+
+.lg-scroll-wheel.is-disabled {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.lg-scroll-wheel__thumb {
   width: 100%;
-  height: 70px;
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  padding: 5px;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.real-mouse-btn {
-  flex: 1;
-  min-width: 0;
+  height: 40%;
+  min-height: 46px;
+  border-radius: 10px;
+  background-color: #090a0c;
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-card);
-  border-radius: var(--radius-md);
-  color: var(--text-primary);
-  padding: 6px 8px;
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: background-color var(--duration-fast), border-color var(--duration-fast), transform 80ms ease;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 200ms var(--ease-out);
+  will-change: transform;
 }
 
-.real-mouse-btn:hover:not(:disabled) {
-  background-color: var(--bg-card-hover);
-  border-color: var(--border-strong);
+.lg-scroll-wheel.is-dragging .lg-scroll-wheel__thumb {
+  transition: none;
 }
 
-.real-mouse-btn:active:not(:disabled),
-.real-mouse-btn.is-holding:not(:disabled) {
-  transform: scale(0.97);
-  background-color: var(--sem-input-soft);
-  border-color: var(--sem-input);
+.lg-scroll-wheel__divider {
+  width: 72%;
+  height: 1px;
+  background-color: rgba(255, 255, 255, 0.25);
 }
 
-.real-mouse-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.real-mouse-btn-content {
+/* Modo D-Pad Direcional dentro da superfície escura */
+.lg-pad-dpad-stage {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding-right: 36px;
+}
+
+.lg-pad-dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 62px);
+  grid-template-rows: repeat(3, 62px);
   gap: 8px;
-  min-width: 0;
 }
 
-.real-mouse-icon {
-  color: var(--text-tertiary);
-  flex-shrink: 0;
-}
-
-.real-mouse-icon-active {
-  color: var(--sem-input);
-}
-
-.real-mouse-btn-info {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 0;
-}
-
-.real-mouse-btn-title {
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  line-height: 1.15;
-}
-
-.real-mouse-btn-subtitle {
-  display: none;
-  font-size: 0.66rem;
-  color: var(--text-tertiary);
-}
-
-@media (min-width: 540px) {
-  .real-mouse-deck {
-    height: 76px;
-  }
-
-  .real-mouse-btn-subtitle {
-    display: block;
-  }
-}
-
-.real-mouse-scroll-column {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 38px;
-  flex-shrink: 0;
-}
-
-.real-mouse-scroll-btn {
-  flex: 1;
-  display: flex;
+.lg-pad-dpad__btn {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-card);
-  border-radius: var(--radius-xs);
-  color: var(--text-secondary);
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: background-color var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
-}
-
-.real-mouse-scroll-btn:hover:not(:disabled) {
-  background-color: var(--bg-card-hover);
+  border-radius: 18px;
+  background-color: #1c1e23;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   color: var(--text-primary);
-}
-
-.real-mouse-scroll-btn:active:not(:disabled) {
-  background-color: var(--sem-input-soft);
-  border-color: var(--sem-input);
-  color: var(--sem-input-text);
-}
-
-.real-mouse-scroll-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-/* Botão de Teclado Sob Demanda junto aos botões do mouse */
-.real-mouse-kbd-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  width: 56px;
-  flex-shrink: 0;
-  border-radius: var(--radius-md);
-  background-color: var(--sem-input-soft);
-  border: 1px solid var(--sem-input-border);
-  color: var(--sem-input-text);
+  font-size: 0.9rem;
+  font-weight: 800;
   cursor: pointer;
   touch-action: manipulation;
   transition: background-color var(--duration-fast), transform 80ms ease;
 }
 
-.real-mouse-kbd-btn:hover:not(:disabled) {
-  background-color: rgba(99, 102, 241, 0.24);
+.lg-pad-dpad__btn:active:not(:disabled) {
+  transform: scale(0.92);
+  background-color: #2b2f38;
 }
 
-.real-mouse-kbd-btn:active:not(:disabled) {
-  transform: scale(0.95);
-}
-
-.real-mouse-kbd-btn:disabled {
-  opacity: 0.4;
+.lg-pad-dpad__btn:disabled {
+  opacity: 0.35;
   cursor: not-allowed;
 }
 
-.real-mouse-kbd-label {
-  font-size: 0.62rem;
-  font-weight: 700;
+.lg-pad-dpad__up { grid-column: 2; grid-row: 1; }
+.lg-pad-dpad__left { grid-column: 1; grid-row: 2; }
+.lg-pad-dpad__ok {
+  grid-column: 2;
+  grid-row: 2;
+  border-radius: 50%;
+  background-color: #434549;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+.lg-pad-dpad__right { grid-column: 3; grid-row: 2; }
+.lg-pad-dpad__down { grid-column: 2; grid-row: 3; }
+
+/* ==========================================================================
+   3 PILLS ESCUROS INFERIORES (ESQUERDO · TECLADO · DIREITO)
+   ========================================================================== */
+
+.lg-mouse-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  flex-shrink: 0;
 }
 
-@media (min-width: 540px) {
-  .real-mouse-kbd-btn {
-    width: 76px;
-  }
+.lg-mouse-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 48px;
+  padding: 0 12px;
+  border-radius: var(--radius-full);
+  background-color: #090a0c;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  color: var(--text-primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), transform 80ms ease;
+}
 
-  .real-mouse-kbd-label {
-    font-size: 0.7rem;
-  }
+.lg-mouse-pill:hover:not(:disabled) {
+  background-color: #16181d;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.lg-mouse-pill:active:not(:disabled),
+.lg-mouse-pill.is-holding:not(:disabled) {
+  transform: scale(0.96);
+  background-color: var(--sem-nav-soft);
+  border-color: var(--sem-nav-border);
+  color: var(--sem-nav-text);
+}
+
+.lg-mouse-pill:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
 }
 
 /* Modal / Bottom-Sheet de Teclado Sob Demanda */

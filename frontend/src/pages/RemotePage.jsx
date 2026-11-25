@@ -1,15 +1,78 @@
-import React, { useState, useRef, useEffect } from "react";
-import { Sliders, MousePointer, ShieldAlert, ChevronUp, ChevronDown, Keyboard } from "lucide-react";
-import Segmented from "../components/ui/Segmented";
+import React, { useState, useRef, useEffect, useCallback } from "react";
+import { ArrowLeft, Keyboard, ShieldAlert } from "lucide-react";
 import Sheet from "../components/ui/Sheet";
 import TouchpadCanvas from "../components/remote/TouchpadCanvas";
+import RemoteRockerCarousel from "../components/remote/RemoteRockerCarousel";
 import RemoteControls from "../components/remote/RemoteControls";
 import RemoteTypeCard from "../components/remote/RemoteTypeCard";
 import { systemApi } from "../api";
 import { wsClient } from "../hooks/useWebSocket";
+import { useToast } from "../hooks/useToast";
 import { haptic } from "../lib/haptics";
 import { usePersistentHold } from "../hooks/useLongPress";
 
+const ANGLE_SNAP_STORAGE_KEY = "gl_touchpad_angle_snap";
+
+function loadAngleSnapPreference() {
+  try {
+    const saved = window.localStorage.getItem(ANGLE_SNAP_STORAGE_KEY);
+    if (saved === "0" || saved === "false") return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function LeftClickMouseIcon() {
+  return (
+    <svg
+      width="17"
+      height="21"
+      viewBox="0 0 24 30"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="2" width="18" height="26" rx="8" />
+      <line x1="12" y1="2" x2="12" y2="12" />
+      <line x1="3" y1="12" x2="21" y2="12" />
+      <path d="M3 10C3 5.58 6.58 2 11 2h1v10H3V10Z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function RightClickMouseIcon() {
+  return (
+    <svg
+      width="17"
+      height="21"
+      viewBox="0 0 24 30"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="2" width="18" height="26" rx="8" />
+      <line x1="12" y1="2" x2="12" y2="12" />
+      <line x1="3" y1="12" x2="21" y2="12" />
+      <path d="M12 2h1c4.42 0 8 3.58 8 8v2h-9V2Z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/**
+ * Tela de Controle Remoto / Touchpad estilo LG Magic Remote:
+ * - Carrossel superior de 4 páginas (VOL/PG Rockers, Mídia, Atalhos PC 4×2, Telemetria) + 4 pontos
+ * - Grande superfície de Touchpad escura com Mudo (topo-esquerdo), D-Pad toggle (base-esquerda)
+ *   e roda vertical de rolagem LG (borda direita)
+ * - 3 pills escuros na base (Clique Esquerdo c/ arrastar, Teclado, Clique Direito)
+ * - Acesso completo ao painel "Sistema & Teclas" (RemoteControls)
+ */
 export default function RemotePage({
   audio,
   remoteInfo,
@@ -19,13 +82,16 @@ export default function RemotePage({
   sensitivity = 2.1,
   onTouchpadModeChange,
 }) {
-  const [tab, setTab] = useState("touchpad"); // 'touchpad' | 'controls'
+  const toast = useToast();
+  const [view, setView] = useState("touchpad"); // 'touchpad' | 'system'
+  const [rockerSlide, setRockerSlide] = useState(0);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [angleSnapEnabled, setAngleSnapEnabled] = useState(loadAngleSnapPreference);
   const lastRightClickTimeRef = useRef(0);
 
-  const isTouchpad = tab === "touchpad";
+  const isTouchpad = view === "touchpad";
 
-  // Informa o App Shell para travar a altura útil (Zero Scroll) no modo Touchpad Virtual
+  // Trava viewport na altura útil (Zero Scroll) no modo Touchpad Virtual
   useEffect(() => {
     onTouchpadModeChange?.(isTouchpad);
     return () => {
@@ -33,23 +99,82 @@ export default function RemotePage({
     };
   }, [isTouchpad, onTouchpadModeChange]);
 
-  const TABS = [
-    { id: "touchpad", label: "Touchpad Virtual", icon: MousePointer },
-    { id: "controls", label: "Sistema & Teclas", icon: Sliders },
-  ];
-
-  async function handleMouseClick(button) {
-    if (!pcOnline) return;
+  const toggleAngleSnap = useCallback(() => {
     haptic.tap();
-    if (wsClient.send({ action: "MOUSE_CLICK", button })) {
-      return;
-    }
-    try {
-      await systemApi.mouseClick(button);
-    } catch {
-      // Silencioso
-    }
-  }
+    setAngleSnapEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(ANGLE_SNAP_STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        // Silencioso
+      }
+      toast.show(
+        next ? "Corretor de linha reta ativado" : "Corretor de linha reta desativado",
+        "info"
+      );
+      return next;
+    });
+  }, [toast]);
+
+  const handleMouseClick = useCallback(
+    async (button) => {
+      if (!pcOnline) return;
+      haptic.tap();
+      if (wsClient.send({ action: "MOUSE_CLICK", button })) {
+        return;
+      }
+      try {
+        await systemApi.mouseClick(button);
+      } catch {
+        // Silencioso
+      }
+    },
+    [pcOnline]
+  );
+
+  const handleMouseScroll = useCallback(
+    async (delta) => {
+      if (!pcOnline) return;
+      if (wsClient.send({ action: "MOUSE_SCROLL", delta })) {
+        return;
+      }
+      try {
+        await systemApi.mouseScroll(delta);
+      } catch {
+        // Silencioso
+      }
+    },
+    [pcOnline]
+  );
+
+  const handleSendKey = useCallback(
+    async (key, label) => {
+      if (!pcOnline) return;
+      if (key === "enter") haptic.select();
+      else haptic.tap();
+      try {
+        await systemApi.key(key);
+        if (label) toast.show(label, "info");
+      } catch {
+        toast.show("Falha ao enviar tecla", "error");
+      }
+    },
+    [pcOnline, toast]
+  );
+
+  const handleSendMedia = useCallback(
+    async (action, label) => {
+      if (!pcOnline) return;
+      haptic.tap();
+      try {
+        await systemApi.media(action);
+        if (label) toast.show(label, "info");
+      } catch {
+        toast.show("Falha ao controlar mídia", "error");
+      }
+    },
+    [pcOnline, toast]
+  );
 
   const leftMouseHold = usePersistentHold({
     enabled: Boolean(pcOnline),
@@ -71,19 +196,6 @@ export default function RemotePage({
     onFallbackClick: () => handleMouseClick("left"),
   });
 
-  async function handleMouseScroll(delta) {
-    if (!pcOnline) return;
-    haptic.tap();
-    if (wsClient.send({ action: "MOUSE_SCROLL", delta })) {
-      return;
-    }
-    try {
-      await systemApi.mouseScroll(delta);
-    } catch {
-      // Silencioso
-    }
-  }
-
   function handleRightClick(e) {
     e.preventDefault();
     const now = Date.now();
@@ -94,22 +206,12 @@ export default function RemotePage({
 
   return (
     <div className={`remote-page-container${isTouchpad ? " is-touchpad" : ""}`}>
-      <div className="remote-top-bar">
-        <Segmented
-          options={TABS}
-          value={tab}
-          onChange={setTab}
-          label="Modo do Controle Remoto"
-          className="segmented--wide"
-        />
-      </div>
-
       {!pcOnline && (
         <div className="offline-warning-card">
-          <ShieldAlert size={18} aria-hidden="true" />
+          <ShieldAlert size={17} aria-hidden="true" />
           <div className="offline-warning-card__text">
             <strong>Computador offline</strong>
-            <p>Toque no badge de status no topo para ligar o PC via Wake-on-LAN.</p>
+            <p>Toque no botão vermelho de energia para ligar o PC via Wake-on-LAN.</p>
           </div>
           {onOpenPower && (
             <button
@@ -120,143 +222,114 @@ export default function RemotePage({
                 onOpenPower();
               }}
             >
-              Energia
+              Ligar
             </button>
           )}
         </div>
       )}
 
       {!isTouchpad ? (
-        <RemoteControls
-          audio={audio}
-          remoteInfo={remoteInfo}
-          onCloseGameSoft={onCloseGameSoft}
-          pcOnline={pcOnline}
-        />
-      ) : (
-        <div className="touchpad-page-view">
-          <div className="touchpad-fullscreen-wrapper">
-            <TouchpadCanvas sensitivity={sensitivity} />
+        <div className="remote-system-view">
+          <div className="remote-system-header">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                haptic.tap();
+                setView("touchpad");
+              }}
+            >
+              <ArrowLeft size={15} aria-hidden="true" />
+              <span>Voltar ao Touchpad</span>
+            </button>
+            <h2 className="remote-system-header__title">Sistema &amp; Teclas</h2>
           </div>
 
-          <div className="real-mouse-deck" role="group" aria-label="Botões do Mouse e Teclado">
+          <RemoteControls
+            audio={audio}
+            remoteInfo={remoteInfo}
+            onCloseGameSoft={onCloseGameSoft}
+            pcOnline={pcOnline}
+          />
+        </div>
+      ) : (
+        <div className="lg-touchpad-screen">
+          {/* 1. Painel Superior em Carrossel (4 Páginas estilo LG: VOL/PG, Mídia, Atalhos PC, Telemetria) */}
+          <RemoteRockerCarousel
+            activeSlide={rockerSlide}
+            onSlideChange={setRockerSlide}
+            pcOnline={pcOnline}
+            audio={audio}
+            remoteInfo={remoteInfo}
+            angleSnapEnabled={angleSnapEnabled}
+            onToggleAngleSnap={toggleAngleSnap}
+            onOpenKeyboard={() => setKeyboardOpen(true)}
+            onOpenSystemControls={() => setView("system")}
+            onSendKey={handleSendKey}
+            onSendMedia={handleSendMedia}
+            onScrollStep={handleMouseScroll}
+            onCloseGameSoft={onCloseGameSoft}
+          />
+
+          {/* 2. Grande Superfície Escura do Touchpad (Mudo + D-Pad Toggle + Barra de Rolagem LG) */}
+          <div className="touchpad-fullscreen-wrapper lg-touchpad-wrapper">
+            <TouchpadCanvas
+              sensitivity={sensitivity}
+              angleSnapEnabled={angleSnapEnabled}
+              pcOnline={pcOnline}
+              muted={audio?.muted}
+              onToggleMute={audio?.toggleMute}
+              onScroll={handleMouseScroll}
+              onSendKey={handleSendKey}
+            />
+          </div>
+
+          {/* 3. Três Pills Escuros Inferiores (Clique Esquerdo/Arrastar · Teclado · Clique Direito) */}
+          <div className="lg-mouse-pills" role="group" aria-label="Botões do Mouse e Teclado">
             <button
               type="button"
-              className={`real-mouse-btn real-mouse-btn--left ${leftMouseHold.holding ? "is-holding" : ""}`}
+              className={`lg-mouse-pill${leftMouseHold.holding ? " is-holding" : ""}`}
+              disabled={!pcOnline}
+              aria-label="Botão esquerdo do mouse (segure para arrastar)"
+              title="Clique Esquerdo (segure para arrastar)"
               {...leftMouseHold.handlers}
-              disabled={!pcOnline}
-              title="Botão Esquerdo do Mouse (Segure para manter pressionado)"
-              aria-label="Botão Esquerdo do Mouse"
             >
-              <div className="real-mouse-btn-content">
-                <svg
-                  className="real-mouse-icon"
-                  width="20"
-                  height="26"
-                  viewBox="0 0 24 32"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <rect x="2" y="2" width="20" height="28" rx="8" />
-                  <line x1="12" y1="2" x2="12" y2="13" />
-                  <line x1="2" y1="13" x2="22" y2="13" />
-                  <path
-                    d="M 2 10 C 2 5.58 5.58 2 10 2 H 12 V 13 H 2 Z"
-                    fill="currentColor"
-                    className="real-mouse-icon-active"
-                  />
-                </svg>
-                <div className="real-mouse-btn-info">
-                  <span className="real-mouse-btn-title">Esquerdo</span>
-                  <span className="real-mouse-btn-subtitle">Clique Principal</span>
-                </div>
-              </div>
-            </button>
-
-            <div className="real-mouse-scroll-column" role="group" aria-label="Rolagem do Mouse">
-              <button
-                type="button"
-                className="real-mouse-scroll-btn"
-                onClick={() => handleMouseScroll(84)}
-                disabled={!pcOnline}
-                title="Rolar para cima"
-                aria-label="Rolar para cima"
-              >
-                <ChevronUp size={16} strokeWidth={2.5} />
-              </button>
-              <button
-                type="button"
-                className="real-mouse-scroll-btn"
-                onClick={() => handleMouseScroll(-84)}
-                disabled={!pcOnline}
-                title="Rolar para baixo"
-                aria-label="Rolar para baixo"
-              >
-                <ChevronDown size={16} strokeWidth={2.5} />
-              </button>
-            </div>
-
-            <button
-              type="button"
-              className="real-mouse-btn real-mouse-btn--right"
-              onClick={handleRightClick}
-              onContextMenu={handleRightClick}
-              disabled={!pcOnline}
-              title="Botão Direito do Mouse"
-              aria-label="Botão Direito do Mouse"
-            >
-              <div className="real-mouse-btn-content">
-                <svg
-                  className="real-mouse-icon"
-                  width="20"
-                  height="26"
-                  viewBox="0 0 24 32"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <rect x="2" y="2" width="20" height="28" rx="8" />
-                  <line x1="12" y1="2" x2="12" y2="13" />
-                  <line x1="2" y1="13" x2="22" y2="13" />
-                  <path
-                    d="M 12 2 H 14 C 18.42 2 22 5.58 22 10 V 13 H 12 Z"
-                    fill="currentColor"
-                    className="real-mouse-icon-active"
-                  />
-                </svg>
-                <div className="real-mouse-btn-info">
-                  <span className="real-mouse-btn-title">Direito</span>
-                  <span className="real-mouse-btn-subtitle">Menu / Secundário</span>
-                </div>
-              </div>
+              <LeftClickMouseIcon />
+              <span>Esquerdo</span>
             </button>
 
             <button
               type="button"
-              className="real-mouse-kbd-btn"
+              className="lg-mouse-pill lg-mouse-pill--center"
+              disabled={!pcOnline}
               onClick={() => {
                 haptic.select();
                 setKeyboardOpen(true);
               }}
-              disabled={!pcOnline}
-              title="Abrir teclado remoto"
               aria-label="Abrir teclado remoto"
+              title="Digitar no PC"
             >
-              <Keyboard size={20} aria-hidden="true" />
-              <span className="real-mouse-kbd-label">Teclado</span>
+              <Keyboard size={19} strokeWidth={1.9} aria-hidden="true" />
+              <span>Teclado</span>
+            </button>
+
+            <button
+              type="button"
+              className="lg-mouse-pill"
+              disabled={!pcOnline}
+              onClick={handleRightClick}
+              onContextMenu={handleRightClick}
+              aria-label="Botão direito do mouse"
+              title="Clique Direito"
+            >
+              <RightClickMouseIcon />
+              <span>Direito</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* Teclado Sob Demanda em Bottom-Sheet / Modal */}
+      {/* Teclado Sob Demanda em Bottom-Sheet */}
       <Sheet
         open={keyboardOpen}
         onClose={() => setKeyboardOpen(false)}
