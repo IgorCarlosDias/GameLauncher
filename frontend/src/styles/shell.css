@@ -134,6 +134,39 @@
   flex-shrink: 0;
 }
 
+.app-update-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 800;
+  color: var(--sem-play-text);
+  background-color: var(--sem-play-soft);
+  border: 1px solid var(--sem-play-border);
+  padding: 1px 5px;
+  border-radius: var(--radius-full);
+  line-height: 1.25;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--duration-fast) var(--ease-smooth),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.app-update-pill:hover {
+  background-color: rgba(16, 185, 129, 0.24);
+}
+
+.app-update-pill:active {
+  transform: scale(0.95);
+}
+
+.app-sidebar__version-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .host-chip {
   display: inline-flex;
   align-items: center;

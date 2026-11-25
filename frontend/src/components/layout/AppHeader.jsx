@@ -1,6 +1,7 @@
-import { RefreshCw, Wifi } from "lucide-react";
+import { ArrowDownToLine, RefreshCw, Wifi } from "lucide-react";
 import { SERVER_HOST } from "../../api";
 import PowerStatusBadge from "./PowerStatusBadge";
+import { haptic } from "../../lib/haptics";
 
 export default function AppHeader({
   pc,
@@ -8,6 +9,7 @@ export default function AppHeader({
   refreshing,
   onOpenConnection,
   onOpenPower,
+  appUpdate,
 }) {
   const host = pc.info?.serverIp || SERVER_HOST || "Configurar IP";
 
@@ -18,7 +20,22 @@ export default function AppHeader({
         <div className="app-header__text">
           <div className="app-header__title-row">
             <h1 className="app-header__title">GameLauncher</h1>
-            <span className="app-header__version">v1.14.0</span>
+            <span className="app-header__version">v1.15.0</span>
+            {appUpdate?.hasUpdate && (
+              <button
+                type="button"
+                className="app-update-pill"
+                onClick={() => {
+                  haptic.tap();
+                  appUpdate.openSheet();
+                }}
+                title={`Atualizar para v${appUpdate.updateInfo?.latestVersion}`}
+                aria-label={`Nova versão v${appUpdate.updateInfo?.latestVersion} disponível`}
+              >
+                <ArrowDownToLine size={10} aria-hidden="true" />
+                <span>v{appUpdate.updateInfo?.latestVersion}</span>
+              </button>
+            )}
           </div>
           <button
             type="button"

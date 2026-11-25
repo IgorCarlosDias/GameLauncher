@@ -11,12 +11,14 @@ import { usePower } from "./hooks/usePower";
 import { useTimes } from "./hooks/useTimes";
 import { useAutomationSettings } from "./hooks/useAutomationSettings";
 import { useWebSocket } from "./hooks/useWebSocket";
+import { useAppUpdate } from "./hooks/useAppUpdate";
 
 import AppHeader from "./components/layout/AppHeader";
 import AppSidebar from "./components/layout/AppSidebar";
 import BottomDock from "./components/layout/BottomDock";
 import PowerSheet from "./components/layout/PowerSheet";
 import ShutdownBanner from "./components/layout/ShutdownBanner";
+import UpdateSheet from "./components/layout/UpdateSheet";
 import SphericalNotification from "./components/notifications/SphericalNotification";
 import AuthModal from "./components/auth/AuthModal";
 
@@ -169,6 +171,13 @@ function GameLauncherApp() {
   // 8. Energia do Computador
   const power = usePower({ toast, enabled: pcStatus.online });
   const [powerSheetOpen, setPowerSheetOpen] = useState(false);
+
+  // 8.1 Atualização Automática do APK Android
+  const appUpdate = useAppUpdate({
+    pcOnline: pcStatus.online,
+    authModalOpen: authModal.open,
+    toast,
+  });
 
   // 9. Tempos & Sincronização
   const times = useTimes({
@@ -334,6 +343,7 @@ function GameLauncherApp() {
         refreshing={library.refreshing}
         onOpenConnection={openConnectionModal}
         onOpenPower={openPowerModal}
+        appUpdate={appUpdate}
       />
 
       <div className="app-content-shell">
@@ -354,6 +364,7 @@ function GameLauncherApp() {
           refreshing={library.refreshing}
           onOpenConnection={openConnectionModal}
           onOpenPower={openPowerModal}
+          appUpdate={appUpdate}
         />
 
         {/* Conteúdo da Página Ativa */}
@@ -405,6 +416,7 @@ function GameLauncherApp() {
               initialTab={settingsTab}
               onReloadGames={() => library.load()}
               onOpenConnection={openConnectionModal}
+              appUpdate={appUpdate}
             />
           )}
         </main>
@@ -433,6 +445,9 @@ function GameLauncherApp() {
         onRun={power.run}
         onOpenConnection={openConnectionModal}
       />
+
+      {/* Modal de Atualização Automática do APK */}
+      <UpdateSheet appUpdate={appUpdate} />
 
       {/* Modal de Conquistas da Steam */}
       {achievementsGame && (

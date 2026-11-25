@@ -16,9 +16,11 @@ import {
   HardDrive,
   Info,
   Loader2,
+  RefreshCw,
   Save,
   Search,
   Settings,
+  Smartphone,
   Trophy,
   Upload,
   Wifi,
@@ -44,6 +46,7 @@ export default function SettingsPage({
   initialTab = "steam",
   onReloadGames,
   onOpenConnection,
+  appUpdate,
 }) {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [loading, setLoading] = useState(true);
@@ -1471,6 +1474,103 @@ export default function SettingsPage({
                     </select>
                   </div>
                 </section>
+
+                {appUpdate && (
+                  <section className="settings-section-card">
+                    <div className="section-card-header">
+                      <div className="section-card-title-row">
+                        <Smartphone size={17} className="section-icon section-icon--play" aria-hidden="true" />
+                        <h3>Atualizações do Aplicativo (APK)</h3>
+                      </div>
+                      <p>
+                        Verifica automaticamente novas versões do APK no servidor e no GitHub
+                        Releases com validação SHA-256.
+                      </p>
+                    </div>
+
+                    <div
+                      className={`supabase-status-pill ${
+                        appUpdate.hasUpdate ? "disconnected" : "connected"
+                      }`}
+                    >
+                      <span className="status-indicator-dot" />
+                      <div>
+                        <strong>
+                          {appUpdate.hasUpdate
+                            ? `Nova versão v${appUpdate.updateInfo?.latestVersion} disponível`
+                            : `Versão instalada: v${appUpdate.installedVersion}`}
+                        </strong>
+                        <p>
+                          {appUpdate.hasUpdate
+                            ? `Versão atual: v${appUpdate.installedVersion} → v${appUpdate.updateInfo?.latestVersion}`
+                            : appUpdate.lastCheckedAt
+                              ? `Última verificação: ${new Date(appUpdate.lastCheckedAt).toLocaleString("pt-BR")}`
+                              : "Toque em Buscar Atualizações para consultar agora."}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="form-group-toggle">
+                      <div>
+                        <strong>Buscar Atualizações Automaticamente</strong>
+                        <p>
+                          Verifica silenciosamente ao abrir o APK e avisa quando uma nova versão
+                          estiver pronta para instalar.
+                        </p>
+                      </div>
+                      <label className="toggle-switch">
+                        <input
+                          type="checkbox"
+                          checked={appUpdate.autoCheckEnabled}
+                          onChange={(e) => appUpdate.toggleAutoCheck(e.target.checked)}
+                        />
+                        <span className="toggle-slider" />
+                      </label>
+                    </div>
+
+                    <div className="supabase-actions-row">
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={appUpdate.isBusy}
+                        onClick={() => {
+                          if (triggerHaptic?.tap) triggerHaptic.tap();
+                          appUpdate.checkForUpdates({
+                            force: true,
+                            silent: false,
+                            openIfAvailable: true,
+                          });
+                        }}
+                      >
+                        {appUpdate.status === "checking" ? (
+                          <Loader2 size={15} className="spin" />
+                        ) : (
+                          <RefreshCw size={15} />
+                        )}
+                        <span>
+                          {appUpdate.status === "checking"
+                            ? "Verificando…"
+                            : "Buscar Atualizações"}
+                        </span>
+                      </button>
+
+                      {appUpdate.hasUpdate && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={appUpdate.isBusy}
+                          onClick={() => {
+                            if (triggerHaptic?.tap) triggerHaptic.tap();
+                            appUpdate.openSheet();
+                          }}
+                        >
+                          <Download size={15} />
+                          <span>Atualizar para v{appUpdate.updateInfo?.latestVersion}</span>
+                        </button>
+                      )}
+                    </div>
+                  </section>
+                )}
               </div>
             )}
 

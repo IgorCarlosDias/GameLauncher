@@ -1,11 +1,11 @@
-import { RefreshCw, Volume2, Wifi } from "lucide-react";
+import { ArrowDownToLine, RefreshCw, Volume2, Wifi } from "lucide-react";
 import { SERVER_HOST } from "../../api";
 import { NAV_TABS } from "./navTabs";
 import PowerStatusBadge from "./PowerStatusBadge";
 import QuickBar from "./QuickBar";
 import { haptic } from "../../lib/haptics";
 
-const APP_VERSION = import.meta.env.VITE_APP_VERSION || "1.13.0";
+const APP_VERSION = import.meta.env.VITE_APP_VERSION || "1.14.0";
 
 /**
  * Sidebar fixa à esquerda para Desktop (lg: >= 1024px):
@@ -21,6 +21,7 @@ export default function AppSidebar({
   refreshing,
   onOpenConnection,
   onOpenPower,
+  appUpdate,
 }) {
   const host = pc.info?.serverIp || SERVER_HOST || "Configurar IP";
 
@@ -31,7 +32,23 @@ export default function AppSidebar({
           <img src="/gamepad.svg" alt="" className="app-sidebar__logo" width="34" height="34" />
           <div className="app-sidebar__brand-text">
             <span className="app-sidebar__title">GameLauncher</span>
-            <span className="app-sidebar__version">v{APP_VERSION}</span>
+            <div className="app-sidebar__version-row">
+              <span className="app-sidebar__version">v{APP_VERSION}</span>
+              {appUpdate?.hasUpdate && (
+                <button
+                  type="button"
+                  className="app-update-pill"
+                  onClick={() => {
+                    haptic.tap();
+                    appUpdate.openSheet();
+                  }}
+                  title={`Nova versão v${appUpdate.updateInfo?.latestVersion} disponível`}
+                >
+                  <ArrowDownToLine size={10} aria-hidden="true" />
+                  <span>v{appUpdate.updateInfo?.latestVersion}</span>
+                </button>
+              )}
+            </div>
           </div>
           {onRefresh && (
             <button

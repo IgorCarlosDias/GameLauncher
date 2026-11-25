@@ -25,6 +25,7 @@ const { getGameCover, searchGameCovers, testSteamGridDbKey } = require("./servic
 const { detectGameGenre, detectGenreFromLocalRules } = require("./services/genreDetector");
 const supabaseSync = require("./services/supabaseSync");
 const saveBackupService = require("./services/saveBackupService");
+const apkUpdateService = require("./services/apkUpdateService");
 const { wsManager } = require("./services/wsManager");
 const { dbRun, dbGet, dbAll, initDatabase } = require("./database");
 const security = require("./lib/security");
@@ -4609,6 +4610,65 @@ app.post("/system/wake", systemActionLimiter, (req, res) => {
     });
   } catch (err) {
     return res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+// =========================
+// ATUALIZAÇÃO AUTOMÁTICA DO APK ANDROID
+// =========================
+
+// Verifica se há nova versão do APK Android (escaneia dist-release/ + GitHub Releases)
+app.get("/system/app-update/check", async (req, res) => {
+  try {
+    const currentVersion = String(req.query?.currentVersion || "").trim();
+    const force = req.query?.force === "1" || req.query?.force === "true";
+    const result = await apkUpdateService.checkForApkUpdate({ currentVersion, force });
+    return res.json(result);
+  } catch (err) {
+    console.error("[AppUpdate] Falha ao verificar atualização do APK:", err.message);
+    return res.status(500).json({
+      success: false,
+      message: "Falha ao verificar atualizações do aplicativo.",
+    });
+  }
+});
+
+// Faz streaming do APK de atualização com validação estrita de versão e header SHA-256
+app.get("/system/app-update/download", systemActionLimiter, async (req, res) => {
+  try {
+    const requestedVersion = String(req.query?.version || "").trim();
+    const apk = await apkUpdateService.resolveApkForDownload(requestedVersion);
+    if (!apk) {
+      return res.status(404).json({
+        success: false,
+        message: "Pacote APK da versão solicitada não encontrado.",
+      });
+    }
+
+    res.setHeader("Content-Type", "application/vnd.android.package-archive");
+    res.setHeader("Content-Length", String(apk.sizeBytes));
+    res.setHeader("Content-Disposition", `attachment; filename="${apk.fileName}"`);
+    res.setHeader("Cache-Control", "no-store");
+    if (apk.sha256) {
+      res.setHeader("X-Apk-Sha256", apk.sha256);
+    }
+
+    const stream = fs.createReadStream(apk.filePath);
+    stream.on("error", (streamErr) => {
+      console.error("[AppUpdate] Erro no streaming do APK:", streamErr.message);
+      if (!res.headersSent) {
+        res.status(500).json({ success: false, message: "Erro ao transmitir arquivo APK." });
+      } else {
+        res.end();
+      }
+    });
+    stream.pipe(res);
+  } catch (err) {
+    console.error("[AppUpdate] Falha ao baixar/servir APK:", err.message);
+    return res.status(500).json({
+      success: false,
+      message: err.message || "Não foi possível obter o pacote APK de atualização.",
+    });
   }
 });
 

@@ -35,4 +35,15 @@ export const systemApi = {
 
   getPower: () => http.get("/system/power").then(data),
   power: (action, payload = {}) => http.post("/system/power", { action, ...payload }).then(data),
+
+  checkAppUpdate: ({ currentVersion = "", force = false } = {}) =>
+    http
+      .get("/system/app-update/check", {
+        params: {
+          ...(currentVersion ? { currentVersion } : {}),
+          ...(force ? { force: "1" } : {}),
+        },
+        timeout: 15000,
+      })
+      .then(data),
 };
