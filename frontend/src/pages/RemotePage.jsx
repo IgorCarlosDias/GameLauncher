@@ -81,6 +81,8 @@ export default function RemotePage({
   pcOnline,
   sensitivity = 2.1,
   onTouchpadModeChange,
+  compactMode = false,
+  inDrawer = false,
 }) {
   const toast = useToast();
   const [view, setView] = useState("touchpad"); // 'touchpad' | 'system'
@@ -91,13 +93,14 @@ export default function RemotePage({
 
   const isTouchpad = view === "touchpad";
 
-  // Trava viewport na altura útil (Zero Scroll) no modo Touchpad Virtual
+  // Trava viewport na altura útil (Zero Scroll) quando renderizado como página dedicada (fora do Drawer)
   useEffect(() => {
+    if (inDrawer) return undefined;
     onTouchpadModeChange?.(isTouchpad);
     return () => {
       onTouchpadModeChange?.(false);
     };
-  }, [isTouchpad, onTouchpadModeChange]);
+  }, [inDrawer, isTouchpad, onTouchpadModeChange]);
 
   const toggleAngleSnap = useCallback(() => {
     haptic.tap();
@@ -253,23 +256,25 @@ export default function RemotePage({
           />
         </div>
       ) : (
-        <div className="lg-touchpad-screen">
-          {/* 1. Painel Superior em Carrossel (4 Páginas estilo LG: VOL/PG, Mídia, Atalhos PC, Telemetria) */}
-          <RemoteRockerCarousel
-            activeSlide={rockerSlide}
-            onSlideChange={setRockerSlide}
-            pcOnline={pcOnline}
-            audio={audio}
-            remoteInfo={remoteInfo}
-            angleSnapEnabled={angleSnapEnabled}
-            onToggleAngleSnap={toggleAngleSnap}
-            onOpenKeyboard={() => setKeyboardOpen(true)}
-            onOpenSystemControls={() => setView("system")}
-            onSendKey={handleSendKey}
-            onSendMedia={handleSendMedia}
-            onScrollStep={handleMouseScroll}
-            onCloseGameSoft={onCloseGameSoft}
-          />
+        <div className={`lg-touchpad-screen${compactMode ? " is-compact" : ""}`}>
+          {/* 1. Painel Superior em Carrossel (oculto no modo compacto/meio-painel para priorizar o Touchpad) */}
+          {!compactMode && (
+            <RemoteRockerCarousel
+              activeSlide={rockerSlide}
+              onSlideChange={setRockerSlide}
+              pcOnline={pcOnline}
+              audio={audio}
+              remoteInfo={remoteInfo}
+              angleSnapEnabled={angleSnapEnabled}
+              onToggleAngleSnap={toggleAngleSnap}
+              onOpenKeyboard={() => setKeyboardOpen(true)}
+              onOpenSystemControls={() => setView("system")}
+              onSendKey={handleSendKey}
+              onSendMedia={handleSendMedia}
+              onScrollStep={handleMouseScroll}
+              onCloseGameSoft={onCloseGameSoft}
+            />
+          )}
 
           {/* 2. Grande Superfície Escura do Touchpad (Mudo + D-Pad Toggle + Barra de Rolagem LG) */}
           <div className="touchpad-fullscreen-wrapper lg-touchpad-wrapper">

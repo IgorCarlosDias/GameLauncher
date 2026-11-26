@@ -1136,3 +1136,144 @@
   padding-top: 10px;
   border-top: 1px solid var(--border-subtle);
 }
+
+/* ==========================================================================
+   REMOTE DRAWER — BOTTOM-SHEET DESLIZANTE FLUIDO (ESTILO LG THINQ)
+   ========================================================================== */
+
+.remote-drawer-root {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.remote-drawer-root.is-visible {
+  visibility: visible;
+}
+
+.remote-drawer-root.is-open {
+  pointer-events: auto;
+}
+
+.remote-drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.72);
+  transition: opacity 280ms var(--ease-out);
+  will-change: opacity;
+}
+
+.remote-drawer-backdrop.is-dragging {
+  transition: none;
+}
+
+.remote-drawer-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  max-width: 580px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  background-color: #18191c;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: none;
+  border-radius: 26px 26px 0 0;
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.72);
+  overflow: hidden;
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+  pointer-events: auto;
+}
+
+.remote-drawer-sheet.is-dragging {
+  transition: none;
+}
+
+.remote-drawer__drag-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 10px;
+  touch-action: none;
+  cursor: grab;
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.remote-drawer__drag-zone:active {
+  cursor: grabbing;
+}
+
+.remote-drawer__handle-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 18px;
+  cursor: grab;
+}
+
+.remote-drawer__grabber {
+  width: 46px;
+  height: 4.5px;
+  border-radius: var(--radius-full);
+  background-color: #646b79;
+  transition: background-color var(--duration-fast), width var(--duration-fast);
+}
+
+.remote-drawer__drag-zone:active .remote-drawer__grabber {
+  width: 56px;
+  background-color: #9aa2b2;
+}
+
+.remote-drawer__bar {
+  max-width: 100%;
+}
+
+.remote-drawer__right-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lg-icon-circle--subtle {
+  width: 38px;
+  height: 38px;
+  background-color: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+}
+
+.remote-drawer__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 2px 14px calc(env(safe-area-inset-bottom, 0px) + 14px);
+  overflow: hidden;
+}
+
+.remote-drawer__body .remote-page-container {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.remote-drawer__body .remote-page-container.is-touchpad {
+  overflow: hidden;
+}
+
+.remote-drawer-sheet.is-compact .remote-drawer__body {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--drawer-compact-pad, 40dvh) + 12px);
+}
+
+.lg-touchpad-screen.is-compact .touchpad-fullscreen-wrapper {
+  min-height: 150px;
+}

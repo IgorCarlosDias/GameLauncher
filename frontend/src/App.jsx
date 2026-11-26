@@ -26,6 +26,7 @@ import SphericalNotification from "./components/notifications/SphericalNotificat
 import AuthModal from "./components/auth/AuthModal";
 import Sheet from "./components/ui/Sheet";
 import RemoteTypeCard from "./components/remote/RemoteTypeCard";
+import RemoteDrawer from "./components/remote/RemoteDrawer";
 
 import LibraryPage from "./pages/LibraryPage";
 import RemotePage from "./pages/RemotePage";
@@ -168,19 +169,21 @@ function GameLauncherApp() {
     toast,
   });
 
-  // 7. Informações remotas (CPU, RAM, Display — ativas no Hub Inicial e no Controle Remoto)
-  const remoteInfo = useRemoteInfo({
-    enabled: pcStatus.online && (page === "remote" || page === "library"),
-    toast,
-  });
-
-  // 8. Energia, Entradas, Multitarefa e Carrossel Superior LG
+  // 8. Energia, Entradas, Multitarefa, Drawer Deslizante do Touchpad e Carrossel Superior LG
   const power = usePower({ toast, enabled: pcStatus.online });
   const [powerSheetOpen, setPowerSheetOpen] = useState(false);
   const [inputsSheetOpen, setInputsSheetOpen] = useState(false);
   const [multitaskSheetOpen, setMultitaskSheetOpen] = useState(false);
   const [quickKeyboardOpen, setQuickKeyboardOpen] = useState(false);
   const [hubSlide, setHubSlide] = useState(0);
+  const [remoteDrawerState, setRemoteDrawerState] = useState("collapsed"); // 'collapsed' | 'compact' | 'expanded'
+  const [drawerPullOffset, setDrawerPullOffset] = useState(null);
+
+  // 7. Informações remotas (CPU, RAM, Display — ativas no Hub, Controle ou quando Drawer está aberto)
+  const remoteInfo = useRemoteInfo({
+    enabled: pcStatus.online && (page === "remote" || page === "library" || remoteDrawerState !== "collapsed"),
+    toast,
+  });
 
   // 8.1 Atualização Automática do APK Android
   const appUpdate = useAppUpdate({
@@ -301,6 +304,7 @@ function GameLauncherApp() {
   }, []);
 
   const openSettingsToggle = useCallback(() => {
+    setRemoteDrawerState("collapsed");
     if (page === "settings") {
       navigate("library");
     } else {
@@ -308,7 +312,22 @@ function GameLauncherApp() {
     }
   }, [page, navigate]);
 
+  const openRemoteDrawer = useCallback((target = "expanded") => {
+    setDrawerPullOffset(null);
+    setRemoteDrawerState(target);
+  }, []);
+
+  const handleDockPullMove = useCallback((pullPx) => {
+    setDrawerPullOffset(pullPx);
+  }, []);
+
+  const handleDockPullEnd = useCallback((nextState) => {
+    setDrawerPullOffset(null);
+    setRemoteDrawerState(nextState);
+  }, []);
+
   const handleBottomHome = useCallback(() => {
+    setRemoteDrawerState("collapsed");
     if (page !== "library") {
       navigate("library");
     }
@@ -320,6 +339,10 @@ function GameLauncherApp() {
 
   const handleBottomBack = useCallback(async () => {
     if (consumeTopEscapeHandler()) return;
+    if (remoteDrawerState !== "collapsed") {
+      setRemoteDrawerState("collapsed");
+      return;
+    }
     if (achievementsGame) {
       setAchievementsGame(null);
       return;
@@ -342,7 +365,7 @@ function GameLauncherApp() {
     } else {
       toast.show("Você já está na tela inicial", "info");
     }
-  }, [achievementsGame, page, navigate, hubSlide, pcStatus.online, toast]);
+  }, [remoteDrawerState, achievementsGame, page, navigate, hubSlide, pcStatus.online, toast]);
 
   const handleAuthenticated = useCallback(
     (result) => {
@@ -441,7 +464,7 @@ function GameLauncherApp() {
                   audio={audio}
                   remoteInfo={remoteInfo}
                   appUpdate={appUpdate}
-                  onOpenMapping={() => navigate("remote")}
+                  onOpenMapping={() => openRemoteDrawer("expanded")}
                   onOpenCloudNetwork={() => {
                     if (pcStatus.online) {
                       navigate("settings", { tab: "network" });
@@ -504,14 +527,34 @@ function GameLauncherApp() {
         </main>
       </div>
 
-      {/* Barra de Navegação Inferior Fixa Estilo LG: Voltar · Início · Multitarefa */}
+      {/* Barra de Navegação Inferior Fixa Estilo LG com Pull-Up para o Touchpad */}
       <BottomDock
         page={page}
         hasRunningGame={activeGamesManager.activeGames.length > 0}
+        drawerState={remoteDrawerState}
         onBack={handleBottomBack}
         onHome={handleBottomHome}
         onMultitask={() => setMultitaskSheetOpen(true)}
+        onOpenRemote={() => openRemoteDrawer("expanded")}
+        onPullMove={handleDockPullMove}
+        onPullEnd={handleDockPullEnd}
         onHeightChange={setDockHeight}
+      />
+
+      {/* Drawer / Bottom-Sheet Deslizante do Touchpad Virtual & Controle LG */}
+      <RemoteDrawer
+        state={remoteDrawerState}
+        externalPullOffset={drawerPullOffset}
+        onStateChange={setRemoteDrawerState}
+        pc={pcStatus}
+        audio={audio}
+        remoteInfo={remoteInfo}
+        sensitivity={autoSettings.touchpadSensitivity}
+        onCloseGameSoft={() => handleSoftCloseGame(activeGamesManager.activeGames[0])}
+        onOpenPower={openPowerModal}
+        onOpenInputs={openInputsModal}
+        onOpenSettings={() => navigate("settings")}
+        appUpdate={appUpdate}
       />
 
       {/* Modal de Energia com confirmação (WoL / Suspender / Sleep / Reiniciar / Desligar) */}
@@ -546,7 +589,14 @@ function GameLauncherApp() {
         open={multitaskSheetOpen}
         onClose={() => setMultitaskSheetOpen(false)}
         page={page}
-        onNavigate={navigate}
+        onNavigate={(target) => {
+          if (target === "remote") {
+            openRemoteDrawer("expanded");
+          } else {
+            setRemoteDrawerState("collapsed");
+            navigate(target);
+          }
+        }}
         pc={pcStatus}
         audio={audio}
         activeGames={activeGamesManager.activeGames}
