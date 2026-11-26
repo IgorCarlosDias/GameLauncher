@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BIBLIOTECA — NOW PLAYING, TELEMETRY, CONTINUE RAIL, TOOLBAR & CARDS LIMPOS
+   BIBLIOTECA GAMELAUNCHER — SUPERFÍCIE AMOLED PURA, TOOLBAR & CARDS DE CINEMA
    ========================================================================== */
 
 .library-page-container {
@@ -8,25 +8,25 @@
   gap: 10px;
 }
 
-/* Superfície inferior arredondada da Biblioteca (estilo painel escuro unificado) */
+/* Superfície inferior da Biblioteca (AMOLED praticamente puro com moldura hairline) */
 .library-surface {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  background-color: #141518;
-  border: 1px solid rgba(255, 255, 255, 0.045);
-  border-radius: 22px;
-  padding: 16px 14px 18px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  padding: 15px 13px 18px;
 }
 
 @media (min-width: 768px) {
   .library-surface {
     padding: 20px 20px 24px;
-    border-radius: 24px;
+    border-radius: 22px;
   }
 }
 
-/* Now Playing Banner (Emerald — Online / Jogando) */
+/* Now Playing Banner (Jade Fosco — Online / Jogando) */
 .now-playing {
   display: flex;
   flex-direction: column;
@@ -49,7 +49,8 @@
   height: 56px;
   border-radius: var(--radius-xs);
   overflow: hidden;
-  background-color: var(--bg-surface);
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -75,11 +76,12 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 0.66rem;
-  font-weight: 800;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--sem-play);
+  letter-spacing: 0.04em;
+  color: var(--sem-play-text);
 }
 
 .now-playing__tag i {
@@ -91,6 +93,7 @@
 }
 
 .now-playing__name {
+  font-family: var(--font-display);
   font-size: 0.92rem;
   font-weight: 700;
   color: var(--text-primary);
@@ -112,7 +115,7 @@
   gap: 6px;
 }
 
-/* Card de Telemetria (exibido somente quando há jogo em execução) */
+/* Card de Telemetria */
 .telemetry {
   display: flex;
   align-items: center;
@@ -123,6 +126,7 @@
   border-radius: var(--radius-md);
   background-color: var(--bg-card);
   border: 1px solid var(--border-subtle);
+  box-shadow: var(--bevel-top);
   cursor: pointer;
   text-align: left;
   transition: background-color var(--duration-fast), border-color var(--duration-fast);
@@ -152,16 +156,18 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 0.68rem;
+  font-family: var(--font-display);
+  font-size: 0.67rem;
   font-weight: 700;
   color: var(--text-tertiary);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
 }
 
 .telemetry__value {
-  font-size: 1.08rem;
-  font-weight: 800;
+  font-family: var(--font-display);
+  font-size: 1.06rem;
+  font-weight: 700;
   color: var(--text-primary);
 }
 
@@ -170,7 +176,7 @@
 }
 
 .telemetry__value.is-live {
-  color: var(--sem-play);
+  color: var(--sem-play-text);
 }
 
 .telemetry__sub {
@@ -203,10 +209,23 @@
 }
 
 .section__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-display);
   font-size: 0.94rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-primary);
   letter-spacing: -0.01em;
+}
+
+.section__title::before {
+  content: "";
+  width: 3px;
+  height: 13px;
+  border-radius: 2px;
+  background-color: var(--gl-accent);
+  flex-shrink: 0;
 }
 
 .rail {
@@ -252,15 +271,16 @@
   display: flex;
   align-items: center;
   height: 40px;
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--bevel-recessed);
   border-radius: var(--radius-md);
   padding: 0 11px;
   transition: border-color var(--duration-fast);
 }
 
 .search:focus-within {
-  border-color: var(--sem-nav);
+  border-color: var(--gl-accent);
 }
 
 .search__icon {
@@ -272,7 +292,7 @@
 .search__input {
   flex: 1;
   min-width: 0;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   color: var(--text-primary);
 }
 
@@ -293,7 +313,6 @@
   color: var(--text-primary);
 }
 
-/* Ordenação compacta no mobile (ícone + select invisível/compacto), completa no tablet/desktop */
 .sort {
   display: inline-flex;
   align-items: center;
@@ -303,14 +322,16 @@
   padding: 0 10px;
   border-radius: var(--radius-md);
   background-color: var(--bg-card);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-card);
   color: var(--text-secondary);
   position: relative;
   flex-shrink: 0;
   cursor: pointer;
+  transition: border-color var(--duration-fast), background-color var(--duration-fast);
 }
 
 .sort:hover {
+  background-color: var(--bg-card-hover);
   border-color: var(--border-strong);
 }
 
@@ -343,8 +364,8 @@
 
 .view-toggle {
   display: flex;
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-card);
   border-radius: var(--radius-md);
   padding: 2px;
   gap: 2px;
@@ -368,8 +389,8 @@
 }
 
 .view-toggle__btn.is-active {
-  background-color: var(--sem-nav-soft);
-  color: var(--sem-nav-text);
+  background-color: var(--gl-titanium);
+  color: var(--gl-titanium-ink);
 }
 
 /* Linha única horizontal: Todos, Favoritos, Steam, Local + Botão Funil */
@@ -401,12 +422,13 @@
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   height: 34px;
-  padding: 0 10px;
+  padding: 0 11px;
   border-radius: var(--radius-full);
   background-color: var(--bg-card);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-card);
+  font-family: var(--font-display);
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-secondary);
@@ -434,19 +456,20 @@
 
 .chip:hover:not(.is-active) {
   background-color: var(--bg-card-hover);
+  border-color: var(--border-strong);
   color: var(--text-primary);
 }
 
 .chip.is-active {
-  background-color: var(--sem-nav-strong);
-  border-color: var(--sem-nav-strong);
-  color: #ffffff;
+  background-color: var(--gl-titanium);
+  border-color: var(--gl-titanium);
+  color: var(--gl-titanium-ink);
 }
 
 .chip__count {
-  font-size: 0.68rem;
+  font-size: 0.67rem;
   font-family: var(--font-mono);
-  opacity: 0.78;
+  opacity: 0.74;
 }
 
 /* Botão Funil de Gêneros */
@@ -461,8 +484,9 @@
   padding: 0 11px;
   border-radius: var(--radius-full);
   background-color: var(--bg-card);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-card);
   color: var(--text-secondary);
+  font-family: var(--font-display);
   font-size: 0.76rem;
   font-weight: 700;
   cursor: pointer;
@@ -472,13 +496,14 @@
 
 .genre-funnel-btn:hover {
   background-color: var(--bg-card-hover);
+  border-color: var(--border-strong);
   color: var(--text-primary);
 }
 
 .genre-funnel-btn.is-active {
-  background-color: var(--sem-nav-soft);
-  border-color: var(--sem-nav-border);
-  color: var(--sem-nav-text);
+  background-color: var(--gl-accent-soft);
+  border-color: var(--gl-accent-border);
+  color: var(--gl-accent-text);
 }
 
 .genre-funnel-btn__label {
@@ -492,7 +517,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background-color: var(--sem-nav);
+  background-color: var(--gl-accent);
   flex-shrink: 0;
 }
 
@@ -532,8 +557,8 @@
 }
 
 .genre-picker-item.is-active {
-  background-color: var(--sem-nav-soft);
-  border-color: var(--sem-nav-border);
+  background-color: var(--gl-accent-soft);
+  border-color: var(--gl-accent-border);
   color: var(--text-primary);
 }
 
@@ -541,7 +566,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--sem-nav);
+  color: var(--gl-accent-text);
 }
 
 .genre-picker-item__count {
@@ -551,8 +576,7 @@
 }
 
 /* ==========================================================================
-   GAME CARD — CAPAS LIMPAS, ÍCONE MINIMALISTA & SEM COLISÕES
-   Grid: 2 colunas mobile, 4 a 6 desktop
+   GAME CARD — CAPAS DE ALTO CONTRASTE SOBRE PRETO PURO AMOLED
    ========================================================================== */
 
 .games-grid,
@@ -598,7 +622,7 @@
   position: relative;
   border-radius: var(--radius-lg);
   overflow: hidden;
-  background-color: var(--bg-card);
+  background-color: #000000;
   border: 1px solid var(--border-subtle);
   transition: transform var(--duration-fast) var(--ease-out), border-color var(--duration-fast);
 }
@@ -611,7 +635,7 @@
 }
 
 .game-card.is-running {
-  border-color: var(--sem-play-border);
+  border-color: var(--sem-play);
 }
 
 .game-card--rail {
@@ -639,7 +663,7 @@
 .game-card:active,
 .game-card.is-holding {
   transform: scale(0.97);
-  border-color: var(--sem-play);
+  border-color: var(--gl-accent);
 }
 
 .game-card__art {
@@ -669,26 +693,27 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  background-color: #161920;
+  background-color: #090a0d;
   color: var(--text-tertiary);
 }
 
 .game-card__placeholder-initials {
+  font-family: var(--font-display);
   font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
+  font-weight: 700;
+  letter-spacing: 0.1em;
   color: var(--text-dim);
 }
 
-/* Gradiente escuro limpo na base para leitura perfeita de título + meta */
+/* Vinheta preta AMOLED pura na base para máximo contraste de leitura */
 .game-card__shade {
   position: absolute;
   inset: 0;
   background: linear-gradient(
     to top,
-    rgba(9, 11, 15, 0.96) 0%,
-    rgba(9, 11, 15, 0.76) 36%,
-    rgba(9, 11, 15, 0.14) 64%,
+    rgba(0, 0, 0, 0.98) 0%,
+    rgba(0, 0, 0, 0.78) 36%,
+    rgba(0, 0, 0, 0.16) 64%,
     transparent 100%
   );
   pointer-events: none;
@@ -721,9 +746,9 @@
   width: 24px;
   height: 24px;
   border-radius: var(--radius-xs);
-  background-color: rgba(0, 0, 0, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: var(--sem-audio);
+  background-color: rgba(0, 0, 0, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--gl-accent);
   flex-shrink: 0;
 }
 
@@ -736,10 +761,11 @@
   border-radius: var(--radius-xs);
   background-color: var(--sem-play-strong);
   color: #ffffff;
-  font-size: 0.62rem;
-  font-weight: 800;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
 }
 
 .game-card__live i {
@@ -750,7 +776,6 @@
   animation: gl-pulse 1.2s ease-in-out infinite;
 }
 
-/* Alinhamento inferior sem colisão com o botão "..." (padding-right reservado) */
 .game-card__info {
   position: absolute;
   bottom: 0;
@@ -765,10 +790,11 @@
 }
 
 .game-card__title {
-  font-size: 0.83rem;
+  font-family: var(--font-display);
+  font-size: 0.84rem;
   font-weight: 700;
   color: var(--text-primary);
-  line-height: 1.25;
+  line-height: 1.22;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -799,7 +825,8 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 0.67rem;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
   font-weight: 600;
   color: var(--text-tertiary);
   flex-shrink: 0;
@@ -807,7 +834,7 @@
 
 .game-card__trophy.is-active,
 .game-row__trophy.is-active {
-  color: var(--sem-audio);
+  color: var(--gl-accent);
 }
 
 .game-card__more {
@@ -818,18 +845,19 @@
   width: 28px;
   height: 28px;
   border-radius: var(--radius-full);
-  background-color: rgba(15, 17, 21, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(0, 0, 0, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   color: var(--text-primary);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background-color var(--duration-fast), transform var(--duration-fast);
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), transform var(--duration-fast);
 }
 
 .game-card__more:hover {
-  background-color: var(--bg-card-active);
+  background-color: var(--bg-hardware-hover);
+  border-color: var(--border-strong);
 }
 
 .game-card__more:active {
@@ -845,8 +873,9 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background-color: rgba(15, 17, 21, 0.84);
+  background-color: rgba(0, 0, 0, 0.88);
   color: var(--sem-play-text);
+  font-family: var(--font-display);
   font-size: 0.8rem;
   font-weight: 700;
 }
@@ -879,6 +908,7 @@
   border-radius: var(--radius-md);
   background-color: var(--bg-card);
   border: 1px solid var(--border-subtle);
+  box-shadow: var(--bevel-top);
   transition: background-color var(--duration-fast), border-color var(--duration-fast);
 }
 
@@ -906,7 +936,8 @@
   height: 58px;
   border-radius: var(--radius-xs);
   overflow: hidden;
-  background-color: var(--bg-surface);
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -932,6 +963,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  font-family: var(--font-display);
   font-size: 0.88rem;
   font-weight: 700;
   color: var(--text-primary);
@@ -941,7 +973,7 @@
 }
 
 .game-row__star {
-  color: var(--sem-audio);
+  color: var(--gl-accent);
   flex-shrink: 0;
 }
 
@@ -955,7 +987,7 @@
 }
 
 .game-row__live {
-  color: var(--sem-play);
+  color: var(--sem-play-text);
   font-weight: 700;
 }
 
@@ -964,7 +996,8 @@
   height: 34px;
   border-radius: var(--radius-sm);
   background-color: var(--sem-play-soft);
-  color: var(--sem-play);
+  border: 1px solid var(--sem-play-border);
+  color: var(--sem-play-text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1001,7 +1034,7 @@
   position: absolute;
   inset: 0;
   transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.04), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.035), transparent);
   animation: gl-shimmer 1.5s infinite;
 }
 
@@ -1030,8 +1063,9 @@
 }
 
 .empty-library-title {
+  font-family: var(--font-display);
   font-size: 1.05rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-primary);
 }
 
@@ -1067,8 +1101,8 @@
   height: 74px;
   border-radius: var(--radius-sm);
   overflow: hidden;
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-card);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1102,6 +1136,7 @@
   border-radius: var(--radius-md);
   background-color: var(--bg-card);
   border: 1px solid var(--border-subtle);
+  box-shadow: var(--bevel-top);
   color: var(--text-primary);
   cursor: pointer;
   text-align: left;
@@ -1114,7 +1149,7 @@
 }
 
 .action-row:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
@@ -1122,12 +1157,14 @@
   background-color: var(--sem-play-soft);
   border-color: var(--sem-play-border);
   color: var(--sem-play-text);
+  box-shadow: none;
 }
 
 .action-row--danger {
   background-color: var(--sem-danger-soft);
   border-color: var(--sem-danger-border);
   color: var(--sem-danger-text);
+  box-shadow: none;
 }
 
 .action-row__icon {
@@ -1141,6 +1178,7 @@
 }
 
 .action-row__text strong {
+  font-family: var(--font-display);
   font-size: 0.88rem;
 }
 
@@ -1178,7 +1216,7 @@
 }
 
 .cover-option:hover {
-  border-color: var(--sem-nav);
+  border-color: var(--gl-accent);
 }
 
 .cover-option:active {
@@ -1276,8 +1314,8 @@
 }
 
 .save-candidate-item.is-selected {
-  background-color: var(--sem-nav-soft);
-  border-color: var(--sem-nav-border);
+  background-color: var(--gl-accent-soft);
+  border-color: var(--gl-accent-border);
 }
 
 .save-candidate-item__top {
@@ -1340,7 +1378,7 @@
 .save-link-btn {
   font-size: 0.76rem;
   font-weight: 700;
-  color: var(--sem-nav-text);
+  color: var(--gl-accent-text);
   cursor: pointer;
 }
 
@@ -1411,11 +1449,12 @@
 }
 
 .save-badge {
-  font-size: 0.66rem;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
   font-weight: 700;
   padding: 2px 6px;
   border-radius: var(--radius-full);
-  background-color: var(--bg-card-active);
+  background-color: var(--bg-hardware);
   color: var(--text-secondary);
   text-transform: uppercase;
 }
@@ -1427,7 +1466,7 @@
 }
 
 /* ==========================================================================
-   ACHIEVEMENTS MODAL (LIMPO, SEM NEON)
+   ACHIEVEMENTS MODAL (OBSIDIANA AMOLED)
    ========================================================================== */
 
 .achievements-modal {
@@ -1439,7 +1478,7 @@
 
 .sheet__handle {
   width: 36px;
-  height: 4px;
+  height: 3.5px;
   border-radius: var(--radius-full);
   background-color: var(--border-strong);
   margin: 0 auto 10px;
@@ -1456,7 +1495,7 @@
   height: 34px;
   border-radius: var(--radius-sm);
   background-color: var(--bg-card);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-card);
   color: var(--text-secondary);
   display: flex;
   align-items: center;
@@ -1494,7 +1533,7 @@
   border-radius: var(--radius-xs);
   object-fit: cover;
   flex-shrink: 0;
-  background-color: var(--bg-card);
+  background-color: var(--bg-app);
   border: 1px solid var(--border-subtle);
 }
 
@@ -1502,7 +1541,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--sem-audio);
+  color: var(--gl-accent);
 }
 
 .achievements-game-meta {
@@ -1513,16 +1552,18 @@
 }
 
 .achievements-tag {
+  font-family: var(--font-mono);
   font-size: 0.64rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  color: var(--sem-audio);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--gl-accent);
   text-transform: uppercase;
 }
 
 .achievements-game-meta h2 {
+  font-family: var(--font-display);
   font-size: 1.05rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -1591,9 +1632,10 @@
   gap: 6px;
   padding: 5px 10px;
   border-radius: var(--radius-xs);
-  background-color: var(--sem-nav-soft);
-  border: 1px solid var(--sem-nav-border);
-  color: var(--sem-nav-text);
+  background-color: var(--gl-accent-soft);
+  border: 1px solid var(--gl-accent-border);
+  color: var(--gl-accent-text);
+  font-family: var(--font-display);
   font-size: 0.75rem;
   font-weight: 700;
   cursor: pointer;
@@ -1606,9 +1648,9 @@
 
 .achievements-progress-bar-bg {
   width: 100%;
-  height: 6px;
+  height: 5px;
   border-radius: var(--radius-full);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-app);
   overflow: hidden;
 }
 
@@ -1654,7 +1696,8 @@
   padding: 5px 10px;
   border-radius: var(--radius-xs);
   background-color: var(--bg-card);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-card);
+  font-family: var(--font-display);
   font-size: 0.74rem;
   font-weight: 700;
   color: var(--text-secondary);
@@ -1663,15 +1706,15 @@
 }
 
 .ach-tab-btn.active {
-  background-color: var(--sem-nav-strong);
-  border-color: var(--sem-nav-strong);
-  color: #ffffff;
+  background-color: var(--gl-titanium);
+  border-color: var(--gl-titanium);
+  color: var(--gl-titanium-ink);
 }
 
 .ach-count {
   font-size: 0.68rem;
   font-family: var(--font-mono);
-  opacity: 0.85;
+  opacity: 0.8;
 }
 
 .achievements-search {
@@ -1706,7 +1749,7 @@
 }
 
 .ach-search-input:focus {
-  border-color: var(--sem-nav);
+  border-color: var(--gl-accent);
 }
 
 .ach-search-clear {
@@ -1751,7 +1794,7 @@
 }
 
 .achievement-card.locked {
-  opacity: 0.68;
+  opacity: 0.65;
 }
 
 .achievement-icon-wrapper {
@@ -1760,7 +1803,7 @@
   height: 44px;
   flex-shrink: 0;
   border-radius: var(--radius-xs);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-app);
 }
 
 .achievement-icon {
@@ -1786,7 +1829,7 @@
   height: 17px;
   border-radius: 50%;
   background-color: var(--sem-play);
-  color: #0f1115;
+  color: #050506;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1805,6 +1848,7 @@
 }
 
 .achievement-title {
+  font-family: var(--font-display);
   font-size: 0.86rem;
   font-weight: 700;
   color: var(--text-primary);
@@ -1814,8 +1858,9 @@
 }
 
 .ach-status-badge {
-  font-size: 0.64rem;
-  font-weight: 800;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
   padding: 2px 6px;
   border-radius: var(--radius-full);
   text-transform: uppercase;
@@ -1828,7 +1873,7 @@
 }
 
 .ach-status-badge.locked {
-  background-color: var(--bg-card-active);
+  background-color: var(--bg-hardware);
   color: var(--text-tertiary);
 }
 
@@ -1852,7 +1897,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--sem-nav-text);
+  color: var(--gl-accent-text);
   font-size: 0.72rem;
   font-weight: 700;
   cursor: pointer;
@@ -1875,12 +1920,13 @@
 }
 
 .achievements-empty .empty-icon {
-  color: var(--sem-audio);
+  color: var(--gl-accent);
 }
 
 .achievements-empty h4 {
+  font-family: var(--font-display);
   font-size: 0.96rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-primary);
 }
 

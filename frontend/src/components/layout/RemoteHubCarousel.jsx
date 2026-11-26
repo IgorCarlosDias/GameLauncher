@@ -79,7 +79,7 @@ function CloudNetworkShortcutIcon() {
       {/* Topologia de rede na base */}
       <path d="M16 19.5v5.5" />
       <path d="M8 25h16" />
-      <rect x="14.2" y="23.2" width="3.6" height="3.6" rx="0.8" fill="var(--bg-shortcut-tile)" />
+      <rect x="14.2" y="23.2" width="3.6" height="3.6" rx="0.8" fill="var(--bg-icon-well)" />
     </svg>
   );
 }

@@ -29,22 +29,21 @@ const SLIDE_LABELS = [
   "Sistema & Telemetria",
 ];
 
-function FourDotsMini() {
+function HardwarePipsMini() {
   return (
-    <span className="lg-color-dots" aria-hidden="true">
-      <i style={{ backgroundColor: "#e53935" }} />
-      <i style={{ backgroundColor: "#43a047" }} />
-      <i style={{ backgroundColor: "#f59e0b" }} />
-      <i style={{ backgroundColor: "#3b82f6" }} />
+    <span className="gl-hardware-pips" aria-hidden="true">
+      <i />
+      <i className="is-accent" />
+      <i />
     </span>
   );
 }
 
 /**
- * Carrossel superior de 4 páginas estilo LG ThinQ para a tela de Touchpad:
+ * Carrossel superior de 4 páginas do GameLauncher para a tela de Touchpad:
  * 1. Rocker VOL (+ / −) | Pills centrais (Teclado + Sistema) | Rocker PG (∧ / ∨)
  * 2. Rocker VOL (+ / −) | Play/Pause largo + Faixa Anterior/Próxima dividido
- * 3. Grade 4×2 de Atalhos Rápidos do PC (Alt+Tab, Desktop, Win, Esc, Tela, Linha Reta, Teclado, Alt+F4)
+ * 3. Grade 4×2 de Atalhos Rápidos do PC (Alt+Tab, Desktop, Win, Esc, Tela, Linha Reta, Mudo, Alt+F4)
  * 4. Telemetria do PC (CPU/RAM) + alternador rápido de Tela PC / TV
  */
 export default function RemoteRockerCarousel({
@@ -211,7 +210,7 @@ export default function RemoteRockerCarousel({
                   <Keyboard size={15} aria-hidden="true" />
                   <span>ABC</span>
                 </span>
-                <FourDotsMini />
+                <HardwarePipsMini />
               </button>
 
               <button

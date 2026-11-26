@@ -1,96 +1,118 @@
 /* ==========================================================================
-   GAMELAUNCHER — MATTE DARK SLATE DESIGN SYSTEM & SEMANTIC TOKENS
-   Sem neon, sem gradientes fluorescentes, alto contraste nativo.
+   GAMELAUNCHER — OBSIDIAN DECK DESIGN SYSTEM & SEMANTIC TOKENS
+   Preto puro AMOLED (#000000), superfícies grafite-obsidiana foscas,
+   acabamento de hardware tátil de precisão e zero cores neon.
    ========================================================================== */
 
 :root {
   color-scheme: dark;
 
-  /* Base AMOLED Pure Black */
+  /* Base AMOLED Pure Black & Smoked Obsidian Surfaces */
   --bg-app: #000000;
-  --bg-surface: #0a0a0c;
-  --bg-card: #121316;
-  --bg-card-hover: #18191d;
-  --bg-card-active: #1f2126;
-  --bg-elevated: #131417;
-  --bg-input: #0c0d0f;
-  --bg-carousel: #16181c;
-  --bg-shortcut-tile: #101114;
-  --bg-pill-dark: #000000;
+  --bg-surface: #050506;
+  --bg-card: #09090b;
+  --bg-card-hover: #111216;
+  --bg-card-active: #181a20;
+  --bg-elevated: #0a0b0e;
+  --bg-input: #040406;
+  --bg-carousel: #070709;
+  --bg-shortcut-tile: #0e0f13;
+  --bg-icon-well: #060608;
+  --bg-hardware: #0e0f14;
+  --bg-hardware-hover: #15171e;
+  --bg-hardware-active: #1e2029;
+  --bg-pill-dark: #09090b;
 
-  /* Bordas Sutis e Limpas */
-  --border-subtle: #262930;
-  --border-card: #2f333c;
-  --border-strong: #3e4451;
+  /* Bordas Arquitetônicas & Chanfros de Hardware (zero brilho neon) */
+  --border-subtle: #17181f;
+  --border-card: #22242d;
+  --border-strong: #343744;
+  --bevel-top: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --bevel-recessed: inset 0 1px 3px rgba(0, 0, 0, 0.85);
 
-  /* Cor do Botão de Energia LG */
-  --lg-power: #e5252a;
-  --lg-power-hover: #cc1e23;
+  /* Identidade Própria GameLauncher — Titânio & Bronze Fosco */
+  --gl-titanium: #f1f2f4;
+  --gl-titanium-hover: #ffffff;
+  --gl-titanium-ink: #050506;
+  --gl-accent: #d4943e;
+  --gl-accent-strong: #b87c2c;
+  --gl-accent-hover: #9f6922;
+  --gl-accent-soft: rgba(212, 148, 62, 0.12);
+  --gl-accent-border: rgba(212, 148, 62, 0.34);
+  --gl-accent-text: #eab978;
+
+  /* Botão de Energia Anodizado Fosco (sem glow) */
+  --gl-power: #b82e2e;
+  --gl-power-hover: #9e2525;
+  --gl-power-border: rgba(255, 255, 255, 0.14);
+  --lg-power: var(--gl-power);
+  --lg-power-hover: var(--gl-power-hover);
 
   /* Tipografia */
+  --font-display: "Space Grotesk", "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  /* Escala de Texto (Alto Contraste) */
-  --text-primary: #f3f5f8;
-  --text-secondary: #a1aab8;
-  --text-tertiary: #757f90;
-  --text-dim: #525b6b;
+  /* Escala de Texto (Alto Contraste Fosco sobre AMOLED) */
+  --text-primary: #f2f3f5;
+  --text-secondary: #989da9;
+  --text-tertiary: #666b78;
+  --text-dim: #444854;
 
   /* ------------------------------------------------------------------------
-     CORES SEMÂNTICAS POR FUNÇÃO
+     CORES SEMÂNTICAS CALIBRADAS (MATTE HARDWARE · ZERO NEON)
      ------------------------------------------------------------------------ */
 
-  /* 1. Jogar / Ação Principal / Online (Emerald) */
-  --sem-play: #10b981;
-  --sem-play-strong: #059669;
-  --sem-play-hover: #047857;
-  --sem-play-soft: rgba(16, 185, 129, 0.14);
-  --sem-play-border: rgba(16, 185, 129, 0.34);
-  --sem-play-text: #6ee7b7;
+  /* 1. Jogar / Online / Sessão Ativa (Jade Fosco) */
+  --sem-play: #2e9c6c;
+  --sem-play-strong: #238057;
+  --sem-play-hover: #1b6946;
+  --sem-play-soft: rgba(46, 156, 108, 0.13);
+  --sem-play-border: rgba(46, 156, 108, 0.34);
+  --sem-play-text: #7ccca6;
 
-  /* 2. Navegação Ativa / Projeção / Telas (Royal Blue) */
-  --sem-nav: #3b82f6;
-  --sem-nav-strong: #2563eb;
-  --sem-nav-hover: #1d4ed8;
-  --sem-nav-soft: rgba(59, 130, 246, 0.14);
-  --sem-nav-border: rgba(59, 130, 246, 0.36);
-  --sem-nav-text: #93c5fd;
+  /* 2. Foco / Projeção / Conectividade / Ação de Sistema (Aço Escovado) */
+  --sem-nav: #5d84b8;
+  --sem-nav-strong: #466a9a;
+  --sem-nav-hover: #385780;
+  --sem-nav-soft: rgba(93, 132, 184, 0.13);
+  --sem-nav-border: rgba(93, 132, 184, 0.34);
+  --sem-nav-text: #a5c0e4;
 
-  /* 3. Áudio / Mídia / Volume (Amber) */
-  --sem-audio: #f59e0b;
-  --sem-audio-strong: #d97706;
-  --sem-audio-hover: #b45309;
-  --sem-audio-soft: rgba(245, 158, 11, 0.14);
-  --sem-audio-border: rgba(245, 158, 11, 0.36);
-  --sem-audio-text: #fcd34d;
+  /* 3. Áudio / Mídia / Troféus / Destaque GameLauncher (Bronze Âmbar Fosco) */
+  --sem-audio: #d4943e;
+  --sem-audio-strong: #b87c2c;
+  --sem-audio-hover: #9f6922;
+  --sem-audio-soft: rgba(212, 148, 62, 0.13);
+  --sem-audio-border: rgba(212, 148, 62, 0.34);
+  --sem-audio-text: #eab978;
 
-  /* 4. Atalhos de Sistema / Teclado / Touchpad (Slate / Matte Indigo) */
-  --sem-input: #6366f1;
-  --sem-input-strong: #4f46e5;
-  --sem-input-hover: #4338ca;
-  --sem-input-slate: #475569;
-  --sem-input-soft: rgba(99, 102, 241, 0.14);
-  --sem-input-border: rgba(99, 102, 241, 0.34);
-  --sem-input-text: #c7d2fe;
+  /* 4. Atalhos de Sistema / RAM / Teclado (Estanho / Grafite Frio) */
+  --sem-input: #7c859a;
+  --sem-input-strong: #586073;
+  --sem-input-hover: #474e5e;
+  --sem-input-slate: #3d4352;
+  --sem-input-soft: rgba(124, 133, 154, 0.14);
+  --sem-input-border: rgba(124, 133, 154, 0.32);
+  --sem-input-text: #c6cbd7;
 
-  /* 5. Ações Destrutivas: Alt+F4 / Desligar / Encerrar (Crimson / Rose) */
-  --sem-danger: #e11d48;
-  --sem-danger-strong: #be123c;
-  --sem-danger-hover: #9f1239;
-  --sem-danger-soft: rgba(225, 29, 72, 0.14);
-  --sem-danger-border: rgba(225, 29, 72, 0.36);
-  --sem-danger-text: #fda4af;
+  /* 5. Ações Destrutivas: Alt+F4 / Desligar / Encerrar (Carmesim Fosco) */
+  --sem-danger: #c03434;
+  --sem-danger-strong: #9e2727;
+  --sem-danger-hover: #821f1f;
+  --sem-danger-soft: rgba(192, 52, 52, 0.14);
+  --sem-danger-border: rgba(192, 52, 52, 0.36);
+  --sem-danger-text: #e69090;
 
-  /* 6. Reiniciar / Suspender / Alertas (Alert Orange) */
-  --sem-warn: #f97316;
-  --sem-warn-strong: #ea580c;
-  --sem-warn-hover: #c2410c;
-  --sem-warn-soft: rgba(249, 115, 22, 0.14);
-  --sem-warn-border: rgba(249, 115, 22, 0.36);
-  --sem-warn-text: #fdba74;
+  /* 6. Reiniciar / Suspender / Alertas (Ocre Queimado) */
+  --sem-warn: #c7722c;
+  --sem-warn-strong: #a85c1f;
+  --sem-warn-hover: #8c4b18;
+  --sem-warn-soft: rgba(199, 114, 44, 0.14);
+  --sem-warn-border: rgba(199, 114, 44, 0.36);
+  --sem-warn-text: #e8ad7a;
 
-  /* Raios */
+  /* Raios Arquitetônicos */
   --radius-xs: 6px;
   --radius-sm: 10px;
   --radius-md: 12px;
@@ -98,14 +120,14 @@
   --radius-xl: 20px;
   --radius-full: 9999px;
 
-  /* Elevação Fosca Limpa (sem brilho neon) */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
-  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.56);
+  /* Elevação Pura (sombras neutras sem halo colorido) */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.65);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.78);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.9);
 
   /* Layout */
   --sidebar-width: 260px;
-  --container-max: 1280px; /* max-w-7xl */
+  --container-max: 1280px;
   --dock-fallback: calc(68px + env(safe-area-inset-bottom, 0px));
 
   /* Transições */
@@ -152,6 +174,13 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+}
+
 button,
 input,
 select,
@@ -161,6 +190,14 @@ textarea {
   border: none;
   background: none;
   outline: none;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 1.5px solid var(--gl-accent);
+  outline-offset: 2px;
 }
 
 input,
@@ -184,14 +221,14 @@ img {
   max-width: 100%;
 }
 
-/* Scrollbar discreta no desktop */
+/* Scrollbar minimalista AMOLED no desktop */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: #000000;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -226,7 +263,7 @@ img {
     opacity: 1;
   }
   50% {
-    opacity: 0.4;
+    opacity: 0.35;
   }
 }
 

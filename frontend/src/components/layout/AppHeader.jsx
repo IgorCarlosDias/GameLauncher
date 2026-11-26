@@ -24,8 +24,8 @@ function InputPlugIcon({ size = 18 }) {
 }
 
 /**
- * Cabeçalho superior unificado estilo Controle LG:
- * - Esquerda: botão circular vermelho de Energia / Standby (Wake-on-LAN / PowerSheet)
+ * Cabeçalho superior GameLauncher (Obsidian Deck):
+ * - Esquerda: botão circular anodizado fosco de Energia / Standby (Wake-on-LAN / PowerSheet)
  * - Centro: pill "Entradas" com ícone de conector e chevron para alternar vídeo/áudio/conexão
  * - Direita: botão circular de Configurações/Ajustes
  */
@@ -50,7 +50,10 @@ export default function AppHeader({
 
   return (
     <header className="lg-header">
-      <div className="lg-header__grabber" aria-hidden="true" />
+      <div className="gl-brand-strip" aria-hidden="true">
+        <span className="gl-brand-strip__pip" />
+        <span>GAMELAUNCHER</span>
+      </div>
 
       <div className="lg-header__bar">
         {/* Esquerda: Botão Circular Vermelho de Energia / Standby */}
@@ -114,7 +117,7 @@ export default function AppHeader({
 
       {/* Referência semântica de versão mantida para sincronização automática do hook post-commit */}
       <span className="sr-only">
-        <span className="app-header__version">v1.19.0</span>
+        <span className="app-header__version">v1.20.0</span>
       </span>
     </header>
   );

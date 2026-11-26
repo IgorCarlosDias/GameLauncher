@@ -215,15 +215,15 @@ export default function TouchpadCanvas({
         state.ripples.shift();
       }
 
-      // Guia pontilhada discreta quando o corretor de linha reta está ativo no eixo
+      // Guia pontilhada discreta (bronze fosco) quando o corretor de linha reta está ativo
       if (state.isTouching && state.snapLockedAxis && state.snapLockStrength > 0.35) {
-        const guideAlpha = Math.min(0.4, (state.snapLockStrength - 0.35) * 0.6);
+        const guideAlpha = Math.min(0.42, (state.snapLockStrength - 0.35) * 0.62);
         ctx.save();
         ctx.beginPath();
         ctx.setLineDash([3, 6]);
         ctx.lineCap = "round";
         ctx.lineWidth = 1.2;
-        ctx.strokeStyle = `rgba(99, 130, 246, ${guideAlpha})`;
+        ctx.strokeStyle = `rgba(212, 148, 62, ${guideAlpha})`;
         if (state.snapLockedAxis === "x") {
           ctx.moveTo(16, state.currentLocalY);
           ctx.lineTo(width - 48, state.currentLocalY);
@@ -235,16 +235,16 @@ export default function TouchpadCanvas({
         ctx.restore();
       }
 
-      // Ripples de toque
+      // Ripples de toque (titânio discreto, zero neon)
       for (let i = 0; i < state.ripples.length; i++) {
         const r = state.ripples[i];
         const progress = (now - r.time) / rippleLifetime;
-        const radius = 6 + progress * 24;
-        const alpha = (1 - progress) * 0.45;
+        const radius = 6 + progress * 22;
+        const alpha = (1 - progress) * 0.42;
         ctx.beginPath();
         ctx.arc(r.x, r.y, radius, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(148, 163, 184, ${alpha})`;
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = `rgba(212, 148, 62, ${alpha})`;
+        ctx.lineWidth = 1.5;
         ctx.stroke();
       }
 
@@ -264,8 +264,8 @@ export default function TouchpadCanvas({
           ctx.moveTo(prev.x, prev.y);
           ctx.lineTo(curr.x, curr.y);
 
-          ctx.strokeStyle = `rgba(148, 163, 184, ${life * 0.48})`;
-          ctx.lineWidth = Math.max(1.4, 4 * life);
+          ctx.strokeStyle = `rgba(216, 220, 230, ${life * 0.42})`;
+          ctx.lineWidth = Math.max(1.3, 3.6 * life);
           ctx.stroke();
         }
       }
@@ -274,12 +274,12 @@ export default function TouchpadCanvas({
       if (state.isTouching) {
         ctx.beginPath();
         ctx.arc(state.currentLocalX, state.currentLocalY, 11, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(255, 255, 255, 0.1)";
+        ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
         ctx.fill();
 
         ctx.beginPath();
-        ctx.arc(state.currentLocalX, state.currentLocalY, 4, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(243, 245, 248, 0.85)";
+        ctx.arc(state.currentLocalX, state.currentLocalY, 3.8, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(241, 242, 244, 0.9)";
         ctx.fill();
       }
 
@@ -534,11 +534,15 @@ export default function TouchpadCanvas({
                 height="32"
                 patternUnits="userSpaceOnUse"
               >
-                <circle cx="16" cy="16" r="0.9" fill="rgba(255, 255, 255, 0.08)" />
+                <circle cx="16" cy="16" r="0.85" fill="rgba(255, 255, 255, 0.055)" />
               </pattern>
             </defs>
             <rect width="100%" height="100%" fill={`url(#${gridPatternId})`} />
           </svg>
+
+          <div className="gl-touchpad-watermark" aria-hidden="true">
+            <span className="gl-touchpad-watermark__cross" />
+          </div>
 
           <canvas ref={canvasRef} className="touchpad-canvas" />
         </div>

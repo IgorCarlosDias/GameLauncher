@@ -1,5 +1,5 @@
 /* ==========================================================================
-   CONTROLE REMOTO — BENTO GRID 2 COLUNAS (DESKTOP) & TOUCHPAD ZERO-SCROLL
+   GAMELAUNCHER CONTROLE REMOTO — HARDWARE OBSIDIANA AMOLED & TOUCHPAD ZERO-SCROLL
    ========================================================================== */
 
 .remote-page-container {
@@ -9,7 +9,6 @@
   width: 100%;
 }
 
-/* Modo Touchpad Virtual: altura travada na área útil (h-full overflow-hidden flex flex-col) */
 .remote-page-container.is-touchpad {
   flex: 1;
   height: 100%;
@@ -40,6 +39,7 @@
 }
 
 .offline-warning-card strong {
+  font-family: var(--font-display);
   font-size: 0.85rem;
   display: block;
 }
@@ -51,7 +51,7 @@
 }
 
 /* ==========================================================================
-   SISTEMA & TECLAS — BENTO GRID RESPONSIVO (1 COL MOBILE, 2 COLS DESKTOP)
+   SISTEMA & TECLAS — BENTO GRID RESPONSIVO
    ========================================================================== */
 
 .remote-bento-grid {
@@ -76,6 +76,7 @@
   border-radius: var(--radius-lg);
   background-color: var(--bg-card);
   border: 1px solid var(--border-subtle);
+  box-shadow: var(--bevel-top);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -105,7 +106,7 @@
 }
 
 .remote-card-icon--audio {
-  color: var(--sem-audio);
+  color: var(--gl-accent);
 }
 
 .remote-card-icon--input {
@@ -113,13 +114,15 @@
 }
 
 .remote-card-header h3 {
+  font-family: var(--font-display);
   font-size: 0.92rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-primary);
 }
 
 .remote-badge-status {
-  font-size: 0.7rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
   font-weight: 700;
   padding: 3px 8px;
   border-radius: var(--radius-xs);
@@ -133,9 +136,9 @@
 }
 
 .remote-badge-status--audio {
-  background-color: var(--sem-audio-soft);
-  border: 1px solid var(--sem-audio-border);
-  color: var(--sem-audio-text);
+  background-color: var(--gl-accent-soft);
+  border: 1px solid var(--gl-accent-border);
+  color: var(--gl-accent-text);
 }
 
 /* Telemetria Horizontal do PC */
@@ -214,9 +217,9 @@
 
 .meter-track {
   width: 100%;
-  height: 6px;
+  height: 5px;
   border-radius: var(--radius-full);
-  background-color: var(--bg-surface);
+  background-color: var(--border-subtle);
   overflow: hidden;
 }
 
@@ -227,11 +230,11 @@
 }
 
 .meter-fill--cpu {
-  background-color: var(--sem-nav);
+  background-color: var(--gl-accent);
 }
 
 .meter-fill--ram {
-  background-color: var(--sem-input);
+  background-color: var(--sem-nav);
 }
 
 .telemetry-uptime-pill {
@@ -247,10 +250,10 @@
 .telemetry-uptime-pill strong {
   font-family: var(--font-mono);
   font-size: 0.84rem;
-  color: var(--sem-audio);
+  color: var(--gl-accent-text);
 }
 
-/* Projeção de Tela (Azul Real) */
+/* Projeção de Tela */
 .remote-grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -265,6 +268,7 @@
   border-radius: var(--radius-md);
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
+  box-shadow: var(--bevel-top);
   color: var(--text-secondary);
   cursor: pointer;
   text-align: left;
@@ -278,18 +282,18 @@
 }
 
 .btn-selector:disabled {
-  opacity: 0.42;
+  opacity: 0.38;
   cursor: not-allowed;
 }
 
 .btn-selector.is-active {
-  background-color: var(--sem-nav-soft);
-  border-color: var(--sem-nav);
+  background-color: var(--bg-card-active);
+  border-color: var(--gl-accent-border);
   color: var(--text-primary);
 }
 
 .btn-selector.is-active svg {
-  color: var(--sem-nav);
+  color: var(--gl-accent);
 }
 
 .btn-selector-text {
@@ -299,6 +303,7 @@
 }
 
 .btn-selector-text strong {
+  font-family: var(--font-display);
   font-size: 0.86rem;
   line-height: 1.2;
 }
@@ -308,7 +313,7 @@
   color: var(--text-tertiary);
 }
 
-/* Dispositivo de Áudio: Select Compacto com camada visual limpa (zero dupla seta) */
+/* Dispositivo de Áudio */
 .audio-select-wrap {
   position: relative;
   display: flex;
@@ -318,27 +323,28 @@
   height: 46px;
   padding: 0 12px;
   border-radius: var(--radius-md);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-input);
   border: 1px solid var(--border-card);
+  box-shadow: var(--bevel-recessed);
   transition: border-color var(--duration-fast), background-color var(--duration-fast);
 }
 
 .audio-select-wrap:hover:not(.is-disabled) {
   background-color: var(--bg-card-hover);
-  border-color: var(--sem-audio-border);
+  border-color: var(--gl-accent-border);
 }
 
 .audio-select-wrap:focus-within {
-  border-color: var(--sem-audio);
+  border-color: var(--gl-accent);
 }
 
 .audio-select-wrap.is-disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   pointer-events: none;
 }
 
 .audio-select-icon {
-  color: var(--sem-audio);
+  color: var(--gl-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -374,7 +380,7 @@
   z-index: 2;
 }
 
-/* Reprodução de Mídia (Âmbar) */
+/* Reprodução de Mídia */
 .remote-actions-row {
   display: flex;
   align-items: center;
@@ -395,7 +401,7 @@
   height: 52px;
 }
 
-/* Atalhos do Windows (Ardósia / Índigo Fosco) */
+/* Atalhos do Windows */
 .shortcut-buttons-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -419,7 +425,7 @@
 }
 
 /* ==========================================================================
-   TOUCHPAD VIRTUAL ESTILO LG MAGIC REMOTE (ZERO SCROLL)
+   TOUCHPAD VIRTUAL GAMELAUNCHER — OBSIDIAN HARDWARE DECK (ZERO SCROLL)
    ========================================================================== */
 
 .remote-system-view {
@@ -436,8 +442,9 @@
 }
 
 .remote-system-header__title {
+  font-family: var(--font-display);
   font-size: 1rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-primary);
 }
 
@@ -453,7 +460,7 @@
   margin: 0 auto;
 }
 
-/* Carrossel Superior de Rockers & Mídia (4 páginas + pontos) */
+/* Carrossel Superior de Rockers & Mídia (4 páginas + indicadores pílula) */
 .lg-remote-deck {
   display: flex;
   flex-direction: column;
@@ -496,27 +503,29 @@
 .lg-deck-page--rockers {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
-  gap: 12px;
+  gap: 10px;
 }
 
 /* Página 2: VOL Rocker | Mídia Larga (Play/Pause + Prev/Next) */
 .lg-deck-page--media {
   display: grid;
   grid-template-columns: 1fr 2.08fr;
-  gap: 12px;
+  gap: 10px;
 }
 
+/* Rockers Anodizados Matte-Black GameLauncher */
 .lg-rocker {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
   height: 100%;
-  border-radius: 30px;
-  background-color: #434549;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 22px;
+  background-color: var(--bg-hardware);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--bevel-top);
   overflow: hidden;
-  padding: 4px 0;
+  padding: 2px 0;
 }
 
 .lg-rocker__half {
@@ -525,36 +534,42 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #f3f5f8;
+  color: var(--text-primary);
   cursor: pointer;
   touch-action: manipulation;
-  transition: background-color var(--duration-fast), transform 80ms ease;
+  transition: background-color var(--duration-fast), color var(--duration-fast);
 }
 
 .lg-rocker__half:active:not(:disabled),
 .lg-rocker__half.is-holding:not(:disabled) {
-  background-color: rgba(255, 255, 255, 0.14);
+  background-color: var(--bg-hardware-active);
+  color: var(--gl-accent-text);
 }
 
 .lg-rocker__half:disabled {
-  opacity: 0.4;
+  opacity: 0.34;
   cursor: not-allowed;
 }
 
 .lg-rocker__center {
-  font-size: 0.88rem;
-  font-weight: 500;
-  letter-spacing: 0.03em;
-  color: rgba(243, 245, 248, 0.9);
+  width: calc(100% - 22px);
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-tertiary);
   line-height: 1;
-  padding: 2px 0;
+  padding: 5px 0;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
   pointer-events: none;
 }
 
 .lg-deck-center-col {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
   height: 100%;
 }
 
@@ -565,22 +580,24 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  border-radius: 26px;
-  background-color: #434549;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  color: #f3f5f8;
+  border-radius: 18px;
+  background-color: var(--bg-hardware);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--bevel-top);
+  color: var(--text-primary);
   cursor: pointer;
   touch-action: manipulation;
-  transition: background-color var(--duration-fast), transform 80ms ease;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), transform 80ms ease;
 }
 
 .lg-center-pill:active:not(:disabled) {
-  background-color: #505358;
+  background-color: var(--bg-hardware-active);
+  border-color: var(--border-strong);
   transform: scale(0.96);
 }
 
 .lg-center-pill:disabled {
-  opacity: 0.42;
+  opacity: 0.36;
   cursor: not-allowed;
 }
 
@@ -588,36 +605,45 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 0.84rem;
+  font-family: var(--font-display);
+  font-size: 0.82rem;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
 }
 
 .lg-center-pill__sub {
-  font-size: 0.66rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  color: rgba(243, 245, 248, 0.9);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
 }
 
-.lg-color-dots {
+/* Micro-indicador de hardware GameLauncher (3 pontos táteis discretos) */
+.gl-hardware-pips {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 
-.lg-color-dots i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
+.gl-hardware-pips i {
+  width: 4px;
+  height: 4px;
+  border-radius: 1.5px;
+  background-color: var(--border-strong);
   display: block;
+}
+
+.gl-hardware-pips i.is-accent {
+  width: 10px;
+  background-color: var(--gl-accent);
 }
 
 /* Página 2 — Mídia Larga */
 .lg-deck-media-col {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   height: 100%;
 }
 
@@ -626,23 +652,23 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  border-radius: 30px;
-  background-color: #434549;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  color: #f3f5f8;
+  gap: 5px;
+  border-radius: 22px;
+  background-color: var(--gl-titanium);
+  border: 1px solid var(--gl-titanium);
+  color: var(--gl-titanium-ink);
   cursor: pointer;
   touch-action: manipulation;
   transition: background-color var(--duration-fast), transform 80ms ease;
 }
 
 .lg-media-wide-pill:active:not(:disabled) {
-  background-color: #52555b;
+  background-color: #d8dae0;
   transform: scale(0.97);
 }
 
 .lg-media-wide-pill:disabled {
-  opacity: 0.4;
+  opacity: 0.32;
   cursor: not-allowed;
 }
 
@@ -664,9 +690,10 @@
   flex: 1;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  border-radius: 30px;
-  background-color: #434549;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 22px;
+  background-color: var(--bg-hardware);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--bevel-top);
   overflow: hidden;
 }
 
@@ -674,27 +701,33 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #f3f5f8;
+  color: var(--text-primary);
   cursor: pointer;
   touch-action: manipulation;
-  transition: background-color var(--duration-fast);
+  transition: background-color var(--duration-fast), color var(--duration-fast);
+}
+
+.lg-media-split-pill__btn + .lg-media-split-pill__btn {
+  border-left: 1px solid var(--border-subtle);
 }
 
 .lg-media-split-pill__btn:active:not(:disabled) {
-  background-color: rgba(255, 255, 255, 0.14);
+  background-color: var(--bg-hardware-active);
+  color: var(--gl-accent-text);
 }
 
 .lg-media-split-pill__btn:disabled {
-  opacity: 0.4;
+  opacity: 0.34;
   cursor: not-allowed;
 }
 
-/* Página 3 — Card Arredondado com Grade 4×2 de Atalhos do PC */
+/* Página 3 — Bandeja Obsidiana com Grade 4×2 de Atalhos do PC */
 .lg-deck-page--grid-card {
-  background-color: #434549;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 26px;
-  padding: 10px;
+  background-color: var(--bg-carousel);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--bevel-top);
+  border-radius: 22px;
+  padding: 9px;
   display: flex;
 }
 
@@ -702,7 +735,7 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 7px;
   width: 100%;
   height: 100%;
 }
@@ -713,11 +746,13 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  border-radius: 14px;
-  background-color: #181a1e;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  background-color: var(--bg-hardware);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--bevel-top);
   color: var(--text-primary);
-  font-size: 0.65rem;
+  font-family: var(--font-display);
+  font-size: 0.64rem;
   font-weight: 700;
   cursor: pointer;
   touch-action: manipulation;
@@ -727,30 +762,32 @@
 
 .lg-quick-tile:active:not(:disabled) {
   transform: scale(0.94);
-  background-color: #242830;
+  background-color: var(--bg-hardware-active);
 }
 
 .lg-quick-tile:disabled {
-  opacity: 0.42;
+  opacity: 0.36;
   cursor: not-allowed;
 }
 
 .lg-quick-tile.is-active {
-  background-color: var(--sem-nav-soft);
-  border-color: var(--sem-nav-border);
-  color: var(--sem-nav-text);
+  background-color: var(--gl-accent-soft);
+  border-color: var(--gl-accent-border);
+  color: var(--gl-accent-text);
+  box-shadow: none;
 }
 
 .lg-quick-tile--danger {
-  background-color: rgba(225, 29, 72, 0.18);
+  background-color: var(--sem-danger-soft);
   border-color: var(--sem-danger-border);
   color: var(--sem-danger-text);
+  box-shadow: none;
 }
 
 .lg-quick-tile__mono {
   font-family: var(--font-mono);
   font-size: 0.72rem;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .lg-snap-indicator {
@@ -762,20 +799,21 @@
 }
 
 .lg-snap-indicator.is-active {
-  background-color: var(--sem-play);
-  border-color: var(--sem-play-text);
+  background-color: var(--gl-accent);
+  border-color: var(--gl-accent-text);
 }
 
 /* Página 4 — Telemetria & Vídeo */
 .lg-deck-page--telemetry {
-  background-color: #2c2f34;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 26px;
-  padding: 12px;
+  background-color: var(--bg-carousel);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--bevel-top);
+  border-radius: 22px;
+  padding: 11px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 10px;
+  gap: 9px;
 }
 
 .lg-deck-meters {
@@ -785,10 +823,10 @@
 }
 
 .lg-deck-meter {
-  background-color: #181a1e;
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  border-radius: 14px;
-  padding: 10px 12px;
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: 13px;
+  padding: 9px 11px;
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -798,7 +836,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   color: var(--text-secondary);
 }
 
@@ -826,23 +864,27 @@
   justify-content: center;
   gap: 5px;
   height: 38px;
-  border-radius: 12px;
-  background-color: #181a1e;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 11px;
+  background-color: var(--bg-hardware);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--bevel-top);
   color: var(--text-primary);
+  font-family: var(--font-display);
   font-size: 0.74rem;
   font-weight: 700;
   cursor: pointer;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
 }
 
 .lg-deck-mini-btn.is-active {
-  background-color: var(--sem-nav-soft);
-  border-color: var(--sem-nav-border);
-  color: var(--sem-nav-text);
+  background-color: var(--gl-titanium);
+  border-color: var(--gl-titanium);
+  color: var(--gl-titanium-ink);
+  box-shadow: none;
 }
 
 .lg-deck-mini-btn:disabled {
-  opacity: 0.42;
+  opacity: 0.36;
   cursor: not-allowed;
 }
 
@@ -850,16 +892,17 @@
   padding: 0;
 }
 
-/* Grande Superfície Escura do Touchpad LG */
+/* Superfície AMOLED Pura do Touchpad GameLauncher */
 .touchpad-fullscreen-wrapper {
   position: relative;
   flex: 1;
   min-height: 180px;
   width: 100%;
-  border-radius: 24px;
+  border-radius: 22px;
   overflow: hidden;
-  background-color: #0d0e10;
-  border: 1px solid rgba(255, 255, 255, 0.045);
+  background-color: #000000;
+  border: 1px solid var(--border-card);
+  box-shadow: var(--bevel-recessed);
   touch-action: none;
 }
 
@@ -884,7 +927,7 @@
   inset: 6px;
   width: calc(100% - 12px);
   height: calc(100% - 12px);
-  border-radius: 18px;
+  border-radius: 16px;
   pointer-events: none;
   z-index: 0;
 }
@@ -897,34 +940,77 @@
   display: block;
 }
 
+/* Marca discreta central do Touchpad (identidade GameLauncher gravada a laser) */
+.gl-touchpad-watermark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.gl-touchpad-watermark__cross {
+  width: 18px;
+  height: 18px;
+  position: relative;
+  opacity: 0.16;
+}
+
+.gl-touchpad-watermark__cross::before,
+.gl-touchpad-watermark__cross::after {
+  content: "";
+  position: absolute;
+  background-color: var(--text-tertiary);
+}
+
+.gl-touchpad-watermark__cross::before {
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.gl-touchpad-watermark__cross::after {
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
 /* Botões flutuantes nos cantos esquerdos do Touchpad (Mudo + Alternador D-Pad) */
 .lg-pad-corner-btn {
   position: absolute;
   z-index: 4;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: rgba(243, 245, 248, 0.9);
-  background-color: transparent;
+  color: var(--text-secondary);
+  background-color: rgba(12, 13, 17, 0.9);
+  border: 1px solid var(--border-card);
   cursor: pointer;
   touch-action: manipulation;
-  transition: background-color var(--duration-fast), color var(--duration-fast), transform 80ms ease;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast), transform 80ms ease;
 }
 
 .lg-pad-corner-btn:hover:not(:disabled) {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: var(--bg-hardware-hover);
+  color: var(--text-primary);
 }
 
 .lg-pad-corner-btn:active:not(:disabled) {
-  transform: scale(0.9);
-  background-color: rgba(255, 255, 255, 0.14);
+  transform: scale(0.92);
+  background-color: var(--bg-hardware-active);
 }
 
 .lg-pad-corner-btn:disabled {
-  opacity: 0.35;
+  opacity: 0.34;
   cursor: not-allowed;
 }
 
@@ -941,17 +1027,19 @@
 .lg-pad-corner-btn.is-muted {
   color: var(--sem-danger-text);
   background-color: var(--sem-danger-soft);
+  border-color: var(--sem-danger-border);
 }
 
 .lg-pad-corner-btn.is-active {
-  color: var(--sem-nav-text);
-  background-color: var(--sem-nav-soft);
+  color: var(--gl-titanium-ink);
+  background-color: var(--gl-titanium);
+  border-color: var(--gl-titanium);
 }
 
-/* Barra Vertical de Rolagem Estilo LG (borda direita do Touchpad) */
+/* Roda Vertical de Rolagem Usinada em Obsidiana (borda direita do Touchpad) */
 .lg-scroll-wheel {
   position: absolute;
-  right: 12px;
+  right: 11px;
   top: 50%;
   transform: translateY(-50%);
   z-index: 4;
@@ -960,23 +1048,29 @@
   min-height: 120px;
   max-height: 240px;
   border-radius: 14px;
-  background-color: #828489;
+  background-color: #08090c;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 5px,
+    rgba(255, 255, 255, 0.055) 5px 6px
+  );
+  border: 1px solid var(--border-card);
   padding: 3px;
   display: flex;
   align-items: center;
   justify-content: center;
   touch-action: none;
   cursor: ns-resize;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
-  transition: background-color var(--duration-fast);
+  box-shadow: var(--bevel-recessed);
+  transition: border-color var(--duration-fast);
 }
 
 .lg-scroll-wheel.is-dragging {
-  background-color: #9699a0;
+  border-color: var(--gl-accent-border);
 }
 
 .lg-scroll-wheel.is-disabled {
-  opacity: 0.35;
+  opacity: 0.34;
   pointer-events: none;
 }
 
@@ -985,26 +1079,33 @@
   height: 40%;
   min-height: 46px;
   border-radius: 10px;
-  background-color: #090a0c;
+  background-color: #1f222b;
+  border: 1px solid #393d4b;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
-  transition: transform 200ms var(--ease-out);
+  gap: 3px;
+  box-shadow: var(--bevel-top), 0 3px 10px rgba(0, 0, 0, 0.8);
+  transition: transform 200ms var(--ease-out), border-color var(--duration-fast);
   will-change: transform;
 }
 
 .lg-scroll-wheel.is-dragging .lg-scroll-wheel__thumb {
   transition: none;
+  background-color: #272b36;
+  border-color: var(--gl-accent);
 }
 
 .lg-scroll-wheel__divider {
-  width: 72%;
-  height: 1px;
-  background-color: rgba(255, 255, 255, 0.25);
+  width: 60%;
+  height: 2px;
+  border-radius: 2px;
+  background-color: var(--gl-accent);
+  opacity: 0.85;
 }
 
-/* Modo D-Pad Direcional dentro da superfície escura */
+/* Modo D-Pad Direcional dentro da superfície AMOLED */
 .lg-pad-dpad-stage {
   position: absolute;
   inset: 0;
@@ -1025,24 +1126,27 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 18px;
-  background-color: #1c1e23;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  background-color: var(--bg-hardware);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--bevel-top);
   color: var(--text-primary);
-  font-size: 0.9rem;
-  font-weight: 800;
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+  font-weight: 700;
   cursor: pointer;
   touch-action: manipulation;
-  transition: background-color var(--duration-fast), transform 80ms ease;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), transform 80ms ease;
 }
 
 .lg-pad-dpad__btn:active:not(:disabled) {
   transform: scale(0.92);
-  background-color: #2b2f38;
+  background-color: var(--bg-hardware-active);
+  border-color: var(--border-strong);
 }
 
 .lg-pad-dpad__btn:disabled {
-  opacity: 0.35;
+  opacity: 0.34;
   cursor: not-allowed;
 }
 
@@ -1052,20 +1156,22 @@
   grid-column: 2;
   grid-row: 2;
   border-radius: 50%;
-  background-color: #434549;
-  border-color: rgba(255, 255, 255, 0.14);
+  background-color: var(--gl-titanium);
+  border-color: var(--gl-titanium);
+  color: var(--gl-titanium-ink);
+  box-shadow: none;
 }
 .lg-pad-dpad__right { grid-column: 3; grid-row: 2; }
 .lg-pad-dpad__down { grid-column: 2; grid-row: 3; }
 
 /* ==========================================================================
-   3 PILLS ESCUROS INFERIORES (ESQUERDO · TECLADO · DIREITO)
+   3 PILLS DE HARDWARE INFERIORES (ESQUERDO · TECLADO · DIREITO)
    ========================================================================== */
 
 .lg-mouse-pills {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: 9px;
   flex-shrink: 0;
 }
 
@@ -1077,31 +1183,34 @@
   height: 48px;
   padding: 0 12px;
   border-radius: var(--radius-full);
-  background-color: #090a0c;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background-color: var(--bg-hardware);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--bevel-top);
   color: var(--text-primary);
+  font-family: var(--font-display);
   font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
   touch-action: manipulation;
-  transition: background-color var(--duration-fast), border-color var(--duration-fast), transform 80ms ease;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast), transform 80ms ease;
 }
 
 .lg-mouse-pill:hover:not(:disabled) {
-  background-color: #16181d;
-  border-color: rgba(255, 255, 255, 0.14);
+  background-color: var(--bg-hardware-hover);
+  border-color: var(--border-strong);
 }
 
 .lg-mouse-pill:active:not(:disabled),
 .lg-mouse-pill.is-holding:not(:disabled) {
   transform: scale(0.96);
-  background-color: var(--sem-nav-soft);
-  border-color: var(--sem-nav-border);
-  color: var(--sem-nav-text);
+  background-color: var(--gl-accent-soft);
+  border-color: var(--gl-accent-border);
+  color: var(--gl-accent-text);
+  box-shadow: none;
 }
 
 .lg-mouse-pill:disabled {
-  opacity: 0.38;
+  opacity: 0.36;
   cursor: not-allowed;
 }
 
@@ -1138,7 +1247,7 @@
 }
 
 /* ==========================================================================
-   REMOTE DRAWER — BOTTOM-SHEET DESLIZANTE FLUIDO (ESTILO LG THINQ)
+   REMOTE DRAWER — BOTTOM-SHEET AMOLED DESLIZANTE FLUIDO
    ========================================================================== */
 
 .remote-drawer-root {
@@ -1160,7 +1269,7 @@
 .remote-drawer-backdrop {
   position: absolute;
   inset: 0;
-  background-color: rgba(0, 0, 0, 0.72);
+  background-color: rgba(0, 0, 0, 0.86);
   transition: opacity 280ms var(--ease-out);
   will-change: opacity;
 }
@@ -1174,16 +1283,16 @@
   left: 0;
   right: 0;
   bottom: 0;
-  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
   max-width: 580px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  background-color: #18191c;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-card);
   border-bottom: none;
-  border-radius: 26px 26px 0 0;
-  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.72);
+  border-radius: 24px 24px 0 0;
+  box-shadow: 0 -18px 54px rgba(0, 0, 0, 0.92), var(--bevel-top);
   overflow: hidden;
   transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
@@ -1221,16 +1330,16 @@
 }
 
 .remote-drawer__grabber {
-  width: 46px;
-  height: 4.5px;
+  width: 42px;
+  height: 4px;
   border-radius: var(--radius-full);
-  background-color: #646b79;
+  background-color: var(--border-strong);
   transition: background-color var(--duration-fast), width var(--duration-fast);
 }
 
 .remote-drawer__drag-zone:active .remote-drawer__grabber {
-  width: 56px;
-  background-color: #9aa2b2;
+  width: 54px;
+  background-color: var(--gl-accent);
 }
 
 .remote-drawer__bar {
@@ -1246,8 +1355,8 @@
 .lg-icon-circle--subtle {
   width: 38px;
   height: 38px;
-  background-color: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.08);
+  background-color: var(--bg-hardware);
+  border-color: var(--border-card);
   color: var(--text-secondary);
 }
 

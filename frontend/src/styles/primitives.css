@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PRIMITIVOS DE UI — BOTÕES SEMÂNTICOS, SLIDER, SEGMENTED, SHEETS & MODAIS
+   PRIMITIVOS DE UI — GAMELAUNCHER OBSIDIAN DECK (AMOLED · ZERO NEON)
    ========================================================================== */
 
 /* Botões Base */
@@ -11,7 +11,8 @@
   height: 40px;
   padding: 0 15px;
   border-radius: var(--radius-md);
-  font-size: 0.85rem;
+  font-family: var(--font-display);
+  font-size: 0.84rem;
   font-weight: 700;
   cursor: pointer;
   border: 1px solid transparent;
@@ -27,13 +28,15 @@
 }
 
 .btn:disabled {
-  opacity: 0.42;
+  opacity: 0.38;
   cursor: not-allowed;
 }
 
-/* Primário / Jogar / Confirmar Positivo — Emerald */
+/* Primário / Jogar / Confirmar Positivo — Jade Fosco */
 .btn-primary {
   background-color: var(--sem-play-strong);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: var(--bevel-top);
   color: #ffffff;
 }
 
@@ -41,26 +44,28 @@
   background-color: var(--sem-play-hover);
 }
 
-/* Secundário Neutro — Matte Dark Slate */
+/* Secundário Neutro — Obsidiana Fosca */
 .btn-secondary {
-  background-color: var(--bg-card-active);
+  background-color: var(--bg-hardware);
   border-color: var(--border-card);
+  box-shadow: var(--bevel-top);
   color: var(--text-primary);
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background-color: #2b313e;
+  background-color: var(--bg-hardware-hover);
   border-color: var(--border-strong);
 }
 
-/* Navegação / Projeção / Sync — Royal Blue */
+/* Navegação / Projeção / Sync — Titânio ou Aço Escovado */
 .btn-nav {
-  background-color: var(--sem-nav-strong);
-  color: #ffffff;
+  background-color: var(--gl-titanium);
+  border-color: var(--gl-titanium);
+  color: var(--gl-titanium-ink);
 }
 
 .btn-nav:hover:not(:disabled) {
-  background-color: var(--sem-nav-hover);
+  background-color: var(--gl-titanium-hover);
 }
 
 .btn-nav-soft {
@@ -70,17 +75,17 @@
 }
 
 .btn-nav-soft:hover:not(:disabled) {
-  background-color: rgba(59, 130, 246, 0.22);
+  background-color: rgba(93, 132, 184, 0.22);
 }
 
-/* Áudio / Mídia — Amber */
+/* Áudio / Mídia — Bronze Âmbar Fosco */
 .btn-audio {
-  background-color: var(--sem-audio-strong);
-  color: #0f1115;
+  background-color: var(--gl-accent);
+  color: var(--gl-titanium-ink);
 }
 
 .btn-audio:hover:not(:disabled) {
-  background-color: var(--sem-audio);
+  background-color: var(--gl-accent-strong);
 }
 
 .btn-audio-soft {
@@ -90,12 +95,13 @@
 }
 
 .btn-audio-soft:hover:not(:disabled) {
-  background-color: rgba(245, 158, 11, 0.22);
+  background-color: rgba(212, 148, 62, 0.22);
 }
 
-/* Atalhos / Teclado / Touchpad — Matte Indigo & Slate */
+/* Atalhos / Teclado / Touchpad — Grafite Estanho Fosco */
 .btn-input {
   background-color: var(--sem-input-strong);
+  border-color: rgba(255, 255, 255, 0.08);
   color: #ffffff;
 }
 
@@ -104,18 +110,18 @@
 }
 
 .btn-input-soft {
-  background-color: #1f2430;
-  border-color: #32394a;
+  background-color: var(--bg-hardware);
+  border-color: var(--border-card);
+  box-shadow: var(--bevel-top);
   color: var(--text-primary);
 }
 
 .btn-input-soft:hover:not(:disabled) {
-  background-color: var(--sem-input-soft);
-  border-color: var(--sem-input-border);
-  color: var(--sem-input-text);
+  background-color: var(--bg-hardware-hover);
+  border-color: var(--border-strong);
 }
 
-/* Alerta / Suspender / Reiniciar — Orange */
+/* Alerta / Suspender / Reiniciar — Ocre Queimado */
 .btn-warn {
   background-color: var(--sem-warn-strong);
   color: #ffffff;
@@ -132,7 +138,7 @@
   color: var(--sem-warn-text);
 }
 
-/* Destrutivo: Alt+F4 / Desligar / Excluir — Crimson Rose */
+/* Destrutivo: Alt+F4 / Desligar / Excluir — Carmesim Fosco */
 .btn-danger {
   background-color: var(--sem-danger);
   color: #ffffff;
@@ -149,13 +155,13 @@
 }
 
 .btn-danger-soft:hover:not(:disabled) {
-  background-color: rgba(225, 29, 72, 0.24);
+  background-color: rgba(192, 52, 52, 0.24);
 }
 
 .btn.is-holding:not(:disabled) {
-  background-color: var(--sem-input-soft);
-  border-color: var(--sem-input);
-  color: var(--sem-input-text);
+  background-color: var(--gl-accent-soft);
+  border-color: var(--gl-accent);
+  color: var(--gl-accent-text);
   transform: scale(0.97);
 }
 
@@ -191,16 +197,17 @@
   width: 36px;
   height: 36px;
   border-radius: var(--radius-md);
-  background-color: var(--bg-card-active);
+  background-color: var(--bg-hardware);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color var(--duration-fast), color var(--duration-fast), transform var(--duration-fast);
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast), transform var(--duration-fast);
 }
 
 .icon-btn:hover:not(:disabled) {
-  background-color: var(--bg-card-hover);
+  background-color: var(--bg-hardware-hover);
+  border-color: var(--border-card);
   color: var(--text-primary);
 }
 
@@ -209,7 +216,7 @@
 }
 
 .icon-btn:disabled {
-  opacity: 0.4;
+  opacity: 0.36;
   cursor: not-allowed;
 }
 
@@ -239,7 +246,7 @@
 }
 
 /* ==========================================================================
-   SLIDER DE VOLUME (GPU TRANSFORM, SEMÂNTICA ÂMBAR)
+   SLIDER DE VOLUME (GPU TRANSFORM, ACABAMENTO BRONZE FOSCO)
    ========================================================================== */
 
 .slider {
@@ -254,7 +261,7 @@
 
 .slider__track {
   width: 100%;
-  height: 6px;
+  height: 5px;
   border-radius: var(--radius-full);
   background-color: var(--border-card);
   position: relative;
@@ -266,7 +273,7 @@
   inset: 0;
   width: 100%;
   border-radius: var(--radius-full);
-  background-color: var(--sem-audio);
+  background-color: var(--gl-accent);
   transform-origin: left center;
   will-change: transform;
 }
@@ -279,11 +286,11 @@
   position: absolute;
   top: 50%;
   left: 0;
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
   border-radius: 50%;
-  background-color: #ffffff;
-  border: 2px solid var(--sem-audio);
+  background-color: var(--gl-titanium);
+  border: 2px solid var(--gl-accent);
   box-shadow: var(--shadow-sm);
   transform: translate3d(calc(var(--ratio) * var(--rail, 100px)), -50%, 0);
   will-change: transform;
@@ -291,20 +298,21 @@
 }
 
 .slider.is-muted .slider__thumb {
+  background-color: var(--text-secondary);
   border-color: var(--text-dim);
 }
 
 .slider[data-dragging="true"] .slider__thumb {
-  transform: translate3d(calc(var(--ratio) * var(--rail, 100px)), -50%, 0) scale(1.16);
+  transform: translate3d(calc(var(--ratio) * var(--rail, 100px)), -50%, 0) scale(1.14);
 }
 
 /* ==========================================================================
-   SEGMENTED CONTROL (SEMÂNTICA AZUL REAL)
+   SEGMENTED CONTROL (SELEÇÃO EM TITÂNIO DE ALTO CONTRASTE)
    ========================================================================== */
 
 .segmented {
   display: flex;
-  background-color: var(--bg-surface);
+  background-color: var(--bg-app);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: 3px;
@@ -323,7 +331,8 @@
   gap: 7px;
   padding: 8px 12px;
   border-radius: var(--radius-sm);
-  font-size: 0.82rem;
+  font-family: var(--font-display);
+  font-size: 0.81rem;
   font-weight: 700;
   color: var(--text-secondary);
   cursor: pointer;
@@ -335,15 +344,14 @@
 }
 
 .segmented__item.is-active {
-  background-color: var(--sem-nav-strong);
-  color: #ffffff;
+  background-color: var(--gl-titanium);
+  color: var(--gl-titanium-ink);
 }
 
 /* ==========================================================================
    PLATFORM BADGES & GENRE TAGS
    ========================================================================== */
 
-/* Minimalista sobre capas: ícone único em bg-black/70 */
 .platform-icon-badge {
   display: inline-flex;
   align-items: center;
@@ -351,32 +359,32 @@
   width: 26px;
   height: 26px;
   border-radius: var(--radius-xs);
-  background-color: rgba(0, 0, 0, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #f3f5f8;
+  background-color: rgba(0, 0, 0, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
   flex-shrink: 0;
 }
 
 .platform-icon-badge--steam {
-  color: #93c5fd;
+  color: var(--sem-nav-text);
 }
 
 .platform-icon-badge--local {
-  color: #cbd5e1;
+  color: var(--text-secondary);
 }
 
-/* Badge com texto (usado em Sheets e Lista) */
 .platform-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 3px 8px;
   border-radius: var(--radius-xs);
-  font-size: 0.7rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
-  background-color: var(--bg-card-active);
+  background-color: var(--bg-hardware);
   border: 1px solid var(--border-card);
   color: var(--text-secondary);
 }
@@ -388,14 +396,14 @@
 }
 
 .platform-badge--local {
-  background-color: var(--bg-card-active);
+  background-color: var(--bg-hardware);
   border-color: var(--border-strong);
   color: var(--text-secondary);
 }
 
 .platform-badge.is-compact {
   padding: 2px 6px;
-  font-size: 0.64rem;
+  font-size: 0.62rem;
 }
 
 .genre-badge {
@@ -405,7 +413,7 @@
   border-radius: var(--radius-xs);
   font-size: 0.7rem;
   font-weight: 600;
-  background-color: var(--bg-card-active);
+  background-color: var(--bg-hardware);
   border: 1px solid var(--border-card);
   color: var(--text-secondary);
   white-space: nowrap;
@@ -417,7 +425,7 @@
 }
 
 /* ==========================================================================
-   SHEETS, DIALOGS & MODAIS (OPACOS E LIMPOS)
+   SHEETS, DIALOGS & MODAIS (OBSIDIANA OPACA AMOLED)
    ========================================================================== */
 
 .modal-backdrop {
@@ -427,7 +435,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  background-color: rgba(0, 0, 0, 0.72);
+  background-color: rgba(0, 0, 0, 0.84);
   opacity: 1;
   transition: opacity var(--duration-normal) ease;
 }
@@ -448,7 +456,7 @@
   background-color: var(--bg-elevated);
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   border: 1px solid var(--border-card);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-lg), var(--bevel-top);
   transform: translate3d(0, 0, 0);
   transition: transform var(--duration-normal) var(--ease-out);
   max-height: 90dvh;
@@ -499,7 +507,7 @@
 
 .sheet__grabber {
   width: 36px;
-  height: 4px;
+  height: 3.5px;
   border-radius: var(--radius-full);
   background-color: var(--border-strong);
   margin-bottom: 10px;
@@ -518,8 +526,9 @@
 }
 
 .sheet__title {
+  font-family: var(--font-display);
   font-size: 1.05rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-primary);
   line-height: 1.2;
 }
@@ -554,8 +563,9 @@
 }
 
 .dialog__title {
+  font-family: var(--font-display);
   font-size: 1.08rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-primary);
 }
 
@@ -633,6 +643,7 @@
 
 .power-status-banner__left strong {
   display: block;
+  font-family: var(--font-display);
   font-size: 0.88rem;
   color: var(--text-primary);
 }
@@ -657,6 +668,7 @@
   border-radius: var(--radius-md);
   background-color: var(--bg-card);
   border: 1px solid var(--border-subtle);
+  box-shadow: var(--bevel-top);
   cursor: pointer;
   text-align: left;
   transition: background-color var(--duration-fast), border-color var(--duration-fast), transform var(--duration-fast);
@@ -673,7 +685,7 @@
 
 .power-item.is-disabled,
 .power-item:disabled {
-  opacity: 0.42;
+  opacity: 0.38;
   cursor: not-allowed;
 }
 
@@ -714,6 +726,7 @@
 }
 
 .power-item__text strong {
+  font-family: var(--font-display);
   font-size: 0.9rem;
   color: var(--text-primary);
 }
@@ -732,7 +745,7 @@
 
 .power-confirm h3 {
   font-size: 1rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-primary);
 }
 
@@ -750,7 +763,7 @@
 
 .power-sleep__header h3 {
   font-size: 0.98rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-primary);
 }
 
@@ -839,11 +852,12 @@
 }
 
 .field__label {
-  font-size: 0.74rem;
+  font-family: var(--font-display);
+  font-size: 0.72rem;
   font-weight: 700;
   color: var(--text-secondary);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.05em;
 }
 
 .field__input {
@@ -851,6 +865,7 @@
   height: 40px;
   background-color: var(--bg-input);
   border: 1px solid var(--border-card);
+  box-shadow: var(--bevel-recessed);
   border-radius: var(--radius-sm);
   padding: 0 12px;
   font-size: 0.86rem;
@@ -863,7 +878,7 @@
 }
 
 .field__input:focus {
-  border-color: var(--sem-nav);
+  border-color: var(--gl-accent);
 }
 
 select.field__input {
@@ -892,29 +907,32 @@ select.field__input {
 .toggle-slider {
   position: absolute;
   inset: 0;
-  background-color: var(--border-strong);
+  background-color: var(--border-card);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);
   cursor: pointer;
-  transition: background-color var(--duration-fast);
+  transition: background-color var(--duration-fast), border-color var(--duration-fast);
 }
 
 .toggle-slider::before {
   content: "";
   position: absolute;
-  top: 3px;
-  left: 3px;
+  top: 2px;
+  left: 2px;
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background-color: #ffffff;
-  transition: transform var(--duration-fast) var(--ease-out);
+  background-color: var(--text-secondary);
+  transition: transform var(--duration-fast) var(--ease-out), background-color var(--duration-fast);
 }
 
 .toggle-switch input:checked + .toggle-slider {
   background-color: var(--sem-play-strong);
+  border-color: var(--sem-play);
 }
 
 .toggle-switch input:checked + .toggle-slider::before {
+  background-color: #ffffff;
   transform: translateX(20px);
 }
 
@@ -973,8 +991,8 @@ select.field__input {
 }
 
 .toast--info {
-  border-color: var(--sem-nav-border);
-  color: var(--sem-nav-text);
+  border-color: var(--gl-accent-border);
+  color: var(--gl-accent-text);
 }
 
 @keyframes gl-toast-in {
@@ -988,7 +1006,6 @@ select.field__input {
   }
 }
 
-/* Notificação de Início / Encerramento de Jogo (Fosca, sem orb neon) */
 .launch-notification-toast {
   position: fixed;
   bottom: calc(var(--dock-measured, var(--dock-fallback)) + 14px);
@@ -1067,8 +1084,9 @@ select.field__input {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.64rem;
-  font-weight: 800;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
   padding: 2px 6px;
   border-radius: var(--radius-xs);
   background-color: var(--sem-play-soft);
@@ -1082,8 +1100,9 @@ select.field__input {
 }
 
 .launch-toast-title {
+  font-family: var(--font-display);
   font-size: 0.92rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -1111,7 +1130,7 @@ select.field__input {
 }
 
 .launch-toast-timer-bar {
-  height: 3px;
+  height: 2.5px;
   background-color: var(--sem-play);
   width: 100%;
   animation: gl-timer 5.4s linear forwards;
@@ -1200,13 +1219,13 @@ select.field__input {
   align-items: center;
   font-family: var(--font-mono);
   font-size: 0.78rem;
-  font-weight: 800;
+  font-weight: 700;
   padding: 2px 8px;
   border-radius: var(--radius-xs);
 }
 
 .update-version-chip--old {
-  background-color: var(--bg-card-active);
+  background-color: var(--bg-hardware);
   border: 1px solid var(--border-card);
   color: var(--text-secondary);
 }
@@ -1274,7 +1293,7 @@ select.field__input {
 .update-progress__pct {
   font-family: var(--font-mono);
   font-size: 0.8rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--sem-play-text);
   font-variant-numeric: tabular-nums;
 }
@@ -1283,7 +1302,7 @@ select.field__input {
   width: 100%;
   height: 7px;
   border-radius: var(--radius-full);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-app);
   border: 1px solid var(--border-subtle);
   overflow: hidden;
 }
@@ -1363,10 +1382,11 @@ select.field__input {
 }
 
 .update-notes__title {
-  font-size: 0.72rem;
-  font-weight: 800;
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   color: var(--text-tertiary);
   margin-bottom: 8px;
 }

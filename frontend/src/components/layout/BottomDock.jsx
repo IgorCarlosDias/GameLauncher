@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { haptic } from "../../lib/haptics";
 
-function RemoteMiniIcon({ size = 22 }) {
+function RemoteMiniIcon({ size = 20 }) {
   return (
     <svg
       width={size}
@@ -14,12 +14,11 @@ function RemoteMiniIcon({ size = 22 }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <rect x="7" y="2.5" width="10" height="19" rx="3" />
-      <circle cx="12" cy="7.5" r="1.4" fill="currentColor" stroke="none" />
-      <circle cx="10.2" cy="12" r="0.9" fill="currentColor" stroke="none" />
-      <circle cx="13.8" cy="12" r="0.9" fill="currentColor" stroke="none" />
-      <circle cx="10.2" cy="15.5" r="0.9" fill="currentColor" stroke="none" />
-      <circle cx="13.8" cy="15.5" r="0.9" fill="currentColor" stroke="none" />
+      <path d="M6.5 6.5h11a4 4 0 0 1 3.9 4.8l-.9 4.2a3 3 0 0 1-5.2 1.3L13.8 15h-3.6l-1.5 1.8a3 3 0 0 1-5.2-1.3l-.9-4.2a4 4 0 0 1 3.9-4.8Z" />
+      <path d="M8.5 10.2v3.2" />
+      <path d="M6.9 11.8h3.2" />
+      <circle cx="15.8" cy="10.7" r="0.95" fill="currentColor" stroke="none" />
+      <circle cx="17.5" cy="12.4" r="0.95" fill="currentColor" stroke="none" />
     </svg>
   );
 }
@@ -27,7 +26,7 @@ function RemoteMiniIcon({ size = 22 }) {
 const PULL_UP_VELOCITY = 0.42; // px/ms para abrir rapidamente ao deslizar para cima
 
 /**
- * Barra inferior fixa estilo LG ThinQ com suporte a arraste para cima (Pull-Up Drawer):
+ * Barra inferior fixa AMOLED do GameLauncher com suporte a arraste para cima (Pull-Up Drawer):
  * - Alça superior discreta: segure e deslize para cima para revelar o Touchpad & Controle em tempo real
  * - Botão único centralizado de Controle (abre o drawer do Touchpad em 1 toque)
  * - Mede dinamicamente sua altura via ResizeObserver para padding exato sem cortes
