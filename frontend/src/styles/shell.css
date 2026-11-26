@@ -965,6 +965,21 @@
   opacity: 0.78;
 }
 
+.lg-bottom-nav__single-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 560px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.lg-bottom-nav__item--single-control {
+  min-width: 110px;
+  padding: 6px 20px 5px;
+  border-radius: 18px;
+}
+
 .lg-bottom-nav__grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

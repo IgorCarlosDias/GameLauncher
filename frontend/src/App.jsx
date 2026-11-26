@@ -527,14 +527,11 @@ function GameLauncherApp() {
         </main>
       </div>
 
-      {/* Barra de Navegação Inferior Fixa Estilo LG com Pull-Up para o Touchpad */}
+      {/* Barra de Navegação Inferior Fixa com Botão Central de Controle e Pull-Up para o Touchpad */}
       <BottomDock
         page={page}
         hasRunningGame={activeGamesManager.activeGames.length > 0}
         drawerState={remoteDrawerState}
-        onBack={handleBottomBack}
-        onHome={handleBottomHome}
-        onMultitask={() => setMultitaskSheetOpen(true)}
         onOpenRemote={() => openRemoteDrawer("expanded")}
         onPullMove={handleDockPullMove}
         onPullEnd={handleDockPullEnd}

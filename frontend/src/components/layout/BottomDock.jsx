@@ -1,27 +1,7 @@
 import { useEffect, useRef } from "react";
-import { ArrowLeft, Home } from "lucide-react";
 import { haptic } from "../../lib/haptics";
 
-function MultitaskIcon({ size = 20 }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="8" y="4" width="12" height="12" rx="2.5" />
-      <path d="M16 16v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2" />
-    </svg>
-  );
-}
-
-function RemoteMiniIcon({ size = 20 }) {
+function RemoteMiniIcon({ size = 22 }) {
   return (
     <svg
       width={size}
@@ -49,16 +29,13 @@ const PULL_UP_VELOCITY = 0.42; // px/ms para abrir rapidamente ao deslizar para 
 /**
  * Barra inferior fixa estilo LG ThinQ com suporte a arraste para cima (Pull-Up Drawer):
  * - Alça superior discreta: segure e deslize para cima para revelar o Touchpad & Controle em tempo real
- * - Ações rápidas: Voltar | Início | Multitarefa | Controle (abre o drawer do Touchpad em 1 toque)
+ * - Botão único centralizado de Controle (abre o drawer do Touchpad em 1 toque)
  * - Mede dinamicamente sua altura via ResizeObserver para padding exato sem cortes
  */
 export default function BottomDock({
   page,
   hasRunningGame,
   drawerState = "collapsed",
-  onBack,
-  onHome,
-  onMultitask,
   onOpenRemote,
   onPullMove,
   onPullEnd,
@@ -187,78 +164,30 @@ export default function BottomDock({
     }
   }
 
-  const isHome = page === "library" && drawerState === "collapsed";
   const isRemoteActive = drawerState !== "collapsed" || page === "remote";
 
   return (
     <nav
       ref={dockRef}
-      className="dock lg-bottom-nav lg-bottom-nav--pullable"
-      aria-label="Navegação inferior e acesso ao controle remoto"
+      className="dock lg-bottom-nav lg-bottom-nav--pullable lg-bottom-nav--single"
+      aria-label="Acesso ao controle remoto"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={finishPull}
       onPointerCancel={finishPull}
       onClickCapture={handleClickCapture}
     >
-      {/* Alça de puxada para cima (idêntica ao quadro 00:03 do LG ThinQ) */}
+      {/* Alça de puxada para cima */}
       <div className="lg-bottom-nav__pull-bar" aria-hidden="true">
         <span className="lg-bottom-nav__grabber" />
       </div>
 
-      <div className="lg-bottom-nav__grid lg-bottom-nav__grid--4">
+      <div className="lg-bottom-nav__single-center">
         <button
           type="button"
-          className="lg-bottom-nav__item"
-          onClick={() => {
-            haptic.tap();
-            onBack?.();
-          }}
-          aria-label="Voltar"
-        >
-          <span className="lg-bottom-nav__icon">
-            <ArrowLeft size={20} strokeWidth={1.9} aria-hidden="true" />
-          </span>
-          <span className="lg-bottom-nav__label">Voltar</span>
-        </button>
-
-        <button
-          type="button"
-          className={`lg-bottom-nav__item${isHome ? " is-active" : ""}`}
-          onClick={() => {
-            haptic.tap();
-            onHome?.();
-          }}
-          aria-label="Início"
-          aria-current={isHome ? "page" : undefined}
-        >
-          <span className="lg-bottom-nav__icon">
-            <Home size={20} strokeWidth={isHome ? 2.2 : 1.9} aria-hidden="true" />
-          </span>
-          <span className="lg-bottom-nav__label">Início</span>
-        </button>
-
-        <button
-          type="button"
-          className={`lg-bottom-nav__item${page !== "library" && !isRemoteActive ? " is-active" : ""}`}
-          onClick={() => {
-            haptic.tap();
-            onMultitask?.();
-          }}
-          aria-label="Multitarefa e alternância de abas"
-        >
-          <span className="lg-bottom-nav__icon">
-            <MultitaskIcon size={19} />
-            {hasRunningGame && (
-              <span className="tabbar__live" aria-label="Jogo em execução" />
-            )}
-          </span>
-          <span className="lg-bottom-nav__label">Multitarefa</span>
-        </button>
-
-        <button
-          type="button"
-          className={`lg-bottom-nav__item lg-bottom-nav__item--remote${isRemoteActive ? " is-active" : ""}`}
+          className={`lg-bottom-nav__item lg-bottom-nav__item--remote lg-bottom-nav__item--single-control${
+            isRemoteActive ? " is-active" : ""
+          }`}
           onClick={() => {
             haptic.select();
             onOpenRemote?.();
@@ -267,7 +196,10 @@ export default function BottomDock({
           title="Toque ou deslize para cima para abrir o Touchpad"
         >
           <span className="lg-bottom-nav__icon">
-            <RemoteMiniIcon size={19} />
+            <RemoteMiniIcon size={21} />
+            {hasRunningGame && (
+              <span className="tabbar__live" aria-label="Jogo em execução" />
+            )}
           </span>
           <span className="lg-bottom-nav__label">Controle</span>
         </button>

@@ -6,17 +6,17 @@
 :root {
   color-scheme: dark;
 
-  /* Base High-Contrast Charcoal (Estilo Controle LG + GameLauncher) */
-  --bg-app: #111214;
-  --bg-surface: #18191c;
-  --bg-card: #1b1d21;
-  --bg-card-hover: #222428;
-  --bg-card-active: #272a30;
-  --bg-elevated: #1c1e22;
-  --bg-input: #141619;
-  --bg-carousel: #2c2f34;
-  --bg-shortcut-tile: #181a1e;
-  --bg-pill-dark: #0a0b0d;
+  /* Base AMOLED Pure Black */
+  --bg-app: #000000;
+  --bg-surface: #0a0a0c;
+  --bg-card: #121316;
+  --bg-card-hover: #18191d;
+  --bg-card-active: #1f2126;
+  --bg-elevated: #131417;
+  --bg-input: #0c0d0f;
+  --bg-carousel: #16181c;
+  --bg-shortcut-tile: #101114;
+  --bg-pill-dark: #000000;
 
   /* Bordas Sutis e Limpas */
   --border-subtle: #262930;
