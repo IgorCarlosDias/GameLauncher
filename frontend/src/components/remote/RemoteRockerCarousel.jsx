@@ -29,6 +29,9 @@ const SLIDE_LABELS = [
   "Sistema & Telemetria",
 ];
 
+// Passo de rolagem do rocker PG reduzido em 30% (140 -> 98) para controle mais preciso
+const PG_SCROLL_STEP = 98;
+
 function HardwarePipsMini() {
   return (
     <span className="gl-hardware-pips" aria-hidden="true">
@@ -129,13 +132,13 @@ export default function RemoteRockerCarousel({
     keepAliveMs: 110,
     onDown: () => {
       haptic.tap();
-      onScrollStep?.(140);
+      onScrollStep?.(PG_SCROLL_STEP);
     },
-    onKeepAlive: () => onScrollStep?.(140),
+    onKeepAlive: () => onScrollStep?.(PG_SCROLL_STEP),
     onUp: () => {},
     onFallbackClick: () => {
       haptic.tap();
-      onScrollStep?.(140);
+      onScrollStep?.(PG_SCROLL_STEP);
     },
   });
 
@@ -145,13 +148,13 @@ export default function RemoteRockerCarousel({
     keepAliveMs: 110,
     onDown: () => {
       haptic.tap();
-      onScrollStep?.(-140);
+      onScrollStep?.(-PG_SCROLL_STEP);
     },
-    onKeepAlive: () => onScrollStep?.(-140),
+    onKeepAlive: () => onScrollStep?.(-PG_SCROLL_STEP),
     onUp: () => {},
     onFallbackClick: () => {
       haptic.tap();
-      onScrollStep?.(-140);
+      onScrollStep?.(-PG_SCROLL_STEP);
     },
   });
 
