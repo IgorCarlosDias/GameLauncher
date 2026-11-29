@@ -14,14 +14,16 @@ const WAKE_TIMEOUT_MS = 90_000;
  * wakeState:       "idle" | "sending" | "waiting" | "success" | "error"
  */
 export function usePcStatus({ toast, onOnline, onMissingWolMac }) {
-  const { connectionState, subscribe, reconnect } = useWebSocket();
+  const { connectionState, subscribe, reconnect, probe } = useWebSocket();
 
   const [status, setStatus] = useState("checking");
   const [info, setInfo] = useState(null);
   const [wakeState, setWakeState] = useState("idle");
+  const [lastLiveAckAt, setLastLiveAckAt] = useState(0);
 
   const statusRef = useRef("checking");
   const wakeStateRef = useRef("idle");
+  const wakeSentAtRef = useRef(0);
   const onOnlineRef = useRef(onOnline);
   const onMissingWolMacRef = useRef(onMissingWolMac);
 
@@ -66,9 +68,9 @@ export function usePcStatus({ toast, onOnline, onMissingWolMac }) {
     }
   }, [connectionState, applyStatus]);
 
-  // Escuta metadados de host vindos dos eventos HOST_STATUS, HEARTBEAT e PONG
+  // Hidrata metadados salvos (sem marcar o PC como online) e escuta pacotes ao vivo
   useEffect(() => {
-    const handleHostData = (payload) => {
+    const applyHostMetadata = (payload) => {
       if (!payload) return;
       if (payload.macAddress) {
         syncLearnedWolConfig({
@@ -87,14 +89,21 @@ export function usePcStatus({ toast, onOnline, onMissingWolMac }) {
           games: payload.games ?? prev?.games,
         }));
       }
+    };
+
+    const handleLiveAck = (payload) => {
+      applyHostMetadata(payload);
+      setLastLiveAckAt(Date.now());
       applyStatus("online");
     };
 
-    const unsubHost = subscribe("HOST_STATUS", handleHostData);
-    const unsubHb = subscribe("HEARTBEAT", handleHostData);
-    const unsubPong = subscribe("PONG", handleHostData);
+    const unsubHydrate = subscribe("HOST_STATUS", applyHostMetadata, { replayLast: true });
+    const unsubHost = subscribe("HOST_STATUS", handleLiveAck, { replayLast: false });
+    const unsubHb = subscribe("HEARTBEAT", handleLiveAck, { replayLast: false });
+    const unsubPong = subscribe("PONG", handleLiveAck, { replayLast: false });
 
     return () => {
+      unsubHydrate();
       unsubHost();
       unsubHb();
       unsubPong();
@@ -102,10 +111,11 @@ export function usePcStatus({ toast, onOnline, onMissingWolMac }) {
   }, [subscribe, applyStatus]);
 
   // Durante aguardo de Wake-on-LAN, acelera tentativas de reconexão do WebSocket
+  // e exige resposta ao vivo posterior ao envio para evitar falso positivo em socket zumbi
   useEffect(() => {
     if (wakeState !== "waiting") return undefined;
 
-    if (status === "online") {
+    if (status === "online" && lastLiveAckAt >= wakeSentAtRef.current) {
       setWakeState("success");
       haptic.success();
       toast.show("PC ligado e pronto!", "success");
@@ -125,7 +135,7 @@ export function usePcStatus({ toast, onOnline, onMissingWolMac }) {
       clearInterval(retryInterval);
       clearTimeout(timeout);
     };
-  }, [wakeState, status, reconnect, toast]);
+  }, [wakeState, status, lastLiveAckAt, reconnect, toast]);
 
   useEffect(() => {
     if (wakeState === "success" || wakeState === "error") {
@@ -139,16 +149,11 @@ export function usePcStatus({ toast, onOnline, onMissingWolMac }) {
     const current = wakeStateRef.current;
     if (current === "sending" || current === "waiting") return;
 
-    if (statusRef.current === "online") {
-      haptic.tap();
-      toast.show("O PC já está online.", "info");
-      return;
-    }
-
     haptic.confirm();
     setWakeState("sending");
     try {
       const result = await triggerWakeOnLan();
+      wakeSentAtRef.current = Date.now();
       setWakeState("waiting");
       toast.show(
         result?.mode === "native_udp"
@@ -156,6 +161,9 @@ export function usePcStatus({ toast, onOnline, onMissingWolMac }) {
           : "Wake-on-LAN enviado. Aguardando o PC ligar…",
         "info"
       );
+      if (statusRef.current === "online") {
+        probe(2000);
+      }
     } catch (err) {
       if (err?.code === "MISSING_WOL_MAC") {
         setWakeState("idle");
@@ -168,16 +176,19 @@ export function usePcStatus({ toast, onOnline, onMissingWolMac }) {
       haptic.warn();
       toast.show(errorMessage(err, err?.message || "Falha ao enviar Wake-on-LAN"), "error");
     }
-  }, [toast]);
+  }, [toast, probe]);
 
   return {
     status,
     connectionState,
     online: status === "online",
     offline: status === "offline",
+    checking: status === "checking",
+    waking: wakeState === "sending" || wakeState === "waiting",
     info,
     wakeState,
     wake,
     recheck: reconnect,
+    probe,
   };
 }

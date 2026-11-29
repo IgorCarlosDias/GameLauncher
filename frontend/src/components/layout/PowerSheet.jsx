@@ -120,6 +120,7 @@ export default function PowerSheet({
   const [previewNowMs, setPreviewNowMs] = useState(() => Date.now());
 
   const pcOnline = Boolean(pc?.online);
+  const pcProbe = pc?.probe;
   const wakeState = pc?.wakeState || "idle";
   const isWaking = wakeState === "sending" || wakeState === "waiting";
 
@@ -132,6 +133,12 @@ export default function PowerSheet({
       setSubmitAttempted(false);
     }
   }
+
+  useEffect(() => {
+    if (open) {
+      pcProbe?.();
+    }
+  }, [open, pcProbe]);
 
   useEffect(() => {
     if (!open || pending !== "sleep_timer") return undefined;
@@ -231,12 +238,12 @@ export default function PowerSheet({
         <div className="power-list">
           {Object.entries(ACTIONS).map(([id, { label, hint, Icon, tone, requiresOnline }]) => {
             const isWakeItem = id === "wake";
-            const disabled = isWakeItem ? pcOnline || isWaking : requiresOnline && !pcOnline;
+            const disabled = isWakeItem ? isWaking : requiresOnline && !pcOnline;
             const itemHint = isWakeItem
-              ? pcOnline
-                ? "O computador já está ligado"
-                : isWaking
+              ? isWaking
                 ? "Magic Packet enviado, aguardando resposta…"
+                : pcOnline
+                ? "Enviar Magic Packet mesmo assim (útil se o PC estiver hibernado)"
                 : hint
               : !pcOnline
               ? "Disponível apenas com o PC ligado"

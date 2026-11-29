@@ -26,7 +26,7 @@ function normalizeSchedule(rawSchedule, nowMs = Date.now()) {
 
 /** Energia do PC (suspender / sleep programado / desligar / reiniciar / cancelar). */
 export function usePower({ toast, enabled = true }) {
-  const { subscribe } = useWebSocket();
+  const { subscribe, probe } = useWebSocket();
   const [schedule, setSchedule] = useState(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
@@ -82,6 +82,7 @@ export function usePower({ toast, enabled = true }) {
         const sec = res?.timerSec || payload?.delaySeconds || 30;
         if (action === "sleep") {
           toast.show("PC entrando em suspensão…", "info");
+          setTimeout(() => probe(2500), 2000);
         } else if (action === "sleep_timer") {
           const next = res?.schedule || {
             active: true,
@@ -117,7 +118,7 @@ export function usePower({ toast, enabled = true }) {
         setBusy(false);
       }
     },
-    [toast, applySchedule]
+    [toast, applySchedule, probe]
   );
 
   return {
