@@ -118,7 +118,7 @@ jobs:
         run: ./.github/scripts/package-release.ps1 -Version "${{ needs.build-apk.outputs.tag_name }}"
 
       - name: 📥 Download Android APK Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: android-release-apk
           path: dist-apk
