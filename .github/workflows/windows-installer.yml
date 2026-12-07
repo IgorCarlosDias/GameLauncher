@@ -46,6 +46,9 @@ jobs:
 
       - name: "🏗️ Build Windows Installer (.exe)"
         shell: powershell
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
           .\scripts\build-windows-installer.ps1
 

@@ -35,11 +35,15 @@ npx supabase db push
 
 ---
 
-## 3. Deploy das Edge Functions (Steam OpenID + Código de 6 Dígitos)
+## 3. Deploy das Edge Functions (Steam OpenID + Steam Proxy + Código de 6 Dígitos)
 
 ```powershell
+# Configure a STEAM_API_KEY unificada do servidor (somente leitura, nunca vai para o APK)
+npx supabase secrets set STEAM_API_KEY=<SUA_STEAM_WEB_API_KEY>
+
 npx supabase functions deploy auth-steam --no-verify-jwt
 npx supabase functions deploy host-pairing --no-verify-jwt
+npx supabase functions deploy steam-proxy
 ```
 
 > As variáveis `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` são injetadas automaticamente pelo Supabase nas Edge Functions.

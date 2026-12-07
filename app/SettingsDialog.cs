@@ -14,7 +14,7 @@ namespace GameLauncher
         private readonly FlatButton[] tabs = new FlatButton[4];
 
         private InputBox ip, frontendPort, backendPort, gameFolder, token;
-        private InputBox steamGridDb, steamApi, steamUser, supabaseUrl, supabaseKey, supabaseEmail, supabasePassword;
+        private InputBox steamApi, steamUser, supabaseUrl, supabaseKey, supabaseEmail, supabasePassword;
         private ToggleSwitch swFirewall, swAutoStart, swShortcut;
         private Label lblNodeStatus, lblNpmStatus, lblModulesStatus;
         private FlatButton btnInstallNode, btnInstallNpm, btnRecheck;
@@ -131,13 +131,12 @@ namespace GameLauncher
 
         private void BuildKeysPage(Panel page)
         {
-            steamGridDb = AddField(page, "SteamGridDB API Key", 0, 0, 456, server.Env.Get("STEAMGRIDDB_KEY", ""));
-            steamApi = AddField(page, "Steam Web API Key", 0, 60, 456, server.Env.Get("STEAM_API_KEY", ""));
-            steamUser = AddField(page, "Steam User ID64", 0, 120, 456, server.Env.Get("STEAM_USER_ID", ""));
-            supabaseUrl = AddField(page, "Supabase URL", 0, 180, 456, server.Env.Get("SUPABASE_URL", ""));
-            supabaseKey = AddField(page, "Supabase Key", 0, 240, 456, server.Env.Get("SUPABASE_KEY", ""));
-            supabaseEmail = AddField(page, "Supabase E-mail", 0, 300, 222, server.Env.Get("SUPABASE_EMAIL", ""));
-            supabasePassword = AddField(page, "Supabase Senha", 234, 300, 222, server.Env.Get("SUPABASE_PASSWORD", ""));
+            steamApi = AddField(page, "Steam Web API Key", 0, 0, 456, server.Env.Get("STEAM_API_KEY", ""));
+            steamUser = AddField(page, "Steam User ID64", 0, 60, 456, server.Env.Get("STEAM_USER_ID", ""));
+            supabaseUrl = AddField(page, "Supabase URL", 0, 120, 456, server.Env.Get("SUPABASE_URL", ""));
+            supabaseKey = AddField(page, "Supabase Key", 0, 180, 456, server.Env.Get("SUPABASE_KEY", ""));
+            supabaseEmail = AddField(page, "Supabase E-mail", 0, 240, 222, server.Env.Get("SUPABASE_EMAIL", ""));
+            supabasePassword = AddField(page, "Supabase Senha", 234, 240, 222, server.Env.Get("SUPABASE_PASSWORD", ""));
             supabasePassword.Box.UseSystemPasswordChar = true;
         }
 
@@ -414,7 +413,7 @@ namespace GameLauncher
             {
                 ServerIp = ip.Text, FrontendPort = fe.ToString(), BackendPort = be.ToString(),
                 GameFolder = gameFolder.Text, ApiToken = token.Text,
-                SteamGridDbKey = steamGridDb.Text, SteamApiKey = steamApi.Text, SteamUserId = steamUser.Text,
+                SteamApiKey = steamApi.Text, SteamUserId = steamUser.Text,
                 SupabaseUrl = supabaseUrl.Text, SupabaseKey = supabaseKey.Text,
                 SupabaseEmail = supabaseEmail.Text, SupabasePassword = supabasePassword.Text
             };

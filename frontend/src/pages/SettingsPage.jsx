@@ -28,7 +28,13 @@ import {
   Zap,
 } from "lucide-react";
 import { getServerConfig, isNativeApp, setApiToken } from "../api";
-import { deleteCloudAccount, isCloudAuthConfigured } from "../lib/supabaseCloud";
+import {
+  deleteCloudAccount,
+  getUserProfile,
+  isCloudAuthConfigured,
+  signInWithSteam,
+  syncSteamProfile,
+} from "../lib/supabaseCloud";
 import { formatMacInput, getWolConfig, syncLearnedWolConfig } from "../lib/wol";
 
 const SETTINGS_TABS = [
@@ -54,6 +60,13 @@ export default function SettingsPage({
   );
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [cloudProfile, setCloudProfile] = useState(null);
+  const [syncingSteamProfile, setSyncingSteamProfile] = useState(false);
+
+  useEffect(() => {
+    if (!isCloudAuthConfigured) return;
+    getUserProfile().then((p) => setCloudProfile(p)).catch(() => {});
+  }, []);
 
   // Estados de visualização de senhas/chaves
   const [showSteamKey, setShowSteamKey] = useState(false);
@@ -569,150 +582,66 @@ export default function SettingsPage({
                   <div className="section-card-header">
                     <div className="section-card-title-row">
                       <Gamepad2 size={17} className="section-icon section-icon--nav" aria-hidden="true" />
-                      <h3>Credenciais Steam Web API</h3>
+                      <h3>Conta Steam Vinculada</h3>
                     </div>
                     <p>
-                      Importe conquistas oficiais, ícones e status de desbloqueio da sua conta Steam.
+                      Ao entrar com sua conta Steam, seu SteamID64 é vinculado automaticamente ao seu perfil independente — sem precisar configurar API Key manualmente.
                     </p>
                   </div>
 
                   <div className="settings-info-box">
                     <Info size={16} className="info-icon" aria-hidden="true" />
                     <div>
-                      <strong>Perfil público necessário:</strong> Informe sua{" "}
-                      <strong>Steam Web API Key</strong> gratuita e mantenha os detalhes de jogos
-                      definidos como <strong>Públicos</strong> na Steam.
-                    </div>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label" htmlFor="steamApiKey">
-                      Chave da Steam Web API (STEAM_API_KEY)
-                    </label>
-                    <div className="input-with-actions">
-                      <input
-                        id="steamApiKey"
-                        type={showSteamKey ? "text" : "password"}
-                        className="form-control"
-                        placeholder={
-                          secretsMeta.hasSteamApiKey
-                            ? `Salva: ${secretsMeta.steamApiKeyHint} (digite para alterar)`
-                            : "Cole sua chave da Steam Web API..."
-                        }
-                        value={form.steamApiKey}
-                        onChange={(e) =>
-                          setForm((prev) => ({ ...prev, steamApiKey: e.target.value }))
-                        }
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-icon-only"
-                        onClick={() => setShowSteamKey(!showSteamKey)}
-                        title={showSteamKey ? "Ocultar chave" : "Mostrar chave"}
-                        aria-label={showSteamKey ? "Ocultar chave" : "Mostrar chave"}
-                      >
-                        {showSteamKey ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-nav-soft"
-                        onClick={testSteamKey}
-                        disabled={testingSteamKey}
-                      >
-                        {testingSteamKey ? "Testando..." : "Testar"}
-                      </button>
-                    </div>
-
-                    <div className="form-help-row">
-                      <span className="form-help">
-                        Obtenha em:{" "}
-                        <a
-                          href="https://steamcommunity.com/dev/apikey"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="settings-link"
-                        >
-                          steamcommunity.com/dev/apikey <ExternalLink size={11} />
-                        </a>
-                      </span>
-                      {secretsMeta.hasSteamApiKey && (
-                        <span className="badge-status success">
-                          <Check size={12} /> Configurada
-                        </span>
+                      {cloudProfile?.steam_id64 ? (
+                        <>
+                          <strong>Steam vinculada:</strong>{" "}
+                          {cloudProfile.display_name || "Jogador"} (<code>{cloudProfile.steam_id64}</code>)
+                        </>
+                      ) : (
+                        <>
+                          <strong>Perfil público necessário:</strong> Vincule sua conta Steam para sincronizar conquistas e tempo de jogo automaticamente.
+                        </>
                       )}
                     </div>
-
-                    {steamKeyTestResult && (
-                      <div
-                        className={`test-result-box ${
-                          steamKeyTestResult.valid ? "success" : "error"
-                        }`}
-                      >
-                        {steamKeyTestResult.valid ? <Check size={15} /> : <X size={15} />}
-                        <div>
-                          <strong>{steamKeyTestResult.message}</strong>
-                          {steamKeyTestResult.playerCheck && (
-                            <p className="test-result-sub">
-                              {steamKeyTestResult.playerCheck.message}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </section>
-
-                <section className="settings-section-card">
-                  <div className="section-card-header">
-                    <div className="section-card-title-row">
-                      <Trophy size={17} className="section-icon section-icon--audio" aria-hidden="true" />
-                      <h3>Identificação & Sincronização</h3>
-                    </div>
-                    <p>Vincule seu SteamID64 e atualize troféus de toda a biblioteca.</p>
                   </div>
 
-                  <div className="form-group">
-                    <label className="form-label" htmlFor="steamUserId">
-                      SteamID64 do Jogador (STEAM_USER_ID)
-                    </label>
-                    <div className="input-with-actions">
-                      <input
-                        id="steamUserId"
-                        type="text"
-                        className="form-control"
-                        placeholder="Ex: 76561198230860248"
-                        value={form.steamUserId}
-                        onChange={(e) =>
-                          setForm((prev) => ({ ...prev, steamUserId: e.target.value }))
+                  <div className="settings-inline-actions" style={{ marginBottom: "1rem" }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        try {
+                          signInWithSteam();
+                        } catch (err) {
+                          showToast?.(err?.message || "Configure o Supabase Cloud para vincular a Steam.", "info");
                         }
-                      />
+                      }}
+                    >
+                      <Gamepad2 size={15} />
+                      <span>{cloudProfile?.steam_id64 ? "Trocar Conta Steam" : "Vincular Conta Steam"}</span>
+                    </button>
+
+                    {cloudProfile?.steam_id64 && (
                       <button
                         type="button"
                         className="btn btn-secondary"
-                        onClick={detectSteamLocal}
-                        disabled={detectingSteamUser}
-                        title="Detecta a instalação da Steam e usuário ativo no seu computador"
+                        disabled={syncingSteamProfile}
+                        onClick={async () => {
+                          setSyncingSteamProfile(true);
+                          try {
+                            const res = await syncSteamProfile();
+                            if (res?.profile) setCloudProfile((prev) => ({ ...prev, ...res.profile }));
+                            showToast?.("Perfil Steam sincronizado!", "success");
+                          } catch (err) {
+                            showToast?.(err?.message || "Erro ao sincronizar perfil Steam.", "error");
+                          } finally {
+                            setSyncingSteamProfile(false);
+                          }
+                        }}
                       >
-                        {detectingSteamUser ? (
-                          <Loader2 size={15} className="spin" />
-                        ) : (
-                          <Search size={15} />
-                        )}
-                        <span>{detectingSteamUser ? "Buscando..." : "Detectar"}</span>
+                        <RefreshCw size={15} className={syncingSteamProfile ? "spin" : ""} />
+                        <span>Sincronizar Perfil</span>
                       </button>
-                    </div>
-
-                    {detectedSteamData && (
-                      <div className="steam-detected-box">
-                        <small>
-                          Steam em <code>{detectedSteamData.steamPath || "Caminho padrão"}</code>
-                          {detectedSteamData.accountId && (
-                            <>
-                              {" · "}Conta ativa: <strong>{detectedSteamData.accountId}</strong>
-                            </>
-                          )}
-                        </small>
-                      </div>
                     )}
                   </div>
 
@@ -729,10 +658,7 @@ export default function SettingsPage({
                       type="button"
                       className="btn btn-primary"
                       onClick={syncAllAchievements}
-                      disabled={
-                        syncingAllAchievements ||
-                        (!secretsMeta.hasSteamApiKey && !form.steamApiKey)
-                      }
+                      disabled={syncingAllAchievements}
                     >
                       {syncingAllAchievements ? (
                         <Loader2 size={15} className="spin" />

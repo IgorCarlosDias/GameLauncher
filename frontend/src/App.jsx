@@ -23,6 +23,7 @@ import ShutdownBanner from "./components/layout/ShutdownBanner";
 import UpdateSheet from "./components/layout/UpdateSheet";
 import SphericalNotification from "./components/notifications/SphericalNotification";
 import AuthModal from "./components/auth/AuthModal";
+import LoginScreen from "./components/auth/LoginScreen";
 import Sheet from "./components/ui/Sheet";
 import RemoteTypeCard from "./components/remote/RemoteTypeCard";
 import RemoteDrawer from "./components/remote/RemoteDrawer";
@@ -46,6 +47,7 @@ import {
 } from "./api";
 import { formatPlayTimeDetailed } from "./lib/format";
 import { haptic } from "./lib/haptics";
+import { getCloudSession, supabase } from "./lib/supabaseCloud";
 
 function GameLauncherApp() {
   const toast = useToast();
@@ -570,6 +572,59 @@ function GameLauncherApp() {
 }
 
 export default function App() {
+  const [cloudReady, setCloudReady] = useState(!supabase);
+  const [cloudSession, setCloudSession] = useState(null);
+  const [localBypass, setLocalBypass] = useState(() => {
+    try {
+      return window.localStorage.getItem("gl_local_mode_bypass") === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if (!supabase) return undefined;
+    let active = true;
+    getCloudSession()
+      .then((s) => {
+        if (active) {
+          setCloudSession(s);
+          setCloudReady(true);
+        }
+      })
+      .catch(() => {
+        if (active) setCloudReady(true);
+      });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (active) setCloudSession(nextSession || null);
+    });
+
+    return () => {
+      active = false;
+      sub?.subscription?.unsubscribe();
+    };
+  }, []);
+
+  if (!cloudReady) {
+    return null;
+  }
+
+  if (!cloudSession && !localBypass) {
+    return (
+      <ToastProvider>
+        <LoginScreen
+          onSkipLocal={() => {
+            try {
+              window.localStorage.setItem("gl_local_mode_bypass", "1");
+            } catch {}
+            setLocalBypass(true);
+          }}
+        />
+      </ToastProvider>
+    );
+  }
+
   return (
     <ToastProvider>
       <GameLauncherApp />

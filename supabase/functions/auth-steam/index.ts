@@ -16,7 +16,10 @@ function isAllowedRedirect(urlStr: string): boolean {
     return (
       u.protocol === "com.gamelauncher.app:" ||
       u.hostname === "localhost" ||
-      u.hostname === "127.0.0.1"
+      u.hostname === "127.0.0.1" ||
+      /^192\.168\.\d{1,3}\.\d{1,3}$/.test(u.hostname) ||
+      /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(u.hostname) ||
+      /^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(u.hostname)
     );
   } catch {
     return false;

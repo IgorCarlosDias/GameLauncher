@@ -93,6 +93,54 @@ export async function deleteCloudAccount() {
   await supabase.auth.signOut();
 }
 
+export async function getUserProfile() {
+  if (!supabase) return null;
+  const session = await getCloudSession();
+  if (!session?.user?.id) return null;
+  const { data } = await supabase
+    .from("profiles")
+    .select("user_id, display_name, avatar_url, steam_id64")
+    .eq("user_id", session.user.id)
+    .maybeSingle();
+  return data || null;
+}
+
+async function callSteamProxy(body) {
+  if (!supabase || !SUPABASE_URL) {
+    throw new Error("Supabase Cloud não configurado.");
+  }
+  const session = await getCloudSession();
+  if (!session?.access_token) {
+    throw new Error("Faça login com Google ou Steam primeiro.");
+  }
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/steam-proxy`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Erro HTTP ${res.status} no steam-proxy`);
+  }
+  return data;
+}
+
+export async function syncSteamProfile() {
+  return callSteamProxy({ action: "profile" });
+}
+
+export async function fetchSteamOwnedGames() {
+  return callSteamProxy({ action: "owned_games" });
+}
+
+export async function fetchSteamAchievements(appid) {
+  return callSteamProxy({ action: "achievements", appid });
+}
+
 export function isHostOnlineRecently(lastSeenAt, thresholdMs = 90 * 1000) {
   if (!lastSeenAt) return false;
   const diff = Date.now() - new Date(lastSeenAt).getTime();
