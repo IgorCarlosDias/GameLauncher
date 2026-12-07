@@ -1,4 +1,4 @@
-# Compila os binários nativos C# usando o csc.exe do Windows (.NET Framework 4.x).
+﻿# Compila os binários nativos C# usando o csc.exe do Windows (.NET Framework 4.x).
 #   .\build.ps1                      -> GameLauncher.exe (app\*.cs)         [padrão]
 #   .\build.ps1 -Target SysControl   -> backend\syscontrol.exe (backend\syscontrol.cs)
 #   .\build.ps1 -Target All          -> ambos
@@ -58,6 +58,7 @@ if ($Target -in @("SysControl", "All")) {
 
     $cscArgs = @(
         "/nologo", "/target:exe", "/optimize+", "/codepage:65001", "/utf8output",
+        "/r:System.Drawing.dll",
         "/out:`"$scOut`"",
         "`"$(Join-Path $root 'backend\syscontrol.cs')`""
     )

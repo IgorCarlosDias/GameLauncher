@@ -179,6 +179,21 @@ namespace SysControl {
         [DllImport("user32.dll")]
         public static extern bool GetCursorPos(out POINT lpPoint);
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern uint PrivateExtractIcons(
+            string szFileName,
+            int nIconIndex,
+            int cxIcon,
+            int cyIcon,
+            IntPtr[] phicon,
+            uint[] piconid,
+            uint nIcons,
+            uint flags
+        );
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool DestroyIcon(IntPtr hIcon);
+
         [DllImport("user32.dll")]
         public static extern bool SetCursorPos(int X, int Y);
 
@@ -1360,6 +1375,63 @@ namespace SysControl {
                             }
                         } catch {
                             Console.WriteLine("{}");
+                        }
+                    }
+                    break;
+                case "extracticonb64":
+                    if (args.Length > 2) {
+                        try {
+                            string srcPath = Encoding.UTF8.GetString(Convert.FromBase64String(args[1]));
+                            string outPath = Encoding.UTF8.GetString(Convert.FromBase64String(args[2]));
+                            int iconIndex = 0;
+                            if (args.Length > 3) int.TryParse(args[3], out iconIndex);
+
+                            // Remove sufixo ",0" caso venha de IconLocation
+                            int commaIdx = srcPath.LastIndexOf(',');
+                            if (commaIdx > 0) {
+                                int parsedIdx;
+                                if (int.TryParse(srcPath.Substring(commaIdx + 1).Trim(), out parsedIdx)) {
+                                    iconIndex = parsedIdx;
+                                    srcPath = srcPath.Substring(0, commaIdx).Trim();
+                                }
+                            }
+                            srcPath = Environment.ExpandEnvironmentVariables(srcPath.Trim('"'));
+
+                            if (!File.Exists(srcPath)) {
+                                Console.WriteLine("ERR");
+                                break;
+                            }
+
+                            bool saved = false;
+                            IntPtr[] handles = new IntPtr[1];
+                            uint[] ids = new uint[1];
+                            uint extracted = PrivateExtractIcons(srcPath, iconIndex, 256, 256, handles, ids, 1, 0);
+                            if (extracted > 0 && handles[0] != IntPtr.Zero) {
+                                try {
+                                    using (var ico = System.Drawing.Icon.FromHandle(handles[0]))
+                                    using (var bmp = ico.ToBitmap()) {
+                                        bmp.Save(outPath, System.Drawing.Imaging.ImageFormat.Png);
+                                        saved = true;
+                                    }
+                                } finally {
+                                    DestroyIcon(handles[0]);
+                                }
+                            }
+
+                            if (!saved) {
+                                using (var ico = System.Drawing.Icon.ExtractAssociatedIcon(srcPath)) {
+                                    if (ico != null) {
+                                        using (var bmp = ico.ToBitmap()) {
+                                            bmp.Save(outPath, System.Drawing.Imaging.ImageFormat.Png);
+                                            saved = true;
+                                        }
+                                    }
+                                }
+                            }
+
+                            Console.WriteLine(saved ? "OK" : "ERR");
+                        } catch {
+                            Console.WriteLine("ERR");
                         }
                     }
                     break;

@@ -39,6 +39,7 @@ async function probeHost(ip, port, signal) {
       hostname: data.hostname || ip,
       version: data.version || "",
       requiresAuth: Boolean(data.requiresAuth),
+      localToken: data.localToken || "",
       wol: data.wol || null,
     };
   } catch {

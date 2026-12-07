@@ -87,15 +87,12 @@ begin
   HostConfigPage := CreateInputQueryPage(
     wpSelectTasks,
     'Configuração do Servidor Host',
-    'Defina a pasta dos seus jogos e (opcionalmente) a chave do SteamGridDB.',
-    'Essas configurações ficam salvas no servidor PC Host e não precisam ser repetidas no aplicativo.'
+    'Defina a pasta onde ficam seus jogos no computador.',
+    'Os ícones dos jogos são extraídos automaticamente dos executáveis e atalhos dessa pasta.'
   );
 
   HostConfigPage.Add('Pasta de Jogos (ex: C:\Games ou D:\Jogos):', False);
-  HostConfigPage.Add('Chave API do SteamGridDB (opcional, para capas automáticas):', False);
-
   HostConfigPage.Values[0] := 'C:\Games';
-  HostConfigPage.Values[1] := '';
 
   // Botão "Procurar..." ao lado do campo de Pasta de Jogos
   BrowseGamesBtn := TNewButton.Create(HostConfigPage);
@@ -109,20 +106,18 @@ begin
   BrowseGamesBtn.OnClick := @BrowseGamesFolderClick;
 end;
 
-procedure WriteEnvFile(const FilePath, GameFolder, SteamGridKey: String);
+procedure WriteEnvFile(const FilePath, GameFolder: String);
 var
-  Lines: TArrayOfString;
   Content: String;
 begin
-  // Não sobrescreve .env existente em reinstalações se ambos os campos vierem vazios
-  if FileExists(FilePath) and (Trim(GameFolder) = '') and (Trim(SteamGridKey) = '') then
+  // Não sobrescreve .env existente em reinstalações se o campo vier vazio
+  if FileExists(FilePath) and (Trim(GameFolder) = '') then
     Exit;
 
   Content :=
     'PORT=3060' + #13#10 +
     'FRONTEND_PORT=8060' + #13#10 +
-    'GAME_FOLDER=' + Trim(GameFolder) + #13#10 +
-    'STEAMGRIDDB_KEY=' + Trim(SteamGridKey) + #13#10;
+    'GAME_FOLDER=' + Trim(GameFolder) + #13#10;
 
   SaveStringToFile(FilePath, Content, False);
 end;
@@ -134,7 +129,7 @@ begin
   if CurStep = ssPostInstall then
   begin
     AppDir := ExpandConstant('{app}');
-    WriteEnvFile(AppDir + '\.env', HostConfigPage.Values[0], HostConfigPage.Values[1]);
-    WriteEnvFile(AppDir + '\backend\.env', HostConfigPage.Values[0], HostConfigPage.Values[1]);
+    WriteEnvFile(AppDir + '\.env', HostConfigPage.Values[0]);
+    WriteEnvFile(AppDir + '\backend\.env', HostConfigPage.Values[0]);
   end;
 end;

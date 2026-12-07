@@ -339,6 +339,7 @@ app.get("/discover", (req, res) => {
       port: PORT,
       version: pkgVersion,
       requiresAuth: Boolean(API_TOKEN),
+      localToken: API_TOKEN || hostPairingManager.getLocalSecret(),
       wol: getHostWolInfo(),
       serverIp: SERVER_IP,
     })
@@ -554,6 +555,55 @@ function scanFolder(folder) {
 // DOWNLOAD CAPA
 // =========================
 // sanitizeCoverName / buildSafeCoverUrl / ALLOWED_COVER_HOSTS: ver lib/utils.js
+
+async function extractGameIcon(gameName, sourceCandidates = []) {
+  const baseSlug = sanitizeCoverName(gameName);
+  const fileName = `${baseSlug}-icon.png`;
+  const outPath = path.join(COVER_FOLDER, fileName);
+
+  if (fs.existsSync(outPath)) {
+    return fileName;
+  }
+
+  const expandedSources = [];
+  for (const raw of sourceCandidates) {
+    if (!raw || typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+
+    if (trimmed.toLowerCase().endsWith(".lnk") && fs.existsSync(trimmed)) {
+      try {
+        const sc = await resolveShortcut(trimmed);
+        if (sc?.icon) expandedSources.push(sc.icon);
+        if (sc?.target) expandedSources.push(sc.target);
+      } catch {}
+    } else if (trimmed.toLowerCase().endsWith(".url") && fs.existsSync(trimmed)) {
+      try {
+        const content = fs.readFileSync(trimmed, "utf8");
+        const iconMatch = content.match(/^IconFile\s*=\s*(.+)$/im);
+        if (iconMatch && iconMatch[1]) {
+          expandedSources.push(iconMatch[1].trim());
+        }
+      } catch {}
+    }
+
+    expandedSources.push(trimmed);
+  }
+
+  const outB64 = Buffer.from(outPath, "utf8").toString("base64");
+  for (const src of expandedSources) {
+    try {
+      const srcB64 = Buffer.from(src, "utf8").toString("base64");
+      const result = await runSysControl("extracticonb64", srcB64, outB64);
+      if (String(result || "").trim() === "OK" && fs.existsSync(outPath)) {
+        console.log(`Ícone extraído: ${gameName} (${fileName})`);
+        return fileName;
+      }
+    } catch {}
+  }
+
+  return null;
+}
 
 async function downloadCover(gameName, customImageUrl = null, forceOverwrite = false) {
   const baseSlug = sanitizeCoverName(gameName);
@@ -1992,9 +2042,17 @@ async function loadGames() {
       const searchTitle = dbRow?.custom_name || rawName;
       let cover = dbRow?.cover;
 
-      // Verifica se o arquivo da capa existe no disco; se não, baixa
-      if (!cover || !fs.existsSync(path.join(COVER_FOLDER, cover))) {
-        cover = await downloadCover(searchTitle);
+      // Extrai o ícone (.ico/.exe) localmente do jogo em vez de usar capas do SteamGridDB
+      const hasValidIcon =
+        cover && cover.endsWith("-icon.png") && fs.existsSync(path.join(COVER_FOLDER, cover));
+      if (!hasValidIcon) {
+        const extracted = await extractGameIcon(searchTitle, [file, resolvedExe]);
+        if (extracted) {
+          cover = extracted;
+          if (dbRow?.id) {
+            await dbRun("UPDATE games SET cover = ? WHERE id = ?", [cover, dbRow.id]);
+          }
+        }
       }
 
       const finalSteamId = dbRow?.steam_id || steamId;

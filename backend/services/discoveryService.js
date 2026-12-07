@@ -4,7 +4,7 @@ const os = require("os");
 const DISCOVERY_UDP_PORT = Number(process.env.DISCOVERY_UDP_PORT || 3061);
 const DISCOVERY_PROBE_PREFIX = "GAMELAUNCHER_DISCOVER";
 
-function buildDiscoveryPayload({ port, version, requiresAuth, wol = {}, serverIp = "" }) {
+function buildDiscoveryPayload({ port, version, requiresAuth, localToken = "", wol = {}, serverIp = "" }) {
   return {
     service: "gamelauncher",
     hostname: os.hostname(),
@@ -12,6 +12,7 @@ function buildDiscoveryPayload({ port, version, requiresAuth, wol = {}, serverIp
     ip: wol?.lanIp || serverIp || "127.0.0.1",
     port: Number(port) || 3060,
     requiresAuth: Boolean(requiresAuth),
+    localToken: String(localToken || ""),
     wol: {
       mac: wol?.mac || "",
       broadcastIp: wol?.broadcastIp || "",

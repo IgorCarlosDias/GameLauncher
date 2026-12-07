@@ -81,18 +81,24 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
   );
 
   const connectToLanServer = useCallback(
-    (srv) => {
+    (srv, { silent = false } = {}) => {
       if (!srv?.ip) return;
-      haptic.confirm();
+      if (!silent) {
+        haptic.confirm();
+      }
       setServerConfig({
         protocol: srv.protocol || "http:",
         host: srv.ip,
         port: String(srv.port || DEFAULT_API_PORT),
       });
+      const token = srv.localToken || "";
+      if (token) {
+        setApiToken(token, { remember: true });
+      }
       if (srv.wol?.mac) {
         syncLearnedWolConfig(srv.wol);
       }
-      onAuthenticated?.({ token: "" });
+      onAuthenticated?.({ token });
     },
     [onAuthenticated]
   );
@@ -145,8 +151,12 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
       if (controller.signal.aborted) return;
 
       setDiscoveredServers(results);
-      if (results.length === 1 && !isCloudAuthConfigured) {
-        connectToLanServer(results[0]);
+      if (
+        results.length === 1 &&
+        !isCloudAuthConfigured &&
+        (!results[0].requiresAuth || Boolean(results[0].localToken))
+      ) {
+        connectToLanServer(results[0], { silent: true });
       } else if (results.length === 0 && !session) {
         setStatusMessage(
           "Nenhum servidor encontrado na rede local. Verifique se o PC está ligado no mesmo Wi-Fi."
@@ -266,7 +276,9 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
         <p className="auth-modal-desc">
           {session
             ? "Escolha seu PC pelo nome ou vincule um novo computador usando o código de 6 dígitos."
-            : "Entre com Google ou Steam para sincronizar seus PCs automaticamente, ou detecte na rede local."}
+            : isCloudAuthConfigured
+              ? "Entre com Google ou Steam para sincronizar seus PCs automaticamente, ou detecte na rede local."
+              : "Detectando automaticamente seu PC Host na rede local."}
         </p>
 
         <div className="auth-modal-form">

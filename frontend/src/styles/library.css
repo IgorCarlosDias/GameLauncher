@@ -671,14 +671,22 @@
   inset: 0;
   width: 100%;
   height: 100%;
+  background: radial-gradient(circle at 50% 38%, rgba(99, 102, 241, 0.16), rgba(15, 23, 42, 0.92) 72%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.15rem 1.15rem 3.4rem;
 }
 
 .game-card__img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  max-width: 128px;
+  max-height: 128px;
+  object-fit: contain;
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.55));
   opacity: 0;
-  transition: opacity 240ms ease;
+  transition: opacity 240ms ease, transform 200ms ease;
 }
 
 .game-card__img.is-loaded {
