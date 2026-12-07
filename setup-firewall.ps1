@@ -16,12 +16,24 @@ Get-NetFirewallRule -DisplayName "GameLauncher*" -ErrorAction SilentlyContinue |
 Write-Host "Criando regra restrita para portas TCP 3060 e 8060..." -ForegroundColor Green
 New-NetFirewallRule `
     -DisplayName "GameLauncher [TCP 3060, 8060 - Sub-rede e Tailscale]" `
-    -Description "Permite acesso ao GameLauncher exclusivamente para rede local 192.168.0.0/24 e VPN Tailscale 100.64.0.0/10." `
+    -Description "Permite acesso ao GameLauncher exclusivamente para rede local (LocalSubnet) e VPN Tailscale 100.64.0.0/10." `
     -Direction Inbound `
     -Action Allow `
     -Protocol TCP `
     -LocalPort 3060, 8060 `
-    -RemoteAddress "192.168.0.0/24", "100.64.0.0/10", "127.0.0.1" `
+    -RemoteAddress "LocalSubnet", "100.64.0.0/10", "127.0.0.1" `
+    -Profile Any `
+    -Enabled True | Out-Null
+
+Write-Host "Criando regra UDP 3061 para descoberta automatica na rede local..." -ForegroundColor Green
+New-NetFirewallRule `
+    -DisplayName "GameLauncher [UDP 3061 - Descoberta Local]" `
+    -Description "Permite descoberta automatica do servidor GameLauncher pelo app na rede local." `
+    -Direction Inbound `
+    -Action Allow `
+    -Protocol UDP `
+    -LocalPort 3061 `
+    -RemoteAddress "LocalSubnet", "127.0.0.1" `
     -Profile Any `
     -Enabled True | Out-Null
 

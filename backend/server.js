@@ -4917,6 +4917,27 @@ server.listen(PORT, "0.0.0.0", () => {
     });
   });
 
+  // Em modo instalado (sem Vite dev server), serve frontend/dist na porta FRONTEND_PORT (8060)
+  const frontendDistDir = path.resolve(__dirname, "../frontend/dist");
+  const frontendIndexHtml = path.join(frontendDistDir, "index.html");
+  const fePortNum = Number(FRONTEND_PORT) || 8060;
+  if (fs.existsSync(frontendIndexHtml) && fePortNum !== Number(PORT)) {
+    const feApp = express();
+    feApp.use(express.static(frontendDistDir));
+    feApp.use((_req, res) => {
+      res.sendFile(frontendIndexHtml);
+    });
+    const feServer = http.createServer(feApp);
+    feServer.on("error", (err) => {
+      if (err.code !== "EADDRINUSE") {
+        console.warn(`[Frontend] Aviso ao servir frontend/dist na porta ${fePortNum}: ${err.message}`);
+      }
+    });
+    feServer.listen(fePortNum, "0.0.0.0", () => {
+      console.log(`[Frontend] Servindo interface web em http://${SERVER_IP}:${fePortNum}`);
+    });
+  }
+
   console.log(`
 =================================
        GameLauncher Server
