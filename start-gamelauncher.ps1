@@ -58,8 +58,30 @@ if (-not $Hidden) {
     Write-Host ""
 }
 
-# Inicia o GameLauncher via npm
-& npm.cmd run dev
+# Prioriza Node.js portatil embutido (quando instalado via GameLauncher-Setup.exe)
+$bundledRuntime = Join-Path $projectDir "runtime"
+$bundledNode = Join-Path $bundledRuntime "node.exe"
+$frontendDistIndex = Join-Path $projectDir "frontend\dist\index.html"
+$backendServerJs = Join-Path $projectDir "backend\server.js"
+
+if (Test-Path $bundledNode) {
+    $env:Path = "$bundledRuntime;$env:Path"
+}
+
+if ((Test-Path $bundledNode) -and (Test-Path $frontendDistIndex) -and (Test-Path $backendServerJs)) {
+    if (-not $Hidden) {
+        Write-Host "Modo instalado detectado (Node.js portatil embutido)." -ForegroundColor Cyan
+    }
+    Push-Location (Join-Path $projectDir "backend")
+    try {
+        & $bundledNode "server.js"
+    } finally {
+        Pop-Location
+    }
+} else {
+    # Inicia o GameLauncher em modo desenvolvimento via npm
+    & npm.cmd run dev
+}
 
 if (-not $Hidden) {
     Write-Host ""

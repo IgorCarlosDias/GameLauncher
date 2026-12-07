@@ -1,0 +1,66 @@
+name: "🖥️ Build Windows Installer"
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+  workflow_dispatch:
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows-installer:
+    name: Build Windows Setup (.exe)
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: "📥 Checkout repository"
+        uses: actions/checkout@v4
+
+      - name: "⚙️ Setup Node.js"
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
+
+      - name: "📦 Install frontend dependencies"
+        working-directory: frontend
+        run: npm ci
+
+      - name: "🧰 Ensure Inno Setup 6"
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: "🏗️ Build Windows Installer (.exe)"
+        shell: powershell
+        run: |
+          .\scripts\build-windows-installer.ps1
+
+      - name: "🔎 Read version"
+        id: version
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          echo "value=$v" >> $env:GITHUB_OUTPUT
+
+      - name: "📤 Upload Windows Installer Artifact"
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameLauncher-Setup-v${{ steps.version.outputs.value }}-win64.exe
+          path: |
+            dist-release/GameLauncher-Setup-v${{ steps.version.outputs.value }}-win64.exe
+            dist-release/GameLauncher-Setup-v${{ steps.version.outputs.value }}-win64.exe.sha256
+          retention-days: 30

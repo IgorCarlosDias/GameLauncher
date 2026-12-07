@@ -1,9 +1,10 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   Eye,
   EyeOff,
   KeyRound,
   Loader2,
+  Radar,
   Radio,
   RotateCcw,
   Server,
@@ -26,6 +27,7 @@ import {
   setServerConfig,
 } from "../../api";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { discoverLocalServers } from "../../lib/discovery";
 import { haptic } from "../../lib/haptics";
 import {
   formatMacInput,
@@ -71,6 +73,85 @@ export default function AuthModal({ open, reason, canDismiss = false, onClose, o
   const [showSecret, setShowSecret] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const [scanPercent, setScanPercent] = useState(0);
+  const [discoveredServers, setDiscoveredServers] = useState([]);
+  const scanAbortRef = useRef(null);
+
+  const handleDiscoverServers = useCallback(async () => {
+    scanAbortRef.current?.abort();
+    const controller = new AbortController();
+    scanAbortRef.current = controller;
+
+    setScanning(true);
+    setScanPercent(0);
+    setError("");
+
+    try {
+      const cfg = getServerConfig();
+      const results = await discoverLocalServers({
+        preferredHost: cfg.host || "",
+        port: cfg.port || DEFAULT_API_PORT,
+        signal: controller.signal,
+        onFound: (_srv, all) => {
+          setDiscoveredServers(all);
+        },
+        onProgress: ({ percent }) => {
+          setScanPercent(percent);
+        },
+      });
+      setDiscoveredServers(results);
+      if (results.length === 1) {
+        const srv = results[0];
+        const formatted =
+          srv.port && String(srv.port) !== String(DEFAULT_API_PORT)
+            ? `${srv.ip}:${srv.port}`
+            : srv.ip;
+        setHostInput(formatted);
+        if (srv.wol?.mac) {
+          setMacInput(srv.wol.mac);
+          syncLearnedWolConfig(srv.wol);
+        }
+      }
+    } finally {
+      if (scanAbortRef.current === controller) {
+        scanAbortRef.current = null;
+      }
+      setScanning(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      scanAbortRef.current?.abort();
+      return;
+    }
+    const cfg = getServerConfig();
+    if ((native || reason === "connection") && !cfg.host) {
+      handleDiscoverServers();
+    }
+    return () => {
+      scanAbortRef.current?.abort();
+    };
+  }, [open, native, reason, handleDiscoverServers]);
+
+  function handleSelectDiscovered(srv) {
+    haptic.select();
+    const formatted =
+      srv.port && String(srv.port) !== String(DEFAULT_API_PORT)
+        ? `${srv.ip}:${srv.port}`
+        : srv.ip;
+    setHostInput(formatted);
+    if (srv.wol?.mac) {
+      setMacInput(srv.wol.mac);
+      syncLearnedWolConfig(srv.wol);
+    }
+    setError("");
+    if (!srv.requiresAuth) {
+      setServerConfig({ protocol: srv.protocol || "http:", host: srv.ip, port: srv.port });
+      onAuthenticated?.({ token: "" });
+    }
+  }
 
   useEscapeKey(Boolean(open && canDismiss && onClose), () => {
     onClose?.();
@@ -277,6 +358,48 @@ export default function AuthModal({ open, reason, canDismiss = false, onClose, o
         <form onSubmit={handleSubmit} className="auth-modal-form">
           {editingHost ? (
             <>
+              <div className="auth-field-block">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-block"
+                  onClick={handleDiscoverServers}
+                  disabled={scanning || verifying}
+                >
+                  {scanning ? (
+                    <>
+                      <Loader2 size={15} className="spin" />
+                      <span>Procurando PC na rede... {scanPercent}%</span>
+                    </>
+                  ) : (
+                    <>
+                      <Radar size={15} />
+                      <span>Detectar Servidor Automaticamente</span>
+                    </>
+                  )}
+                </button>
+
+                {discoveredServers.length > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", marginTop: "0.5rem" }}>
+                    {discoveredServers.map((srv) => (
+                      <button
+                        key={`${srv.ip}:${srv.port}`}
+                        type="button"
+                        className="btn btn-input-soft btn-block"
+                        style={{ justifyContent: "space-between", textAlign: "left" }}
+                        onClick={() => handleSelectDiscovered(srv)}
+                      >
+                        <span>
+                          <strong>{srv.hostname}</strong> ({srv.ip})
+                        </span>
+                        <span style={{ fontSize: "0.75rem", opacity: 0.8 }}>
+                          {srv.wol?.mac ? "MAC sincronizado" : `v${srv.version || "?"}`}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="auth-field-block">
                 <label className="auth-field-label" htmlFor="auth-host-input">
                   <Server size={13} />

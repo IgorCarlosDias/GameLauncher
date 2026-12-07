@@ -225,6 +225,10 @@ namespace GameLauncher
                 string current = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.Process) ?? "";
                 string combined = current + ";" + machine + ";" + user;
 
+                string bundledRuntime = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "runtime");
+                if (Directory.Exists(bundledRuntime) && combined.IndexOf(bundledRuntime, StringComparison.OrdinalIgnoreCase) < 0)
+                    combined = bundledRuntime + ";" + combined;
+
                 string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
                 string pfNode = Path.Combine(pf, "nodejs");
                 if (Directory.Exists(pfNode) && combined.IndexOf(pfNode, StringComparison.OrdinalIgnoreCase) < 0)
@@ -269,9 +273,19 @@ namespace GameLauncher
                 st.NpmVersion = (npmVer.StartsWith("v") ? "" : "v") + npmVer.Trim();
             }
 
-            st.HasRootModules = Directory.Exists(Path.Combine(ProjectDir, "node_modules"));
+            bool isBundledInstall =
+                File.Exists(Path.Combine(ProjectDir, "runtime", "node.exe")) &&
+                File.Exists(Path.Combine(ProjectDir, "frontend", "dist", "index.html"));
+
+            if (isBundledInstall && st.HasNode && !st.HasNpm)
+            {
+                st.HasNpm = true;
+                st.NpmVersion = "embutido";
+            }
+
+            st.HasRootModules = isBundledInstall || Directory.Exists(Path.Combine(ProjectDir, "node_modules"));
             st.HasBackendModules = Directory.Exists(Path.Combine(ProjectDir, "backend", "node_modules"));
-            st.HasFrontendModules = Directory.Exists(Path.Combine(ProjectDir, "frontend", "node_modules"));
+            st.HasFrontendModules = isBundledInstall || Directory.Exists(Path.Combine(ProjectDir, "frontend", "node_modules"));
 
             return st;
         }

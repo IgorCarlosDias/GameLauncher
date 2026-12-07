@@ -84,3 +84,6 @@ frontend/android/build/
 frontend/android/app/build/
 frontend/android/local.properties
 frontend/android/app/src/main/assets/public/
+
+# Staging temporario do instalador Windows
+build-installer/

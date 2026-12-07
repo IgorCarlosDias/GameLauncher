@@ -26,6 +26,7 @@ const { detectGameGenre, detectGenreFromLocalRules } = require("./services/genre
 const supabaseSync = require("./services/supabaseSync");
 const saveBackupService = require("./services/saveBackupService");
 const apkUpdateService = require("./services/apkUpdateService");
+const { buildDiscoveryPayload, startDiscoveryResponder } = require("./services/discoveryService");
 const { wsManager } = require("./services/wsManager");
 const { dbRun, dbGet, dbAll, initDatabase } = require("./database");
 const security = require("./lib/security");
@@ -228,8 +229,11 @@ app.use(apiLimiter);
 app.use((req, res, next) => {
   if (req.method === "OPTIONS") return next();
 
-  // Permite ping básico de disponibilidade (GET /) e arquivos estáticos de capa (/covers/*)
-  if ((req.method === "GET" || req.method === "HEAD") && (req.path === "/" || req.path.startsWith("/covers/"))) {
+  // Permite ping básico de disponibilidade (GET /), descoberta local (GET /discover) e arquivos estáticos de capa (/covers/*)
+  if (
+    (req.method === "GET" || req.method === "HEAD") &&
+    (req.path === "/" || req.path === "/discover" || req.path.startsWith("/covers/"))
+  ) {
     return next();
   }
 
@@ -264,6 +268,25 @@ function getHostWolInfo() {
     port: 9,
   };
 }
+
+app.get("/discover", (req, res) => {
+  const pkgVersion = (() => {
+    try {
+      return require("./package.json").version || "1.0.0";
+    } catch {
+      return "1.0.0";
+    }
+  })();
+  res.json(
+    buildDiscoveryPayload({
+      port: PORT,
+      version: pkgVersion,
+      requiresAuth: Boolean(API_TOKEN),
+      wol: getHostWolInfo(),
+      serverIp: SERVER_IP,
+    })
+  );
+});
 
 app.get("/auth/verify", (req, res) => {
   res.json({
@@ -4876,6 +4899,23 @@ wsManager.attachServer(server);
 
 server.listen(PORT, "0.0.0.0", () => {
   console.clear();
+
+  startDiscoveryResponder(() => {
+    const pkgVersion = (() => {
+      try {
+        return require("./package.json").version || "1.0.0";
+      } catch {
+        return "1.0.0";
+      }
+    })();
+    return buildDiscoveryPayload({
+      port: PORT,
+      version: pkgVersion,
+      requiresAuth: Boolean(API_TOKEN),
+      wol: getHostWolInfo(),
+      serverIp: SERVER_IP,
+    });
+  });
 
   console.log(`
 =================================
