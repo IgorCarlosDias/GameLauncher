@@ -93,7 +93,7 @@ New-Item -ItemType Directory -Path (Join-Path $stageDir "backend\covers") -Force
 Write-Host "[4/6] Instalando dependencias de producao do backend..." -ForegroundColor Yellow
 Push-Location (Join-Path $stageDir "backend")
 try {
-    npm ci --omit=dev --no-audit --no-fund
+    npm install --omit=dev --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar dependencias de producao do backend." }
 } finally {
     Pop-Location
