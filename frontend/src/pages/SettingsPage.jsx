@@ -32,11 +32,11 @@ import { formatMacInput, getWolConfig, syncLearnedWolConfig } from "../lib/wol";
 
 const SETTINGS_TABS = [
   { id: "steam", label: "Steam & Conquistas", Icon: Gamepad2 },
-  { id: "games", label: "Biblioteca & Capas", Icon: FolderOpen },
-  { id: "network", label: "Rede & Servidor", Icon: Globe },
   { id: "supabase", label: "Supabase Cloud", Icon: Cloud },
   { id: "automation", label: "Automação", Icon: Zap },
 ];
+
+const VALID_TAB_IDS = new Set(SETTINGS_TABS.map((t) => t.id));
 
 export default function SettingsPage({
   api,
@@ -48,7 +48,9 @@ export default function SettingsPage({
   onOpenConnection,
   appUpdate,
 }) {
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const [activeTab, setActiveTab] = useState(() =>
+    VALID_TAB_IDS.has(initialTab) ? initialTab : "steam"
+  );
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 

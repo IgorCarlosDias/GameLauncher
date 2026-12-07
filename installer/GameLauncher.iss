@@ -65,3 +65,76 @@ Filename: "{app}\{#MyAppExeName}"; Description: "Iniciar {#MyAppName} agora"; Fl
 
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\stop-gamelauncher.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "StopGameLauncher"
+
+[Code]
+var
+  HostConfigPage: TInputQueryWizardPage;
+  BrowseGamesBtn: TNewButton;
+
+procedure BrowseGamesFolderClick(Sender: TObject);
+var
+  Dir: String;
+begin
+  Dir := HostConfigPage.Values[0];
+  if BrowseForFolder('Selecione a pasta onde ficam seus jogos:', Dir, False) then
+  begin
+    HostConfigPage.Values[0] := Dir;
+  end;
+end;
+
+procedure InitializeWizard;
+begin
+  HostConfigPage := CreateInputQueryPage(
+    wpSelectTasks,
+    'Configuração do Servidor Host',
+    'Defina a pasta dos seus jogos e (opcionalmente) a chave do SteamGridDB.',
+    'Essas configurações ficam salvas no servidor PC Host e não precisam ser repetidas no aplicativo.'
+  );
+
+  HostConfigPage.Add('Pasta de Jogos (ex: C:\Games ou D:\Jogos):', False);
+  HostConfigPage.Add('Chave API do SteamGridDB (opcional, para capas automáticas):', False);
+
+  HostConfigPage.Values[0] := 'C:\Games';
+  HostConfigPage.Values[1] := '';
+
+  // Botão "Procurar..." ao lado do campo de Pasta de Jogos
+  BrowseGamesBtn := TNewButton.Create(HostConfigPage);
+  BrowseGamesBtn.Parent := HostConfigPage.Surface;
+  BrowseGamesBtn.Caption := 'Procurar...';
+  BrowseGamesBtn.Width := ScaleX(82);
+  BrowseGamesBtn.Height := HostConfigPage.Edits[0].Height;
+  BrowseGamesBtn.Top := HostConfigPage.Edits[0].Top;
+  HostConfigPage.Edits[0].Width := HostConfigPage.Edits[0].Width - BrowseGamesBtn.Width - ScaleX(8);
+  BrowseGamesBtn.Left := HostConfigPage.Edits[0].Left + HostConfigPage.Edits[0].Width + ScaleX(8);
+  BrowseGamesBtn.OnClick := @BrowseGamesFolderClick;
+end;
+
+procedure WriteEnvFile(const FilePath, GameFolder, SteamGridKey: String);
+var
+  Lines: TArrayOfString;
+  Content: String;
+begin
+  // Não sobrescreve .env existente em reinstalações se ambos os campos vierem vazios
+  if FileExists(FilePath) and (Trim(GameFolder) = '') and (Trim(SteamGridKey) = '') then
+    Exit;
+
+  Content :=
+    'PORT=3060' + #13#10 +
+    'FRONTEND_PORT=8060' + #13#10 +
+    'GAME_FOLDER=' + Trim(GameFolder) + #13#10 +
+    'STEAMGRIDDB_KEY=' + Trim(SteamGridKey) + #13#10;
+
+  SaveStringToFile(FilePath, Content, False);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  AppDir: String;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    AppDir := ExpandConstant('{app}');
+    WriteEnvFile(AppDir + '\.env', HostConfigPage.Values[0], HostConfigPage.Values[1]);
+    WriteEnvFile(AppDir + '\backend\.env', HostConfigPage.Values[0], HostConfigPage.Values[1]);
+  end;
+end;
