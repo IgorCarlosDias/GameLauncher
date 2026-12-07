@@ -1,0 +1,151 @@
+import React from "react";
+import {
+  BarChart3,
+  Gamepad2,
+  Library,
+  LogOut,
+  Monitor,
+  Settings,
+  User,
+  X,
+} from "lucide-react";
+import { haptic } from "../../lib/haptics";
+import "../../styles/host-menu.css";
+
+export default function SideMenuDrawer({
+  open,
+  onClose,
+  session,
+  activePage,
+  hasSelectedHost,
+  onNavigate,
+  onSwitchHost,
+  onLogout,
+}) {
+  if (!open) return null;
+
+  const userName =
+    session?.user?.user_metadata?.full_name ||
+    session?.user?.user_metadata?.name ||
+    session?.user?.email?.split("@")[0] ||
+    "Modo Local";
+
+  const providerLabel = session?.user?.user_metadata?.provider === "steam"
+    ? "Conta Steam"
+    : session
+      ? "Conta Google"
+      : "Rede Local";
+
+  function go(page) {
+    haptic.tap();
+    onNavigate?.(page);
+    onClose?.();
+  }
+
+  return (
+    <div
+      className="side-drawer-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Menu lateral"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+    >
+      <aside className="side-drawer">
+        <div className="side-drawer__header">
+          <div className="side-drawer__profile">
+            <div className="side-drawer__avatar">
+              <User size={18} />
+            </div>
+            <div className="side-drawer__user-meta">
+              <strong>{userName}</strong>
+              <span>{providerLabel}</span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="host-icon-btn"
+            onClick={onClose}
+            aria-label="Fechar menu"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <nav className="side-drawer__nav">
+          {hasSelectedHost && (
+            <>
+              <button
+                type="button"
+                className={`side-drawer__item${activePage === "library" ? " is-active" : ""}`}
+                onClick={() => go("library")}
+              >
+                <Library size={18} />
+                <span>Biblioteca</span>
+              </button>
+
+              <button
+                type="button"
+                className={`side-drawer__item${activePage === "remote" ? " is-active" : ""}`}
+                onClick={() => go("remote")}
+              >
+                <Gamepad2 size={18} />
+                <span>Controle Remoto</span>
+              </button>
+
+              <button
+                type="button"
+                className={`side-drawer__item${activePage === "stats" ? " is-active" : ""}`}
+                onClick={() => go("stats")}
+              >
+                <BarChart3 size={18} />
+                <span>Estatísticas</span>
+              </button>
+
+              <div className="side-drawer__sep" />
+            </>
+          )}
+
+          <button
+            type="button"
+            className="side-drawer__item"
+            onClick={() => {
+              haptic.tap();
+              onSwitchHost?.();
+              onClose?.();
+            }}
+          >
+            <Monitor size={18} />
+            <span>Trocar Máquina (PC)</span>
+          </button>
+
+          <button
+            type="button"
+            className={`side-drawer__item${activePage === "settings" ? " is-active" : ""}`}
+            onClick={() => go("settings")}
+          >
+            <Settings size={18} />
+            <span>Configurações</span>
+          </button>
+        </nav>
+
+        <div className="side-drawer__footer">
+          <button
+            type="button"
+            className="side-drawer__item side-drawer__item--danger"
+            onClick={() => {
+              haptic.select();
+              onClose?.();
+              onLogout?.();
+            }}
+          >
+            <LogOut size={18} />
+            <span>Sair da conta</span>
+          </button>
+        </div>
+      </aside>
+    </div>
+  );
+}

@@ -1,4 +1,4 @@
-import { ChevronDown, Power, Settings } from "lucide-react";
+import { ChevronDown, Menu, Power, Settings } from "lucide-react";
 import { SERVER_HOST } from "../../api";
 import { haptic } from "../../lib/haptics";
 
@@ -32,6 +32,7 @@ function InputPlugIcon({ size = 18 }) {
 export default function AppHeader({
   pc,
   page,
+  onOpenMenu,
   onOpenPower,
   onOpenInputs,
   onOpenSettings,
@@ -56,28 +57,44 @@ export default function AppHeader({
       </div>
 
       <div className="lg-header__bar">
-        {/* Esquerda: Botão Circular Vermelho de Energia / Standby */}
-        <button
-          type="button"
-          className={`lg-power-btn lg-power-btn--${powerState}`}
-          onClick={() => {
-            haptic.select();
-            onOpenPower?.();
-          }}
-          aria-label={
-            pc.online
-              ? "Opções de energia do PC (Online)"
-              : "Ligar PC via Wake-on-LAN (Offline)"
-          }
-          title={
-            pc.online
-              ? `PC Online (${host}) — Opções de energia`
-              : `PC Offline (${host}) — Ligar via Wake-on-LAN`
-          }
-        >
-          <Power size={21} strokeWidth={2.2} aria-hidden="true" />
-          <span className={`lg-power-btn__dot lg-power-btn__dot--${powerState}`} aria-hidden="true" />
-        </button>
+        {/* Esquerda: Menu Lateral + Botão Circular Vermelho de Energia / Standby */}
+        <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+          {onOpenMenu && (
+            <button
+              type="button"
+              className="lg-settings-btn"
+              onClick={() => {
+                haptic.tap();
+                onOpenMenu();
+              }}
+              aria-label="Abrir menu lateral"
+              title="Menu lateral"
+            >
+              <Menu size={20} strokeWidth={2.1} aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            className={`lg-power-btn lg-power-btn--${powerState}`}
+            onClick={() => {
+              haptic.select();
+              onOpenPower?.();
+            }}
+            aria-label={
+              pc.online
+                ? "Opções de energia do PC (Online)"
+                : "Ligar PC via Wake-on-LAN (Offline)"
+            }
+            title={
+              pc.online
+                ? `PC Online (${host}) — Opções de energia`
+                : `PC Offline (${host}) — Ligar via Wake-on-LAN`
+            }
+          >
+            <Power size={21} strokeWidth={2.2} aria-hidden="true" />
+            <span className={`lg-power-btn__dot lg-power-btn__dot--${powerState}`} aria-hidden="true" />
+          </button>
+        </div>
 
         {/* Centro: Pill "Entradas" (Conexão, Vídeo e Áudio) */}
         <button
@@ -117,7 +134,7 @@ export default function AppHeader({
 
       {/* Referência semântica de versão mantida para sincronização automática do hook post-commit */}
       <span className="sr-only">
-        <span className="app-header__version">v1.27.0</span>
+        <span className="app-header__version">v1.28.0</span>
       </span>
     </header>
   );

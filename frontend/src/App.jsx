@@ -24,6 +24,8 @@ import UpdateSheet from "./components/layout/UpdateSheet";
 import SphericalNotification from "./components/notifications/SphericalNotification";
 import AuthModal from "./components/auth/AuthModal";
 import LoginScreen from "./components/auth/LoginScreen";
+import HostSelectorScreen from "./components/auth/HostSelectorScreen";
+import SideMenuDrawer from "./components/layout/SideMenuDrawer";
 import Sheet from "./components/ui/Sheet";
 import RemoteTypeCard from "./components/remote/RemoteTypeCard";
 import RemoteDrawer from "./components/remote/RemoteDrawer";
@@ -47,12 +49,13 @@ import {
 } from "./api";
 import { formatPlayTimeDetailed } from "./lib/format";
 import { haptic } from "./lib/haptics";
-import { getCloudSession, supabase } from "./lib/supabaseCloud";
+import { getCloudSession, signOutCloud, supabase } from "./lib/supabaseCloud";
 
-function GameLauncherApp() {
+function GameLauncherApp({ cloudSession, onSwitchHost, onLogout }) {
   const toast = useToast();
   const { page, settingsTab, navigate } = useRoute();
   const [apiBase, setApiBase] = useState(() => API_BASE);
+  const [sideMenuOpen, setSideMenuOpen] = useState(false);
 
   // Altura dinâmica da barra inferior mobile (para padding-bottom exato sem vazamento)
   const [dockHeight, setDockHeight] = useState(0);
@@ -401,6 +404,7 @@ function GameLauncherApp() {
         <AppHeader
           pc={pcStatus}
           page={page}
+          onOpenMenu={() => setSideMenuOpen(true)}
           onOpenPower={openPowerModal}
           onOpenInputs={openInputsModal}
           onOpenSettings={openSettingsToggle}
@@ -552,6 +556,17 @@ function GameLauncherApp() {
       {/* Modal de Atualização Automática do APK */}
       <UpdateSheet appUpdate={appUpdate} />
 
+      <SideMenuDrawer
+        open={sideMenuOpen}
+        onClose={() => setSideMenuOpen(false)}
+        session={cloudSession}
+        activePage={page}
+        hasSelectedHost
+        onNavigate={(nextPage) => navigate(nextPage)}
+        onSwitchHost={onSwitchHost}
+        onLogout={onLogout}
+      />
+
       {/* Modal de Conquistas da Steam */}
       {achievementsGame && (
         <AchievementsModal
@@ -574,6 +589,8 @@ function GameLauncherApp() {
 export default function App() {
   const [cloudReady, setCloudReady] = useState(!supabase);
   const [cloudSession, setCloudSession] = useState(null);
+  const [hostSelected, setHostSelected] = useState(false);
+  const [selectorMenuOpen, setSelectorMenuOpen] = useState(false);
   const [localBypass, setLocalBypass] = useState(() => {
     try {
       return window.localStorage.getItem("gl_local_mode_bypass") === "1";
@@ -581,6 +598,19 @@ export default function App() {
       return false;
     }
   });
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await signOutCloud();
+    } catch {}
+    try {
+      window.localStorage.removeItem("gl_local_mode_bypass");
+    } catch {}
+    setCloudSession(null);
+    setLocalBypass(false);
+    setHostSelected(false);
+    setSelectorMenuOpen(false);
+  }, []);
 
   useEffect(() => {
     if (!supabase) return undefined;
@@ -648,9 +678,41 @@ export default function App() {
     );
   }
 
+  if (!hostSelected) {
+    return (
+      <ToastProvider>
+        <HostSelectorScreen
+          session={cloudSession}
+          onSelectHost={() => setHostSelected(true)}
+          onOpenMenu={() => setSelectorMenuOpen(true)}
+          onLogout={handleLogout}
+        />
+        <SideMenuDrawer
+          open={selectorMenuOpen}
+          onClose={() => setSelectorMenuOpen(false)}
+          session={cloudSession}
+          activePage=""
+          hasSelectedHost={false}
+          onNavigate={(nextPage) => {
+            if (nextPage === "settings") {
+              window.location.hash = "#settings";
+              setHostSelected(true);
+            }
+          }}
+          onSwitchHost={() => setSelectorMenuOpen(false)}
+          onLogout={handleLogout}
+        />
+      </ToastProvider>
+    );
+  }
+
   return (
     <ToastProvider>
-      <GameLauncherApp />
+      <GameLauncherApp
+        cloudSession={cloudSession}
+        onSwitchHost={() => setHostSelected(false)}
+        onLogout={handleLogout}
+      />
     </ToastProvider>
   );
 }
