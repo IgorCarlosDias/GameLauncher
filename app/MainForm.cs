@@ -212,6 +212,7 @@ namespace GameLauncher
             menu.Items.Add("Iniciar com console", null, async (s, e) => await StartAsync(false));
             menu.Items.Add("Parar servidor", null, async (s, e) => await StopAsync());
             menu.Items.Add("Abrir no navegador", null, delegate { OpenBrowser(); });
+            menu.Items.Add("Vincular Celular (Código 6 dígitos)", null, async (s, e) => await PairPhoneAsync());
             menu.Items.Add("Configurações", null, delegate { ShowPanel(); OpenSettings(); });
             menu.Items.Add("Diagnóstico de ambiente", null, delegate { ShowPanel(); OpenSettings(3); });
             menu.Items.Add(new ToolStripSeparator());
@@ -220,6 +221,62 @@ namespace GameLauncher
 
             tray = new NotifyIcon { Icon = Icon, Text = "GameLauncher", Visible = true, ContextMenuStrip = menu };
             tray.DoubleClick += delegate { ShowPanel(); };
+        }
+
+        private async System.Threading.Tasks.Task PairPhoneAsync()
+        {
+            try
+            {
+                int port = 3060;
+                string url = "http://127.0.0.1:" + port + "/host/pairing/start";
+                string json = await System.Threading.Tasks.Task.Run(() =>
+                {
+                    using (var wc = new System.Net.WebClient())
+                    {
+                        wc.Encoding = System.Text.Encoding.UTF8;
+                        wc.Headers[System.Net.HttpRequestHeader.ContentType] = "application/json";
+                        return wc.UploadString(url, "POST", "{}");
+                    }
+                });
+
+                var codeMatch = System.Text.RegularExpressions.Regex.Match(json, "\"formattedCode\"\\s*:\\s*\"([^\"]+)\"");
+                if (!codeMatch.Success)
+                {
+                    codeMatch = System.Text.RegularExpressions.Regex.Match(json, "\"code\"\\s*:\\s*\"([^\"]+)\"");
+                }
+
+                if (codeMatch.Success)
+                {
+                    string code = codeMatch.Groups[1].Value;
+                    MessageBox.Show(
+                        "Digite este código de 6 dígitos no aplicativo GameLauncher (no celular):\n\n" +
+                        "        " + code + "\n\n" +
+                        "PC: " + Environment.MachineName + "\n" +
+                        "Válido por 10 minutos.",
+                        "Vincular Celular — GameLauncher",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information
+                    );
+                }
+                else
+                {
+                    MessageBox.Show(
+                        "Não foi possível gerar o código de pareamento.\nResposta: " + json,
+                        "GameLauncher",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning
+                    );
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    "Certifique-se de que o servidor está iniciado e o SUPABASE_URL está configurado.\n\nDetalhes: " + ex.Message,
+                    "Vincular Celular — GameLauncher",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning
+                );
+            }
         }
 
         private void ShowPanel()

@@ -117,7 +117,7 @@ export default function AppHeader({
 
       {/* Referência semântica de versão mantida para sincronização automática do hook post-commit */}
       <span className="sr-only">
-        <span className="app-header__version">v1.23.0</span>
+        <span className="app-header__version">v1.24.0</span>
       </span>
     </header>
   );

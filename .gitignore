@@ -87,3 +87,6 @@ frontend/android/app/src/main/assets/public/
 
 # Staging temporario do instalador Windows
 build-installer/
+
+# Identidade local do host pareado (contem local_secret)
+backend/host-identity.json

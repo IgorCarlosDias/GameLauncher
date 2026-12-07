@@ -1,0 +1,59 @@
+# Supabase Setup — GameLauncher (Play Store Ready)
+
+Esta pasta contém a infraestrutura de nuvem da **Fase 1**:
+- `migrations/001_initial_playstore_schema.sql`: tabelas multi-usuário com **Row Level Security (RLS)**, RPC `claim_host_pairing_code` (código de 6 dígitos) e RPC `delete_my_account` (exclusão de conta Play Store).
+- `functions/auth-steam/index.ts`: Edge Function para **Login com Steam (OpenID 2.0)**.
+- `functions/host-pairing/index.ts`: Edge Function para o **PC Host** gerar o código de 6 dígitos, aguardar pareamento (`poll`) e enviar `heartbeat` (atualização automática de IP/MAC).
+
+---
+
+## 1. Aplicar o Schema SQL (Migration)
+
+### Opção A — Pelo Supabase Dashboard (mais rápido)
+1. Acesse o **SQL Editor** do seu projeto no [Supabase Dashboard](https://supabase.com/dashboard).
+2. Copie e execute todo o conteúdo de `supabase/migrations/001_initial_playstore_schema.sql`.
+
+### Opção B — Via Supabase CLI
+```powershell
+npx supabase login
+npx supabase link --project-ref <SEU_PROJECT_REF>
+npx supabase db push
+```
+
+---
+
+## 2. Ativar Login com Google (OAuth 2.0)
+
+1. No [Google Cloud Console](https://console.cloud.google.com/apis/credentials), crie um **OAuth 2.0 Client ID** (tipo *Web application*).
+2. Adicione como **Authorized redirect URI**:
+   `https://<SEU_PROJECT_REF>.supabase.co/auth/v1/callback`
+3. No Supabase Dashboard → **Authentication → Providers → Google**:
+   - Ative o provedor e cole o **Client ID** e **Client Secret**.
+4. Em **Authentication → URL Configuration → Redirect URLs**, adicione:
+   - `com.gamelauncher.app://auth/callback`
+   - `http://localhost:8060/*`
+
+---
+
+## 3. Deploy das Edge Functions (Steam OpenID + Código de 6 Dígitos)
+
+```powershell
+npx supabase functions deploy auth-steam --no-verify-jwt
+npx supabase functions deploy host-pairing --no-verify-jwt
+```
+
+> As variáveis `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` são injetadas automaticamente pelo Supabase nas Edge Functions.
+
+### Testando o fluxo
+- **Login Steam**: abra `https://<SEU_PROJECT_REF>.supabase.co/functions/v1/auth-steam?action=start`
+- **Gerar código de 6 dígitos (PC Host)**:
+  ```powershell
+  Invoke-RestMethod -Method Post `
+    -Uri "https://<SEU_PROJECT_REF>.supabase.co/functions/v1/host-pairing" `
+    -ContentType "application/json" `
+    -Body '{"action":"create","hostname":"MEU-PC","local_secret":"segredo-teste","lan_ip":"192.168.0.204","port":3060}'
+  ```
+- **Reivindicar código no App Android** (usuário logado):
+  ```js
+  const { data, error } = await supabase.rpc("claim_host_pairing_code", { p_code: "123456" });
+  ```

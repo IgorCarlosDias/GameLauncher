@@ -1,16 +1,47 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Loader2, Radar, Server, Wifi, X } from "lucide-react";
-import { DEFAULT_API_PORT, getServerConfig, setServerConfig } from "../../api";
+import {
+  Gamepad2,
+  KeyRound,
+  Loader2,
+  LogIn,
+  LogOut,
+  Plus,
+  Radar,
+  Server,
+  Wifi,
+  X,
+} from "lucide-react";
+import { DEFAULT_API_PORT, getServerConfig, setApiToken, setServerConfig } from "../../api";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { discoverLocalServers } from "../../lib/discovery";
 import { haptic } from "../../lib/haptics";
+import {
+  claimPairingCode,
+  getCloudSession,
+  isCloudAuthConfigured,
+  isHostOnlineRecently,
+  listLinkedHosts,
+  signInWithGoogle,
+  signInWithSteam,
+  signOutCloud,
+} from "../../lib/supabaseCloud";
 import { syncLearnedWolConfig } from "../../lib/wol";
 
 /**
- * Modal de conexão automática com o PC Host na rede local.
- * Identifica automaticamente IP, porta e MAC (Wake-on-LAN) diretamente do servidor.
+ * Modal de conta e conexão automática com o PC Host.
+ * - Login com Google ou Steam (Supabase Auth)
+ * - Lista de PCs vinculados pelo hostname (estilo RemotePC)
+ * - Vínculo de novo PC por código de 6 dígitos
+ * - Fallback de descoberta automática na rede local (LAN)
  */
 export default function AuthModal({ open, canDismiss = false, onClose, onAuthenticated }) {
+  const [session, setSession] = useState(null);
+  const [linkedHosts, setLinkedHosts] = useState([]);
+  const [loadingCloud, setLoadingCloud] = useState(false);
+
+  const [pairingCode, setPairingCode] = useState("");
+  const [claiming, setClaiming] = useState(false);
+
   const [scanning, setScanning] = useState(false);
   const [scanPercent, setScanPercent] = useState(0);
   const [discoveredServers, setDiscoveredServers] = useState([]);
@@ -21,7 +52,35 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
     onClose?.();
   });
 
-  const connectToServer = useCallback(
+  const connectToCloudHost = useCallback(
+    (host) => {
+      const targetIp = host?.lan_ip || host?.tailscale_ip;
+      if (!targetIp) {
+        setStatusMessage("Este PC ainda não reportou seu IP. Verifique se ele está ligado.");
+        return;
+      }
+      haptic.confirm();
+      setServerConfig({
+        protocol: "http:",
+        host: targetIp,
+        port: String(host.port || DEFAULT_API_PORT),
+      });
+      if (host.local_secret) {
+        setApiToken(host.local_secret, { remember: true });
+      }
+      if (host.mac_address) {
+        syncLearnedWolConfig({
+          mac: host.mac_address,
+          broadcastIp: host.broadcast_ip || "",
+          port: 9,
+        });
+      }
+      onAuthenticated?.({ token: host.local_secret || "" });
+    },
+    [onAuthenticated]
+  );
+
+  const connectToLanServer = useCallback(
     (srv) => {
       if (!srv?.ip) return;
       haptic.confirm();
@@ -37,6 +96,27 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
     },
     [onAuthenticated]
   );
+
+  const refreshCloudState = useCallback(async () => {
+    if (!isCloudAuthConfigured) return null;
+    setLoadingCloud(true);
+    try {
+      const currentSession = await getCloudSession();
+      setSession(currentSession);
+      if (currentSession) {
+        const hosts = await listLinkedHosts();
+        setLinkedHosts(hosts);
+        return { session: currentSession, hosts };
+      }
+      setLinkedHosts([]);
+      return { session: null, hosts: [] };
+    } catch (err) {
+      setStatusMessage(err?.message || "Erro ao consultar PCs vinculados.");
+      return null;
+    } finally {
+      setLoadingCloud(false);
+    }
+  }, []);
 
   const handleDiscoverServers = useCallback(async () => {
     scanAbortRef.current?.abort();
@@ -65,11 +145,11 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
       if (controller.signal.aborted) return;
 
       setDiscoveredServers(results);
-      if (results.length === 1) {
-        connectToServer(results[0]);
-      } else if (results.length === 0) {
+      if (results.length === 1 && !isCloudAuthConfigured) {
+        connectToLanServer(results[0]);
+      } else if (results.length === 0 && !session) {
         setStatusMessage(
-          "Nenhum servidor GameLauncher encontrado na rede. Verifique se o PC está ligado na mesma rede Wi-Fi e tente novamente."
+          "Nenhum servidor encontrado na rede local. Verifique se o PC está ligado no mesmo Wi-Fi."
         );
       }
     } finally {
@@ -78,18 +158,78 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
       }
       setScanning(false);
     }
-  }, [connectToServer]);
+  }, [connectToLanServer, session]);
 
   useEffect(() => {
     if (!open) {
       scanAbortRef.current?.abort();
       return;
     }
-    handleDiscoverServers();
+
+    let cancelled = false;
+    (async () => {
+      if (isCloudAuthConfigured) {
+        const cloud = await refreshCloudState();
+        if (cancelled) return;
+        if (cloud?.hosts?.length === 1 && isHostOnlineRecently(cloud.hosts[0].last_seen_at)) {
+          connectToCloudHost(cloud.hosts[0]);
+          return;
+        }
+      } else {
+        handleDiscoverServers();
+      }
+    })();
+
     return () => {
+      cancelled = true;
       scanAbortRef.current?.abort();
     };
-  }, [open, handleDiscoverServers]);
+  }, [open, refreshCloudState, connectToCloudHost, handleDiscoverServers]);
+
+  async function handleClaimCode(e) {
+    e.preventDefault();
+    if (claiming) return;
+    setClaiming(true);
+    setStatusMessage("");
+    try {
+      await claimPairingCode(pairingCode);
+      setPairingCode("");
+      const cloud = await refreshCloudState();
+      if (cloud?.hosts?.length > 0) {
+        connectToCloudHost(cloud.hosts[0]);
+      }
+    } catch (err) {
+      haptic.warn();
+      setStatusMessage(err?.message || "Código inválido ou expirado.");
+    } finally {
+      setClaiming(false);
+    }
+  }
+
+  async function handleGoogleLogin() {
+    setStatusMessage("");
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setStatusMessage(err?.message || "Falha ao iniciar login com Google.");
+    }
+  }
+
+  function handleSteamLogin() {
+    setStatusMessage("");
+    try {
+      signInWithSteam();
+    } catch (err) {
+      setStatusMessage(err?.message || "Falha ao iniciar login com Steam.");
+    }
+  }
+
+  async function handleLogout() {
+    haptic.tap();
+    await signOutCloud();
+    setSession(null);
+    setLinkedHosts([]);
+  }
 
   if (!open) return null;
 
@@ -120,30 +260,122 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
         </div>
 
         <h2 id="auth-modal-title" className="auth-modal-title">
-          Conectando ao PC Host
+          {session ? "Seus PCs Vinculados" : "Conectar ao GameLauncher"}
         </h2>
 
         <p className="auth-modal-desc">
-          O GameLauncher identifica automaticamente seu computador na rede e sincroniza o IP e o endereço MAC (Wake-on-LAN).
+          {session
+            ? "Escolha seu PC pelo nome ou vincule um novo computador usando o código de 6 dígitos."
+            : "Entre com Google ou Steam para sincronizar seus PCs automaticamente, ou detecte na rede local."}
         </p>
 
         <div className="auth-modal-form">
-          {discoveredServers.length > 0 && (
+          {isCloudAuthConfigured && !session && (
             <div className="auth-field-block" style={{ gap: "0.5rem" }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-block"
+                onClick={handleGoogleLogin}
+                disabled={loadingCloud}
+              >
+                <LogIn size={16} />
+                <span>Entrar com Google</span>
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-secondary btn-block"
+                onClick={handleSteamLogin}
+                disabled={loadingCloud}
+              >
+                <Gamepad2 size={16} />
+                <span>Entrar com Steam</span>
+              </button>
+            </div>
+          )}
+
+          {session && (
+            <>
+              {linkedHosts.length > 0 && (
+                <div className="auth-field-block" style={{ gap: "0.45rem" }}>
+                  {linkedHosts.map((host) => {
+                    const online = isHostOnlineRecently(host.last_seen_at);
+                    return (
+                      <button
+                        key={host.id}
+                        type="button"
+                        className="btn btn-primary btn-block"
+                        style={{ justifyContent: "space-between", textAlign: "left" }}
+                        onClick={() => connectToCloudHost(host)}
+                      >
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
+                          <Server size={15} />
+                          <strong>{host.hostname}</strong>
+                        </span>
+                        <span style={{ fontSize: "0.78rem", opacity: 0.9 }}>
+                          {online ? "● Online" : "○ Offline"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <form onSubmit={handleClaimCode} className="auth-field-block" style={{ gap: "0.45rem" }}>
+                <label className="auth-field-label" htmlFor="pairing-code-input">
+                  <KeyRound size={13} />
+                  <span>Vincular novo PC (Código de 6 dígitos)</span>
+                </label>
+                <div style={{ display: "flex", gap: "0.45rem" }}>
+                  <input
+                    id="pairing-code-input"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={7}
+                    className="field__input auth-input"
+                    placeholder="Ex: 482-917"
+                    value={pairingCode}
+                    onChange={(e) => setPairingCode(e.target.value)}
+                    autoComplete="off"
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={claiming || pairingCode.replace(/\D/g, "").length !== 6}
+                  >
+                    {claiming ? <Loader2 size={15} className="spin" /> : <Plus size={15} />}
+                    <span>Vincular</span>
+                  </button>
+                </div>
+              </form>
+
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleLogout}
+              >
+                <LogOut size={14} />
+                <span>Sair da conta ({session.user?.email || "conectado"})</span>
+              </button>
+            </>
+          )}
+
+          {discoveredServers.length > 0 && (
+            <div className="auth-field-block" style={{ gap: "0.45rem" }}>
               {discoveredServers.map((srv) => (
                 <button
                   key={`${srv.ip}:${srv.port}`}
                   type="button"
-                  className="btn btn-primary btn-block"
+                  className="btn btn-input-soft btn-block"
                   style={{ justifyContent: "space-between", textAlign: "left" }}
-                  onClick={() => connectToServer(srv)}
+                  onClick={() => connectToLanServer(srv)}
                 >
                   <span style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
                     <Server size={15} />
                     <strong>{srv.hostname}</strong>
                   </span>
-                  <span style={{ fontSize: "0.78rem", opacity: 0.9 }}>
-                    {srv.ip} {srv.wol?.mac ? "• MAC OK" : ""}
+                  <span style={{ fontSize: "0.78rem", opacity: 0.85 }}>
+                    LAN • {srv.ip}
                   </span>
                 </button>
               ))}
@@ -165,12 +397,12 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
             {scanning ? (
               <>
                 <Loader2 size={16} className="spin" />
-                <span>Procurando PC na rede... {scanPercent}%</span>
+                <span>Procurando PC na rede local... {scanPercent}%</span>
               </>
             ) : (
               <>
                 <Radar size={16} />
-                <span>Procurar Servidor Novamente</span>
+                <span>Detectar PC na Rede Local</span>
               </>
             )}
           </button>

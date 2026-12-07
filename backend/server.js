@@ -27,6 +27,7 @@ const supabaseSync = require("./services/supabaseSync");
 const saveBackupService = require("./services/saveBackupService");
 const apkUpdateService = require("./services/apkUpdateService");
 const { buildDiscoveryPayload, startDiscoveryResponder } = require("./services/discoveryService");
+const { createHostPairingManager } = require("./services/hostPairingService");
 const { wsManager } = require("./services/wsManager");
 const { dbRun, dbGet, dbAll, initDatabase } = require("./database");
 const security = require("./lib/security");
@@ -237,9 +238,20 @@ app.use((req, res, next) => {
     return next();
   }
 
-  const candidateToken = extractRequestToken(req);
+  // Endpoints de pareamento do host acessados localmente pela bandeja (loopback)
+  const remoteIp = String(req.socket?.remoteAddress || "");
+  const isLoopbackReq =
+    remoteIp === "127.0.0.1" || remoteIp === "::1" || remoteIp === "::ffff:127.0.0.1";
+  if (isLoopbackReq && req.path.startsWith("/host/pairing/")) {
+    return next();
+  }
 
-  if (!verifyTokenTimingSafe(candidateToken, API_TOKEN)) {
+  const candidateToken = extractRequestToken(req);
+  const hostSecret = hostPairingManager ? hostPairingManager.getLocalSecret() : "";
+  const validApiToken = verifyTokenTimingSafe(candidateToken, API_TOKEN);
+  const validHostSecret = Boolean(hostSecret) && verifyTokenTimingSafe(candidateToken, hostSecret);
+
+  if (!validApiToken && !validHostSecret) {
     console.warn(`[Segurança] 401 Unauthorized em ${req.method} ${req.path} (IP: ${req.socket?.remoteAddress})`);
     res.setHeader("WWW-Authenticate", 'Bearer realm="GameLauncher"');
     return res.status(401).json({
@@ -268,6 +280,51 @@ function getHostWolInfo() {
     port: 9,
   };
 }
+
+const hostPairingManager = createHostPairingManager({
+  getConfig: () => ({
+    supabaseUrl: process.env.SUPABASE_URL || "",
+    supabaseKey: process.env.SUPABASE_KEY || "",
+  }),
+  getHostSnapshot: () => {
+    const wol = getHostWolInfo();
+    const pkgVersion = (() => {
+      try {
+        return require("./package.json").version || "1.0.0";
+      } catch {
+        return "1.0.0";
+      }
+    })();
+    return {
+      lanIp: wol?.lanIp || SERVER_IP || "",
+      port: Number(PORT) || 3060,
+      mac: wol?.mac || "",
+      broadcastIp: wol?.broadcastIp || "",
+      version: pkgVersion,
+    };
+  },
+});
+
+app.get("/host/pairing/status", (req, res) => {
+  res.json({ success: true, ...hostPairingManager.getStatus() });
+});
+
+app.post("/host/pairing/start", async (req, res) => {
+  try {
+    const pairing = await hostPairingManager.startPairing();
+    res.json({ success: true, ...pairing });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message: error.message || "Falha ao gerar código de pareamento.",
+    });
+  }
+});
+
+app.post("/host/pairing/unlink", (req, res) => {
+  hostPairingManager.unlinkHost();
+  res.json({ success: true, message: "PC desvinculado com sucesso." });
+});
 
 app.get("/discover", (req, res) => {
   const pkgVersion = (() => {
@@ -4916,6 +4973,9 @@ server.listen(PORT, "0.0.0.0", () => {
       serverIp: SERVER_IP,
     });
   });
+
+  // Se o PC já estiver vinculado via Supabase (host-identity.json), inicia heartbeat automático
+  hostPairingManager.startHeartbeatLoop();
 
   // Em modo instalado (sem Vite dev server), serve frontend/dist na porta FRONTEND_PORT (8060)
   const frontendDistDir = path.resolve(__dirname, "../frontend/dist");
