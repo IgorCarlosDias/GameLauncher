@@ -96,6 +96,7 @@ export default function SettingsPage({
     volumeStep: 3,
     autoBackupSaves: true,
     maxSaveBackupsPerGame: 5,
+    uploadFolder: "",
   });
 
   // Validação da pasta e rede
@@ -176,6 +177,7 @@ export default function SettingsPage({
           volumeStep: Number(auto.volumeStep) || 3,
           autoBackupSaves: auto.autoBackupSaves !== undefined ? Boolean(auto.autoBackupSaves) : true,
           maxSaveBackupsPerGame: Number(auto.maxSaveBackupsPerGame) || 5,
+          uploadFolder: auto.uploadFolder || "",
         });
 
         if (res.data.wol?.mac) {
@@ -440,6 +442,7 @@ export default function SettingsPage({
           volumeStep: Number(form.volumeStep) || 3,
           autoBackupSaves: Boolean(form.autoBackupSaves),
           maxSaveBackupsPerGame: Number(form.maxSaveBackupsPerGame) || 5,
+          uploadFolder: (form.uploadFolder || "").trim(),
         },
       });
 
@@ -1380,6 +1383,38 @@ export default function SettingsPage({
                     />
                     <span className="form-help">
                       Versões mais antigas são removidas automaticamente (padrão: 5).
+                    </span>
+                  </div>
+                </section>
+
+                <section className="settings-section-card">
+                  <div className="section-card-header">
+                    <div className="section-card-title-row">
+                      <Upload size={17} className="section-icon section-icon--input" aria-hidden="true" />
+                      <h3>Transferência de Arquivos (Celular → PC)</h3>
+                    </div>
+                    <p>Defina em qual pasta do servidor os arquivos enviados pelo celular serão salvos.</p>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="uploadFolder">
+                      Pasta de Destino no Servidor
+                    </label>
+                    <input
+                      id="uploadFolder"
+                      type="text"
+                      className="form-control"
+                      placeholder="Ex: C:\Users\SeuUsuario\Downloads\GameLauncher"
+                      value={form.uploadFolder}
+                      onChange={(e) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          uploadFolder: e.target.value,
+                        }))
+                      }
+                    />
+                    <span className="form-help">
+                      Deixe em branco para usar o padrão (Downloads\GameLauncher). A pasta é criada automaticamente se não existir.
                     </span>
                   </div>
                 </section>

@@ -54,6 +54,12 @@ const {
   getActiveScheduleSnapshot,
   formatPowerDurationPt,
 } = require("./lib/powerTimer");
+const {
+  getDefaultUploadFolder,
+  resolveUploadFolder,
+  sanitizeUploadFilename,
+  resolveUniqueFilePath,
+} = require("./lib/fileTransfer");
 // Helper para carregar serviço de conquistas com resolução dinâmica sem travar em cache antigo
 const getSteamAchievementsService = () => {
   try {
@@ -291,6 +297,7 @@ const DEFAULT_AUTOMATION_SETTINGS = {
   volumeStep: 3,
   autoBackupSaves: true,
   maxSaveBackupsPerGame: 5,
+  uploadFolder: getDefaultUploadFolder(),
 };
 
 let automationSettings = { ...DEFAULT_AUTOMATION_SETTINGS };
@@ -892,6 +899,10 @@ function normalizeAutomationSettings(raw = {}) {
     ? Math.max(1, Math.min(25, Math.round(maxBackupsRaw)))
     : DEFAULT_AUTOMATION_SETTINGS.maxSaveBackupsPerGame;
 
+  const uploadFolderRaw =
+    src.uploadFolder !== undefined ? String(src.uploadFolder || "").trim() : automationSettings.uploadFolder;
+  const uploadFolder = resolveUploadFolder(uploadFolderRaw);
+
   return {
     autoDetectGames,
     monitorIntervalSec,
@@ -901,6 +912,7 @@ function normalizeAutomationSettings(raw = {}) {
     volumeStep,
     autoBackupSaves,
     maxSaveBackupsPerGame,
+    uploadFolder,
   };
 }
 
@@ -4509,6 +4521,124 @@ async function scheduleWindowsPowerCommand({ action, flag, delaySec, comment }) 
   await runShutdownExe([flag, "/t", String(delaySec), "/c", comment]);
   return setPowerScheduleState(createPowerSchedule({ action, delaySec }));
 }
+
+// ==========================================
+// TRANSFERÊNCIA DE ARQUIVOS (CELULAR -> SERVIDOR)
+// ==========================================
+app.get("/system/files/config", async (req, res) => {
+  try {
+    await loadAutomationSettings();
+    const uploadFolder = resolveUploadFolder(automationSettings.uploadFolder);
+    res.json({
+      success: true,
+      uploadFolder,
+      defaultUploadFolder: getDefaultUploadFolder(),
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: "Erro ao consultar pasta de destino: " + error.message,
+    });
+  }
+});
+
+app.post("/system/files/upload", async (req, res) => {
+  try {
+    await loadAutomationSettings();
+    const destDir = resolveUploadFolder(automationSettings.uploadFolder);
+    fs.mkdirSync(destDir, { recursive: true });
+
+    const rawName = req.query.filename || req.headers["x-file-name"] || "arquivo.bin";
+    const safeFilename = sanitizeUploadFilename(rawName);
+    const tempName = `.gl-upload-${crypto.randomUUID()}.part`;
+    const tempPath = path.join(destDir, tempName);
+
+    let receivedBytes = 0;
+    let finished = false;
+    let cleanedUp = false;
+
+    const cleanupTemp = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      try {
+        if (fs.existsSync(tempPath)) {
+          fs.unlinkSync(tempPath);
+        }
+      } catch {}
+    };
+
+    const writeStream = fs.createWriteStream(tempPath);
+
+    req.on("data", (chunk) => {
+      receivedBytes += chunk.length;
+    });
+
+    req.on("aborted", () => {
+      if (finished) return;
+      finished = true;
+      writeStream.destroy();
+      cleanupTemp();
+    });
+
+    req.on("error", (err) => {
+      if (finished) return;
+      finished = true;
+      writeStream.destroy();
+      cleanupTemp();
+      if (!res.headersSent) {
+        res.status(400).json({
+          success: false,
+          message: "Erro na leitura do arquivo enviado: " + err.message,
+        });
+      }
+    });
+
+    writeStream.on("error", (err) => {
+      if (finished) return;
+      finished = true;
+      cleanupTemp();
+      if (!res.headersSent) {
+        res.status(500).json({
+          success: false,
+          message: "Erro ao gravar arquivo no servidor: " + err.message,
+        });
+      }
+    });
+
+    writeStream.on("finish", () => {
+      if (finished) return;
+      finished = true;
+      try {
+        const { fileName, filePath } = resolveUniqueFilePath(destDir, safeFilename);
+        fs.renameSync(tempPath, filePath);
+        cleanedUp = true;
+        console.log(`[Arquivos] Recebido: ${fileName} (${receivedBytes} bytes) -> ${destDir}`);
+        res.json({
+          success: true,
+          fileName,
+          filePath,
+          destDir,
+          size: receivedBytes,
+        });
+      } catch (err) {
+        cleanupTemp();
+        if (!res.headersSent) {
+          res.status(500).json({
+            success: false,
+            message: "Erro ao finalizar gravação do arquivo: " + err.message,
+          });
+        }
+      }
+    });
+
+    req.pipe(writeStream);
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: "Falha ao iniciar recebimento do arquivo: " + error.message,
+    });
+  }
+});
 
 // Consulta estado atual de desligamento/Sleep agendado
 app.get("/system/power", (req, res) => {

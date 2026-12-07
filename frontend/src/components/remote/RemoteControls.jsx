@@ -13,6 +13,7 @@ import {
   HardDrive,
   Clock,
   Keyboard,
+  Upload,
   Volume2,
 } from "lucide-react";
 import { systemApi } from "../../api";
@@ -34,6 +35,7 @@ export default function RemoteControls({
   audio,
   remoteInfo,
   onCloseGameSoft,
+  onOpenFiles,
   pcOnline,
 }) {
   const toast = useToast();
@@ -307,6 +309,22 @@ export default function RemoteControls({
           <XSquare size={17} />
           <span>Fechar Janela (Alt + F4)</span>
         </button>
+
+        {onOpenFiles && (
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            style={{ marginTop: "0.55rem" }}
+            onClick={() => {
+              haptic.select();
+              onOpenFiles();
+            }}
+            disabled={!pcOnline}
+          >
+            <Upload size={17} />
+            <span>Enviar Arquivos para o PC</span>
+          </button>
+        )}
       </section>
     </div>
   );

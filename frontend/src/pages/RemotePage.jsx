@@ -5,6 +5,7 @@ import TouchpadCanvas from "../components/remote/TouchpadCanvas";
 import RemoteRockerCarousel from "../components/remote/RemoteRockerCarousel";
 import RemoteControls from "../components/remote/RemoteControls";
 import RemoteTypeCard from "../components/remote/RemoteTypeCard";
+import FileTransferCard from "../components/remote/FileTransferCard";
 import { systemApi } from "../api";
 import { wsClient } from "../hooks/useWebSocket";
 import { useToast } from "../hooks/useToast";
@@ -88,6 +89,7 @@ export default function RemotePage({
   const [view, setView] = useState("touchpad"); // 'touchpad' | 'system'
   const [rockerSlide, setRockerSlide] = useState(0);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
   const [angleSnapEnabled, setAngleSnapEnabled] = useState(loadAngleSnapPreference);
   const lastRightClickTimeRef = useRef(0);
 
@@ -252,6 +254,7 @@ export default function RemotePage({
             audio={audio}
             remoteInfo={remoteInfo}
             onCloseGameSoft={onCloseGameSoft}
+            onOpenFiles={() => setFilesOpen(true)}
             pcOnline={pcOnline}
           />
         </div>
@@ -268,6 +271,7 @@ export default function RemotePage({
               angleSnapEnabled={angleSnapEnabled}
               onToggleAngleSnap={toggleAngleSnap}
               onOpenKeyboard={() => setKeyboardOpen(true)}
+              onOpenFiles={() => setFilesOpen(true)}
               onOpenSystemControls={() => setView("system")}
               onSendKey={handleSendKey}
               onSendMedia={handleSendMedia}
@@ -342,6 +346,16 @@ export default function RemotePage({
         subtitle="Envie texto ou acione teclas rápidas"
       >
         <RemoteTypeCard pcOnline={pcOnline} autoFocus />
+      </Sheet>
+
+      {/* Transferência de Arquivos (Celular -> Servidor) */}
+      <Sheet
+        open={filesOpen}
+        onClose={() => setFilesOpen(false)}
+        title="Enviar Arquivos para o PC"
+        subtitle="Selecione um ou vários arquivos para enviar ao servidor"
+      >
+        <FileTransferCard pcOnline={pcOnline} />
       </Sheet>
     </div>
   );

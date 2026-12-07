@@ -15,6 +15,7 @@ import {
   Rewind,
   Sliders,
   Tv,
+  Upload,
   VolumeX,
   XSquare,
 } from "lucide-react";
@@ -58,6 +59,7 @@ export default function RemoteRockerCarousel({
   angleSnapEnabled,
   onToggleAngleSnap,
   onOpenKeyboard,
+  onOpenFiles,
   onOpenSystemControls,
   onSendKey,
   onSendMedia,
@@ -216,18 +218,34 @@ export default function RemoteRockerCarousel({
                 <HardwarePipsMini />
               </button>
 
-              <button
-                type="button"
-                className="lg-center-pill"
-                onClick={() => {
-                  haptic.tap();
-                  onOpenSystemControls?.();
-                }}
-                aria-label="Abrir painel completo de Sistema e Teclas"
-              >
-                <Sliders size={16} aria-hidden="true" />
-                <span className="lg-center-pill__sub">SISTEMA</span>
-              </button>
+              <div className="lg-center-pill-row">
+                <button
+                  type="button"
+                  className="lg-center-pill"
+                  onClick={() => {
+                    haptic.tap();
+                    onOpenSystemControls?.();
+                  }}
+                  aria-label="Abrir painel completo de Sistema e Teclas"
+                >
+                  <Sliders size={15} aria-hidden="true" />
+                  <span className="lg-center-pill__sub">SISTEMA</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="lg-center-pill"
+                  disabled={!pcOnline}
+                  onClick={() => {
+                    haptic.tap();
+                    onOpenFiles?.();
+                  }}
+                  aria-label="Enviar arquivos do celular para o servidor"
+                >
+                  <Upload size={15} aria-hidden="true" />
+                  <span className="lg-center-pill__sub">ARQUIVOS</span>
+                </button>
+              </div>
             </div>
 
             <div className="lg-rocker" role="group" aria-label="Rolagem de página">
