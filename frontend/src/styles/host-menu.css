@@ -339,3 +339,36 @@
   padding-top: 0.75rem;
   border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
+
+.side-drawer__section-label {
+  padding: 0.35rem 0.85rem 0.25rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.side-drawer__item {
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.side-drawer__item:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
+}
+
+.side-drawer__item--sub {
+  padding-left: 1.15rem;
+}
+
+.side-drawer__item.is-active {
+  background: rgba(99, 102, 241, 0.22);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.side-drawer__item--danger:hover {
+  background: rgba(239, 68, 68, 0.14);
+  color: #fecaca;
+}

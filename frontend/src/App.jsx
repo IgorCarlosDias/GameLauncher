@@ -403,12 +403,9 @@ function GameLauncherApp({ cloudSession, onSwitchHost, onLogout }) {
         {/* Header Mobile Estilo Controle LG (Energia · Entradas · Configurações) */}
         <AppHeader
           pc={pcStatus}
-          page={page}
           onOpenMenu={() => setSideMenuOpen(true)}
           onOpenPower={openPowerModal}
           onOpenInputs={openInputsModal}
-          onOpenSettings={openSettingsToggle}
-          appUpdate={appUpdate}
         />
 
         {/* Conteúdo da Página Ativa */}
@@ -561,8 +558,9 @@ function GameLauncherApp({ cloudSession, onSwitchHost, onLogout }) {
         onClose={() => setSideMenuOpen(false)}
         session={cloudSession}
         activePage={page}
+        activeSettingsTab={settingsTab || "account"}
         hasSelectedHost
-        onNavigate={(nextPage) => navigate(nextPage)}
+        onNavigate={(nextPage, subTab) => navigate(nextPage, subTab)}
         onSwitchHost={onSwitchHost}
         onLogout={onLogout}
       />
@@ -693,9 +691,9 @@ export default function App() {
           session={cloudSession}
           activePage=""
           hasSelectedHost={false}
-          onNavigate={(nextPage) => {
+          onNavigate={(nextPage, subTab) => {
             if (nextPage === "settings") {
-              window.location.hash = "#settings";
+              window.location.hash = subTab ? `#settings/${subTab}` : "#settings/account";
               setHostSelected(true);
             }
           }}

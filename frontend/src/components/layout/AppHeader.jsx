@@ -1,4 +1,4 @@
-import { ChevronDown, Menu, Power, Settings } from "lucide-react";
+import { ChevronDown, Menu, Power } from "lucide-react";
 import { SERVER_HOST } from "../../api";
 import { haptic } from "../../lib/haptics";
 
@@ -31,12 +31,9 @@ function InputPlugIcon({ size = 18 }) {
  */
 export default function AppHeader({
   pc,
-  page,
   onOpenMenu,
   onOpenPower,
   onOpenInputs,
-  onOpenSettings,
-  appUpdate,
 }) {
   const host = pc.info?.serverIp || SERVER_HOST || "Configurar IP";
   const powerState = pc.waking
@@ -46,8 +43,6 @@ export default function AppHeader({
       : pc.checking
         ? "checking"
         : "offline";
-
-  const isSettings = page === "settings";
 
   return (
     <header className="lg-header">
@@ -112,29 +107,13 @@ export default function AppHeader({
           <ChevronDown size={17} strokeWidth={2.1} className="lg-inputs-pill__chevron" aria-hidden="true" />
         </button>
 
-        {/* Direita: Botão Circular de Configurações */}
-        <button
-          type="button"
-          className={`lg-icon-circle${isSettings ? " is-active" : ""}`}
-          onClick={() => {
-            haptic.tap();
-            onOpenSettings?.();
-          }}
-          aria-label={isSettings ? "Voltar para o início" : "Abrir configurações"}
-          title={
-            appUpdate?.hasUpdate
-              ? `Configurações • Atualização v${appUpdate.updateInfo?.latestVersion} disponível`
-              : "Configurações"
-          }
-        >
-          <Settings size={21} strokeWidth={1.9} aria-hidden="true" />
-          {appUpdate?.hasUpdate && <span className="lg-icon-circle__badge" aria-hidden="true" />}
-        </button>
+        {/* Espaçador para manter a pill centralizada após remoção do botão redundante de Configurações */}
+        <div style={{ width: "40px", height: "40px" }} aria-hidden="true" />
       </div>
 
       {/* Referência semântica de versão mantida para sincronização automática do hook post-commit */}
       <span className="sr-only">
-        <span className="app-header__version">v1.28.0</span>
+        <span className="app-header__version">v1.28.1</span>
       </span>
     </header>
   );

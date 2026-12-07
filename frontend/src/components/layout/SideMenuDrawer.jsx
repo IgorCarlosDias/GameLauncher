@@ -5,18 +5,26 @@ import {
   Library,
   LogOut,
   Monitor,
-  Settings,
+  ShieldCheck,
   User,
   X,
+  Zap,
 } from "lucide-react";
 import { haptic } from "../../lib/haptics";
 import "../../styles/host-menu.css";
+
+const SETTINGS_MENU_ITEMS = [
+  { id: "account", label: "Conta", Icon: ShieldCheck },
+  { id: "steam", label: "Steam", Icon: Gamepad2 },
+  { id: "automation", label: "Automação", Icon: Zap },
+];
 
 export default function SideMenuDrawer({
   open,
   onClose,
   session,
   activePage,
+  activeSettingsTab = "account",
   hasSelectedHost,
   onNavigate,
   onSwitchHost,
@@ -30,15 +38,16 @@ export default function SideMenuDrawer({
     session?.user?.email?.split("@")[0] ||
     "Modo Local";
 
-  const providerLabel = session?.user?.user_metadata?.provider === "steam"
-    ? "Conta Steam"
-    : session
-      ? "Conta Google"
-      : "Rede Local";
+  const providerLabel =
+    session?.user?.user_metadata?.provider === "steam"
+      ? "Conta Steam"
+      : session
+        ? "Conta Google"
+        : "Rede Local";
 
-  function go(page) {
+  function go(page, subTab = null) {
     haptic.tap();
-    onNavigate?.(page);
+    onNavigate?.(page, subTab);
     onClose?.();
   }
 
@@ -121,14 +130,25 @@ export default function SideMenuDrawer({
             <span>Trocar Máquina (PC)</span>
           </button>
 
-          <button
-            type="button"
-            className={`side-drawer__item${activePage === "settings" ? " is-active" : ""}`}
-            onClick={() => go("settings")}
-          >
-            <Settings size={18} />
-            <span>Configurações</span>
-          </button>
+          <div className="side-drawer__sep" />
+
+          <div className="side-drawer__section-label">Configurações</div>
+
+          {SETTINGS_MENU_ITEMS.map(({ id, label, Icon }) => {
+            const isSelected = activePage === "settings" && activeSettingsTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                className={`side-drawer__item side-drawer__item--sub${isSelected ? " is-active" : ""}`}
+                onClick={() => go("settings", id)}
+                aria-current={isSelected ? "page" : undefined}
+              >
+                <Icon size={17} />
+                <span>{label}</span>
+              </button>
+            );
+          })}
         </nav>
 
         <div className="side-drawer__footer">

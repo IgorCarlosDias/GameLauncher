@@ -7,8 +7,8 @@ android {
         applicationId "com.gamelauncher.remote"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 12800
-        versionName "1.28.0"
+        versionCode 12801
+        versionName "1.28.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
