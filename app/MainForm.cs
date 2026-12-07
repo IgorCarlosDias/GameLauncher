@@ -214,7 +214,7 @@ namespace GameLauncher
             menu.Items.Add("Abrir no navegador", null, delegate { OpenBrowser(); });
             menu.Items.Add("Vincular Celular (Código 6 dígitos)", null, async (s, e) => await PairPhoneAsync());
             menu.Items.Add("Configurações", null, delegate { ShowPanel(); OpenSettings(); });
-            menu.Items.Add("Diagnóstico de ambiente", null, delegate { ShowPanel(); OpenSettings(3); });
+            menu.Items.Add("Diagnóstico de ambiente", null, delegate { ShowPanel(); OpenSettings(2); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Mostrar painel", null, delegate { ShowPanel(); });
             menu.Items.Add("Sair", null, delegate { ExitApplication(); });

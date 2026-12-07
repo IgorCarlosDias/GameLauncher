@@ -10,11 +10,10 @@ namespace GameLauncher
     internal sealed class SettingsDialog : Form
     {
         private readonly ServerController server;
-        private readonly Panel[] pages = new Panel[4];
-        private readonly FlatButton[] tabs = new FlatButton[4];
+        private readonly Panel[] pages = new Panel[3];
+        private readonly FlatButton[] tabs = new FlatButton[3];
 
-        private InputBox ip, frontendPort, backendPort, gameFolder, token;
-        private InputBox steamApi, steamUser, supabaseUrl, supabaseKey, supabaseEmail, supabasePassword;
+        private InputBox gameFolder;
         private ToggleSwitch swFirewall, swAutoStart, swShortcut;
         private Label lblNodeStatus, lblNpmStatus, lblModulesStatus;
         private FlatButton btnInstallNode, btnInstallNpm, btnRecheck;
@@ -50,10 +49,9 @@ namespace GameLauncher
             Controls.Add(titleBar);
 
             BuildTabs();
-            BuildNetworkPage(pages[0]);
-            BuildKeysPage(pages[1]);
-            BuildSystemPage(pages[2], autoStartEnabled);
-            BuildEnvironmentPage(pages[3]);
+            BuildGamesPage(pages[0]);
+            BuildSystemPage(pages[1], autoStartEnabled);
+            BuildEnvironmentPage(pages[2]);
             BuildFooter();
             ShowPage(initialPage);
         }
@@ -91,13 +89,13 @@ namespace GameLauncher
 
         private void BuildTabs()
         {
-            string[] titles = { "Rede e Jogos", "Chaves de API", "Sistema", "Ambiente" };
+            string[] titles = { "Jogos", "Sistema", "Ambiente" };
             for (int i = 0; i < pages.Length; i++)
             {
                 int index = i;
                 tabs[i] = new FlatButton(titles[i], ButtonKind.Utility)
                 {
-                    Bounds = Theme.Area(22 + i * 115, 52, 110, 30),
+                    Bounds = Theme.Area(22 + i * 154, 52, 148, 30),
                     Font = Theme.SmallBold
                 };
                 tabs[i].Click += delegate { ShowPage(index); };
@@ -108,36 +106,18 @@ namespace GameLauncher
             }
         }
 
-        private void BuildNetworkPage(Panel page)
+        private void BuildGamesPage(Panel page)
         {
-            ip = AddField(page, "IP do servidor", 0, 0, 212, server.Env.Get("SERVER_IP", server.LocalIp));
-            frontendPort = AddField(page, "Porta Frontend", 224, 0, 110, server.FrontendPort.ToString());
-            backendPort = AddField(page, "Porta Backend", 346, 0, 110, server.BackendPort.ToString());
-
-            gameFolder = AddField(page, "Pasta de jogos (GAME_FOLDER)", 0, 66, 344, server.Env.Get("GAME_FOLDER", ""));
-            AddAction(page, "Procurar", 354, 86, delegate { BrowseFolder(); });
-
-            token = AddField(page, "Token de segurança (API_TOKEN)", 0, 132, 344, server.Env.Get("API_TOKEN", ServerController.NewToken()));
-            AddAction(page, "Gerar novo", 354, 152, delegate { token.Text = ServerController.NewToken(); });
+            gameFolder = AddField(page, "Pasta de jogos (GAME_FOLDER)", 0, 0, 344, server.Env.Get("GAME_FOLDER", ""));
+            AddAction(page, "Procurar", 354, 20, delegate { BrowseFolder(); });
 
             page.Controls.Add(new Label
             {
-                Text = "Sincroniza automaticamente os arquivos .env da raiz, backend e frontend.\r\nReinicie o servidor após alterar portas.",
+                Text = "Os ícones dos jogos são extraídos automaticamente dos executáveis e atalhos desta pasta.\r\n\r\nRede, portas, autenticação e conta são gerenciados automaticamente pelo GameLauncher.",
                 ForeColor = Theme.Muted,
                 Font = Theme.Small,
-                Bounds = Theme.Area(0, 206, 456, 44)
+                Bounds = Theme.Area(0, 74, 456, 70)
             });
-        }
-
-        private void BuildKeysPage(Panel page)
-        {
-            steamApi = AddField(page, "Steam Web API Key", 0, 0, 456, server.Env.Get("STEAM_API_KEY", ""));
-            steamUser = AddField(page, "Steam User ID64", 0, 60, 456, server.Env.Get("STEAM_USER_ID", ""));
-            supabaseUrl = AddField(page, "Supabase URL", 0, 120, 456, server.Env.Get("SUPABASE_URL", ""));
-            supabaseKey = AddField(page, "Supabase Key", 0, 180, 456, server.Env.Get("SUPABASE_KEY", ""));
-            supabaseEmail = AddField(page, "Supabase E-mail", 0, 240, 222, server.Env.Get("SUPABASE_EMAIL", ""));
-            supabasePassword = AddField(page, "Supabase Senha", 234, 240, 222, server.Env.Get("SUPABASE_PASSWORD", ""));
-            supabasePassword.Box.UseSystemPasswordChar = true;
         }
 
         private void BuildSystemPage(Panel page, bool autoStartEnabled)
@@ -405,17 +385,19 @@ namespace GameLauncher
 
         private async Task SaveAsync()
         {
-            int fe, be;
-            if (!IsValidPort(frontendPort.Text, out fe) || !IsValidPort(backendPort.Text, out be)) { Fail("Informe portas entre 1 e 65535.", 0); return; }
-            if (fe == be) { Fail("Use portas distintas para front e back.", 0); return; }
-
             var settings = new AppSettings
             {
-                ServerIp = ip.Text, FrontendPort = fe.ToString(), BackendPort = be.ToString(),
-                GameFolder = gameFolder.Text, ApiToken = token.Text,
-                SteamApiKey = steamApi.Text, SteamUserId = steamUser.Text,
-                SupabaseUrl = supabaseUrl.Text, SupabaseKey = supabaseKey.Text,
-                SupabaseEmail = supabaseEmail.Text, SupabasePassword = supabasePassword.Text
+                ServerIp = server.Env.Get("SERVER_IP", server.LocalIp),
+                FrontendPort = server.FrontendPort.ToString(),
+                BackendPort = server.BackendPort.ToString(),
+                GameFolder = gameFolder.Text,
+                ApiToken = server.Env.Get("API_TOKEN", ServerController.NewToken()),
+                SteamApiKey = server.Env.Get("STEAM_API_KEY", ""),
+                SteamUserId = server.Env.Get("STEAM_USER_ID", ""),
+                SupabaseUrl = server.Env.Get("SUPABASE_URL", ""),
+                SupabaseKey = server.Env.Get("SUPABASE_KEY", ""),
+                SupabaseEmail = server.Env.Get("SUPABASE_EMAIL", ""),
+                SupabasePassword = server.Env.Get("SUPABASE_PASSWORD", "")
             };
             bool firewall = swFirewall.Checked, autoStart = swAutoStart.Checked, shortcut = swShortcut.Checked;
 

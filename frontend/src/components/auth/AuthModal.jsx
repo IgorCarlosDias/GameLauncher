@@ -117,7 +117,12 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
       setLinkedHosts([]);
       return { session: null, hosts: [] };
     } catch (err) {
-      setStatusMessage(err?.message || "Erro ao consultar PCs vinculados.");
+      const msg = String(err?.message || "");
+      if (msg.toLowerCase().includes("failed to fetch")) {
+        setStatusMessage("Não foi possível consultar seus PCs na nuvem agora. Você pode usar 'Detectar PC na Rede Local'.");
+      } else {
+        setStatusMessage(msg || "Erro ao consultar PCs vinculados.");
+      }
       return null;
     } finally {
       setLoadingCloud(false);
@@ -363,11 +368,14 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
 
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="btn btn-secondary btn-block"
+                style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
                 onClick={handleLogout}
               >
-                <LogOut size={14} />
-                <span>Sair da conta ({session.user?.email || "conectado"})</span>
+                <LogOut size={14} style={{ flexShrink: 0 }} />
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                  Sair da conta ({session.user?.user_metadata?.name || session.user?.email?.split("@")[0] || "conectado"})
+                </span>
               </button>
             </>
           )}
