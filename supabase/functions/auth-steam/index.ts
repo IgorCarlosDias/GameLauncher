@@ -1,5 +1,5 @@
 // Supabase Edge Function: auth-steam
-// Login com Steam via OpenID 2.0 integrado ao Supabase Auth
+// Login com Steam via OpenID 2.0 + Account Linking (unificação Google <-> Steam no mesmo user_id)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const STEAM_OPENID_URL = "https://steamcommunity.com/openid/login";
@@ -36,6 +36,7 @@ Deno.serve(async (req) => {
   const action = url.searchParams.get("action") || "start";
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
 
   if (!supabaseUrl || !serviceRoleKey) {
     return new Response(JSON.stringify({ error: "Supabase env not configured" }), {
@@ -44,16 +45,20 @@ Deno.serve(async (req) => {
     });
   }
 
-  // 1. Inicia o fluxo OpenID redirecionando para a Steam
+  // 1. Inicia o fluxo OpenID redirecionando para a Steam (suporta link_token para vincular à conta Google atual)
   if (action === "start") {
     const requestedRedirect = url.searchParams.get("redirect_to") || DEFAULT_APP_REDIRECT;
     const appRedirect = isAllowedRedirect(requestedRedirect)
       ? requestedRedirect
       : DEFAULT_APP_REDIRECT;
 
+    const linkToken = url.searchParams.get("link_token") || "";
     const callbackUrl = new URL(`${supabaseUrl}/functions/v1/auth-steam`);
     callbackUrl.searchParams.set("action", "callback");
     callbackUrl.searchParams.set("redirect_to", appRedirect);
+    if (linkToken) {
+      callbackUrl.searchParams.set("link_token", linkToken);
+    }
 
     const steamParams = new URLSearchParams({
       "openid.ns": "http://specs.openid.net/auth/2.0",
@@ -67,12 +72,13 @@ Deno.serve(async (req) => {
     return Response.redirect(`${STEAM_OPENID_URL}?${steamParams.toString()}`, 302);
   }
 
-  // 2. Callback da Steam: valida assinatura OpenID e gera sessão Supabase
+  // 2. Callback da Steam: valida assinatura OpenID, faz Account Linking ou login unificado
   if (action === "callback") {
     const requestedRedirect = url.searchParams.get("redirect_to") || DEFAULT_APP_REDIRECT;
     const appRedirect = isAllowedRedirect(requestedRedirect)
       ? requestedRedirect
       : DEFAULT_APP_REDIRECT;
+    const linkToken = url.searchParams.get("link_token") || "";
 
     const verifyParams = new URLSearchParams();
     for (const [k, v] of url.searchParams.entries()) {
@@ -105,18 +111,56 @@ Deno.serve(async (req) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const steamEmail = `steam_${steamId64}@steam.gamelauncher.local`;
+    // Modo Account Linking: vincula steam_id64 à conta Google já logada sem criar segundo usuário
+    if (linkToken && anonKey) {
+      const userClient = createClient(supabaseUrl, anonKey, {
+        global: { headers: { Authorization: `Bearer ${linkToken}` } },
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const { data: currentUserData } = await userClient.auth.getUser();
+      const targetUserId = currentUserData?.user?.id;
 
-    // Garante que o usuário exista no Supabase Auth
+      if (targetUserId) {
+        const { data: owner } = await admin
+          .from("profiles")
+          .select("user_id")
+          .eq("steam_id64", steamId64)
+          .maybeSingle();
+
+        if (owner && owner.user_id !== targetUserId) {
+          return new Response(
+            "Esta conta Steam já está vinculada a outro perfil do GameLauncher.",
+            { status: 409 }
+          );
+        }
+
+        await admin
+          .from("profiles")
+          .update({ steam_id64: steamId64, updated_at: new Date().toISOString() })
+          .eq("user_id", targetUserId);
+
+        const doneUrl = new URL(appRedirect);
+        doneUrl.searchParams.set("steam_linked", "1");
+        return Response.redirect(doneUrl.toString(), 302);
+      }
+    }
+
+    // Login unificado: se steam_id64 já está vinculado a uma conta (ex: Google), entra nela!
+    let targetEmail = `steam_${steamId64}@steam.gamelauncher.local`;
     const { data: existingProfile } = await admin
       .from("profiles")
       .select("user_id")
       .eq("steam_id64", steamId64)
       .maybeSingle();
 
-    if (!existingProfile) {
+    if (existingProfile?.user_id) {
+      const { data: userLookup } = await admin.auth.admin.getUserById(existingProfile.user_id);
+      if (userLookup?.user?.email) {
+        targetEmail = userLookup.user.email;
+      }
+    } else {
       await admin.auth.admin.createUser({
-        email: steamEmail,
+        email: targetEmail,
         email_confirm: true,
         user_metadata: {
           provider: "steam",
@@ -126,10 +170,9 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Gera magic link para criar sessão real no cliente (app Android / web)
     const { data: linkData, error: linkError } = await admin.auth.admin.generateLink({
       type: "magiclink",
-      email: steamEmail,
+      email: targetEmail,
       options: { redirectTo: appRedirect },
     });
 

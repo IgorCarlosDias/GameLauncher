@@ -1,0 +1,419 @@
+/* ==========================================================================
+   CONFIGURAÇÕES — PAINEL LATERAL + CONTEÚDO EM LISTA (AMOLED OBSIDIAN)
+   ========================================================================== */
+
+.settings-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+}
+
+/* Cabeçalho Superior */
+.settings-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.settings-topbar__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.settings-topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Layout Principal: Menu Lateral + Painel de Conteúdo */
+.settings-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: stretch;
+}
+
+@media (min-width: 768px) {
+  .settings-layout {
+    display: grid;
+    grid-template-columns: 224px minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+}
+
+/* Menu Lateral de Navegação em Lista */
+.settings-sidebar {
+  display: flex;
+  flex-direction: row;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.settings-sidebar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .settings-sidebar {
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px;
+    position: sticky;
+    top: 16px;
+    overflow-x: visible;
+  }
+}
+
+.settings-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  flex: 1 0 auto;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast),
+    border-color var(--duration-fast),
+    color var(--duration-fast);
+}
+
+@media (min-width: 768px) {
+  .settings-nav-item {
+    width: 100%;
+    flex: none;
+    justify-content: flex-start;
+    padding: 11px 12px;
+  }
+}
+
+.settings-nav-item__icon {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  transition: color var(--duration-fast);
+}
+
+.settings-nav-item__chevron {
+  display: none;
+  margin-left: auto;
+  color: var(--text-dim);
+  transition: transform var(--duration-fast), color var(--duration-fast);
+}
+
+@media (min-width: 768px) {
+  .settings-nav-item__chevron {
+    display: inline-flex;
+  }
+}
+
+.settings-nav-item:hover:not(.is-active) {
+  background-color: var(--bg-card-hover);
+  color: var(--text-primary);
+}
+
+.settings-nav-item:hover:not(.is-active) .settings-nav-item__icon {
+  color: var(--text-primary);
+}
+
+.settings-nav-item.is-active {
+  background-color: var(--gl-accent-soft);
+  border-color: var(--gl-accent-border);
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.settings-nav-item.is-active .settings-nav-item__icon {
+  color: var(--gl-accent);
+}
+
+.settings-nav-item.is-active .settings-nav-item__chevron {
+  color: var(--gl-accent);
+  transform: translateX(2px);
+}
+
+/* Área Principal de Conteúdo */
+.settings-main {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.settings-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 2px;
+}
+
+.settings-section-head h3 {
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.settings-section-head p {
+  font-size: 0.82rem;
+  color: var(--text-tertiary);
+  line-height: 1.45;
+}
+
+/* Grupos de Lista Vertical */
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-group__label {
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+  padding: 0 4px;
+}
+
+.settings-list {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--bevel-top);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Linha Individual da Lista */
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px 16px;
+  min-width: 0;
+}
+
+.settings-row + .settings-row {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settings-row--danger {
+  background-color: rgba(239, 68, 68, 0.03);
+}
+
+.settings-row__info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.settings-row__title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.settings-row__title {
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.settings-row__desc {
+  font-size: 0.78rem;
+  color: var(--text-tertiary);
+  line-height: 1.45;
+}
+
+.settings-row__desc code {
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  color: var(--gl-accent-text);
+}
+
+.settings-row__control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Controles de Input/Select em Lista */
+.settings-input,
+.settings-select {
+  height: 38px;
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--bevel-recessed);
+  border-radius: var(--radius-sm);
+  padding: 0 11px;
+  font-size: 0.85rem;
+  color: var(--text-primary);
+  transition: border-color var(--duration-fast);
+}
+
+.settings-input:focus,
+.settings-select:focus {
+  outline: none;
+  border-color: var(--gl-accent);
+}
+
+.settings-input::placeholder {
+  color: var(--text-dim);
+}
+
+.settings-input--sm {
+  width: 92px;
+  text-align: right;
+  font-family: var(--font-mono);
+}
+
+.settings-input--wide {
+  width: 260px;
+  max-width: 100%;
+}
+
+.settings-select {
+  width: 260px;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+/* Badges de Status em Linha */
+.settings-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.settings-badge--ok {
+  background-color: var(--sem-play-soft);
+  border: 1px solid var(--sem-play-border);
+  color: var(--sem-play-text);
+}
+
+.settings-badge--warn {
+  background-color: var(--sem-warn-soft);
+  border: 1px solid var(--sem-warn-border);
+  color: var(--sem-warn-text);
+}
+
+.settings-badge--neutral {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-card);
+  color: var(--text-secondary);
+}
+
+.settings-badge__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+
+/* Estado de Carregamento */
+.settings-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 48px 16px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+}
+
+/* Barra de Salvar no Rodapé da Seção Automação */
+.settings-save-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+/* Responsividade Mobile (< 640px) */
+@media (max-width: 639px) {
+  .settings-topbar__actions {
+    width: 100%;
+  }
+
+  .settings-topbar__actions .btn {
+    flex: 1;
+  }
+
+  .settings-row--stack-mobile {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .settings-row--stack-mobile .settings-row__control {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .settings-row--stack-mobile .settings-row__control > .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .settings-input--wide,
+  .settings-select {
+    width: 100%;
+  }
+
+  .settings-save-bar {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}

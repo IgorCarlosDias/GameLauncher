@@ -305,15 +305,6 @@ function GameLauncherApp({ cloudSession, onSwitchHost, onLogout }) {
     setInputsSheetOpen(true);
   }, []);
 
-  const openSettingsToggle = useCallback(() => {
-    setRemoteDrawerState("collapsed");
-    if (page === "settings") {
-      navigate("library");
-    } else {
-      navigate("settings");
-    }
-  }, [page, navigate]);
-
   const openRemoteDrawer = useCallback((target = "expanded") => {
     setDrawerPullOffset(null);
     setRemoteDrawerState(target);

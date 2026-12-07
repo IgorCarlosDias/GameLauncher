@@ -48,6 +48,31 @@ export function signInWithSteam() {
   window.location.href = url;
 }
 
+export async function linkGoogleAccount() {
+  if (!supabase) {
+    throw new Error("Supabase Cloud não configurado.");
+  }
+  const { error } = await supabase.auth.linkIdentity({
+    provider: "google",
+    options: {
+      redirectTo: getAuthRedirectUrl(),
+    },
+  });
+  if (error) throw error;
+}
+
+export async function linkSteamAccount() {
+  if (!SUPABASE_URL) {
+    throw new Error("Supabase Cloud não configurado.");
+  }
+  const session = await getCloudSession();
+  const redirect = encodeURIComponent(getAuthRedirectUrl());
+  const linkParam = session?.access_token
+    ? `&link_token=${encodeURIComponent(session.access_token)}`
+    : "";
+  window.location.href = `${SUPABASE_URL}/functions/v1/auth-steam?action=start&redirect_to=${redirect}${linkParam}`;
+}
+
 export async function signUpWithEmail({ name, email, password }) {
   if (!supabase) {
     throw new Error("Supabase Cloud não configurado.");

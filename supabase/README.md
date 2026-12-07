@@ -43,6 +43,7 @@ npx supabase secrets set STEAM_API_KEY=<SUA_STEAM_WEB_API_KEY>
 
 npx supabase functions deploy auth-steam --no-verify-jwt
 npx supabase functions deploy host-pairing --no-verify-jwt
+npx supabase functions deploy host-sync --no-verify-jwt
 npx supabase functions deploy steam-proxy
 ```
 

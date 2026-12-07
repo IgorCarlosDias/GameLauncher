@@ -1,0 +1,110 @@
+// Supabase Edge Function: host-sync
+// Sincroniza jogos, tempo de jogo e saves estritamente sob o user_id dono do host_id
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed" }, 405);
+  }
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (!supabaseUrl || !serviceRoleKey) {
+    return jsonResponse({ error: "Supabase env not configured" }, 500);
+  }
+
+  const payload = await req.json().catch(() => ({}));
+  const hostId = String(payload?.host_id || "").trim();
+  const localSecret = String(payload?.local_secret || "").trim();
+  const action = String(payload?.action || "").trim();
+
+  if (!hostId || !localSecret) {
+    return jsonResponse({ error: "host_id e local_secret são obrigatórios" }, 401);
+  }
+
+  const admin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  // Valida o host e resolve o user_id dono exclusivamente no servidor (evita cruzamento entre usuários)
+  const { data: hostRow, error: hostErr } = await admin
+    .from("hosts")
+    .select("id, user_id, hostname")
+    .eq("id", hostId)
+    .eq("local_secret", localSecret)
+    .maybeSingle();
+
+  if (hostErr || !hostRow?.user_id) {
+    return jsonResponse({ error: "Host não autorizado ou segredo inválido" }, 401);
+  }
+
+  const userId = hostRow.user_id;
+
+  // 1. Sincronizar biblioteca de jogos e tempo jogado do usuário
+  if (action === "sync_games") {
+    const games = Array.isArray(payload?.games) ? payload.games : [];
+    const rows = games
+      .filter((g: Record<string, unknown>) => g && typeof g.name === "string" && g.name.trim())
+      .map((g: Record<string, unknown>) => ({
+        user_id: userId,
+        host_id: hostId,
+        name: String(g.name).trim(),
+        executable: String(g.executable || ""),
+        genre: String(g.genre || ""),
+        steam_appid: String(g.steam_appid || ""),
+        playtime_seconds: Math.max(0, Number(g.playtime_seconds) || 0),
+        last_played_at: g.last_played_at ? String(g.last_played_at) : null,
+        updated_at: new Date().toISOString(),
+      }));
+
+    if (rows.length > 0) {
+      // Remove registros antigos deste host para substituir pelo snapshot atualizado
+      await admin.from("games").delete().eq("user_id", userId).eq("host_id", hostId);
+      const { error: insertErr } = await admin.from("games").insert(rows);
+      if (insertErr) {
+        return jsonResponse({ error: insertErr.message }, 500);
+      }
+    }
+
+    return jsonResponse({ success: true, synced: rows.length, user_id: userId });
+  }
+
+  // 2. Registrar metadados de backup de save isolado por user_id/host_id
+  if (action === "register_save") {
+    const storagePath = String(payload?.storage_path || "").trim();
+    if (!storagePath || !storagePath.startsWith(`${userId}/`)) {
+      return jsonResponse({ error: "storage_path inválido para este usuário" }, 400);
+    }
+
+    const { error: saveErr } = await admin.from("game_saves").insert({
+      user_id: userId,
+      host_id: hostId,
+      storage_path: storagePath,
+      sha256: String(payload?.sha256 || ""),
+      size_bytes: Math.max(0, Number(payload?.size_bytes) || 0),
+    });
+
+    if (saveErr) {
+      return jsonResponse({ error: saveErr.message }, 500);
+    }
+
+    return jsonResponse({ success: true });
+  }
+
+  return jsonResponse({ error: "Ação inválida" }, 400);
+});
