@@ -47,6 +47,7 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
   const [discoveredServers, setDiscoveredServers] = useState([]);
   const [statusMessage, setStatusMessage] = useState("");
   const scanAbortRef = useRef(null);
+  const isScanningRef = useRef(false);
 
   useEscapeKey(Boolean(open && canDismiss && onClose), () => {
     onClose?.();
@@ -130,6 +131,8 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
   }, []);
 
   const handleDiscoverServers = useCallback(async () => {
+    if (isScanningRef.current) return;
+    isScanningRef.current = true;
     scanAbortRef.current?.abort();
     const controller = new AbortController();
     scanAbortRef.current = controller;
@@ -171,9 +174,10 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
       if (scanAbortRef.current === controller) {
         scanAbortRef.current = null;
       }
+      isScanningRef.current = false;
       setScanning(false);
     }
-  }, [connectToLanServer, session]);
+  }, [connectToLanServer]);
 
   useEffect(() => {
     if (!open) {

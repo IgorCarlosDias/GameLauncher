@@ -29,6 +29,7 @@ export default function LoginScreen({ onSkipLocal }) {
     setLoadingProvider("google");
     try {
       await signInWithGoogle();
+      setTimeout(() => setLoadingProvider(""), 3500);
     } catch (err) {
       setError(err?.message || "Não foi possível iniciar o login com Google.");
       setLoadingProvider("");
@@ -41,6 +42,7 @@ export default function LoginScreen({ onSkipLocal }) {
     setLoadingProvider("steam");
     try {
       signInWithSteam();
+      setTimeout(() => setLoadingProvider(""), 3500);
     } catch (err) {
       setError(err?.message || "Não foi possível iniciar o login com Steam.");
       setLoadingProvider("");

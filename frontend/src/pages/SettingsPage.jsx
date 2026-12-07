@@ -38,8 +38,7 @@ import {
 import { formatMacInput, getWolConfig, syncLearnedWolConfig } from "../lib/wol";
 
 const SETTINGS_TABS = [
-  { id: "steam", label: "Steam & Conquistas", Icon: Gamepad2 },
-  { id: "supabase", label: "Supabase Cloud", Icon: Cloud },
+  { id: "steam", label: "Conta & Steam", Icon: Gamepad2 },
   { id: "automation", label: "Automação", Icon: Zap },
 ];
 
@@ -671,6 +670,43 @@ export default function SettingsPage({
                     </button>
                   </div>
                 </section>
+
+                {isCloudAuthConfigured && (
+                  <section className="settings-section-card">
+                    <div className="section-card-header">
+                      <div className="section-card-title-row">
+                        <AlertTriangle size={17} className="section-icon section-icon--danger" aria-hidden="true" />
+                        <h3>Conta & Privacidade</h3>
+                      </div>
+                      <p>
+                        Você pode excluir permanentemente sua conta e todos os PCs, jogos e saves associados na nuvem.
+                      </p>
+                    </div>
+
+                    <div className="settings-inline-actions">
+                      <button
+                        type="button"
+                        className="btn btn-danger-soft"
+                        onClick={async () => {
+                          const ok = window.confirm(
+                            "Tem certeza que deseja excluir permanentemente sua conta e todos os dados na nuvem? Esta ação não pode ser desfeita."
+                          );
+                          if (!ok) return;
+                          try {
+                            await deleteCloudAccount();
+                            showToast?.("Conta excluída com sucesso.", "info");
+                            onOpenConnection?.();
+                          } catch (err) {
+                            showToast?.(err?.message || "Erro ao excluir conta.", "error");
+                          }
+                        }}
+                      >
+                        <X size={15} />
+                        <span>Excluir minha conta e dados</span>
+                      </button>
+                    </div>
+                  </section>
+                )}
               </div>
             )}
 

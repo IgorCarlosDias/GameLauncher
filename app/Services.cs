@@ -259,11 +259,22 @@ namespace GameLauncher
             RefreshProcessPath();
             var st = new PrerequisiteStatus();
 
-            string nodeVer = RunCommandCapture("node -v");
-            if (!string.IsNullOrEmpty(nodeVer) && (nodeVer.StartsWith("v") || char.IsDigit(nodeVer[0])))
+            string bundledNodeExe = Path.Combine(ProjectDir, "runtime", "node.exe");
+            bool hasBundledNode = File.Exists(bundledNodeExe);
+
+            if (hasBundledNode)
             {
                 st.HasNode = true;
-                st.NodeVersion = nodeVer.Trim();
+                st.NodeVersion = "portátil";
+            }
+            else
+            {
+                string nodeVer = RunCommandCapture("node -v");
+                if (!string.IsNullOrEmpty(nodeVer) && (nodeVer.StartsWith("v") || char.IsDigit(nodeVer[0])))
+                {
+                    st.HasNode = true;
+                    st.NodeVersion = nodeVer.Trim();
+                }
             }
 
             string npmVer = RunCommandCapture("npm -v");

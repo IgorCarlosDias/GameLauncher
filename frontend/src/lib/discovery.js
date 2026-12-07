@@ -1,7 +1,12 @@
-import { DEFAULT_API_PORT } from "../api/client";
+import { DEFAULT_API_PORT, isNativeApp } from "../api/client";
 
-const PROBE_TIMEOUT_MS = 650;
-const BATCH_SIZE = 32;
+const PROBE_TIMEOUT_MS = 500;
+const BATCH_SIZE = 8;
+const BATCH_DELAY_MS = 25;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function extractSubnetPrefix(host = "") {
   const match = String(host || "").trim().match(/^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/);
@@ -9,6 +14,7 @@ function extractSubnetPrefix(host = "") {
 }
 
 async function probeHost(ip, port, signal) {
+  if (!ip) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
 
@@ -53,8 +59,9 @@ async function probeHost(ip, port, signal) {
 }
 
 /**
- * Descobre servidores GameLauncher na rede local sem exigir digitação manual de IP.
- * Prioriza o último host conhecido e sua sub-rede, depois varre as sub-redes LAN comuns.
+ * Descobre servidores GameLauncher na rede local de forma leve (sem travar UI/RAM).
+ * 1. Testa instantaneamente o host atual do navegador, o último host conhecido e loopback.
+ * 2. Somente se nenhum responder, varre a sub-rede local em lotes pequenos (8 por vez).
  */
 export async function discoverLocalServers({
   preferredHost = "",
@@ -73,34 +80,40 @@ export async function discoverLocalServers({
     }
   };
 
-  // 1. Tenta primeiro o último host configurado (instantâneo se o IP não mudou)
-  if (preferredHost) {
-    const direct = await probeHost(preferredHost, port, signal);
+  // 1. Testes diretos instantâneos (~5ms): host atual da página, último IP salvo e localhost
+  const directCandidates = [];
+  const webHost = typeof window !== "undefined" ? String(window.location?.hostname || "").trim() : "";
+  if (webHost) directCandidates.push(webHost);
+  if (preferredHost && !directCandidates.includes(preferredHost)) directCandidates.push(preferredHost);
+  if (isNativeApp() && !directCandidates.includes("10.0.2.2")) directCandidates.push("10.0.2.2");
+  if (!directCandidates.includes("127.0.0.1")) directCandidates.push("127.0.0.1");
+
+  for (const host of directCandidates) {
+    if (signal?.aborted) return [];
+    const direct = await probeHost(host, port, signal);
     if (direct) {
       register(direct);
+      onProgress?.({ scanned: 1, total: 1, percent: 100 });
       return Array.from(foundMap.values());
     }
   }
 
-  // 2. Monta lista de sub-redes candidatas (sub-rede do último IP primeiro, depois comuns)
-  const subnets = [];
-  const preferredSubnet = extractSubnetPrefix(preferredHost);
-  if (preferredSubnet) subnets.push(preferredSubnet);
-
-  const webSubnet =
-    typeof window !== "undefined" ? extractSubnetPrefix(window.location?.hostname) : "";
-  if (webSubnet && !subnets.includes(webSubnet)) subnets.push(webSubnet);
-
-  for (const fallback of ["192.168.0", "192.168.1", "10.0.0"]) {
-    if (!subnets.includes(fallback)) subnets.push(fallback);
+  // No navegador web, não varre 254 IPs (evita travamento/RAM do browser)
+  if (!isNativeApp()) {
+    onProgress?.({ scanned: 1, total: 1, percent: 100 });
+    return Array.from(foundMap.values());
   }
 
+  // 2. Varredura leve apenas no APK Android na sub-rede prioritária (máx. 254 IPs, 8 por lote)
+  const targetSubnet =
+    extractSubnetPrefix(webHost) ||
+    extractSubnetPrefix(preferredHost) ||
+    "192.168.0";
+
   const candidates = [];
-  for (const subnet of subnets) {
-    for (let i = 1; i <= 254; i += 1) {
-      const ip = `${subnet}.${i}`;
-      if (ip !== preferredHost) candidates.push(ip);
-    }
+  for (let i = 1; i <= 254; i += 1) {
+    const ip = `${targetSubnet}.${i}`;
+    if (!directCandidates.includes(ip)) candidates.push(ip);
   }
 
   let scanned = 0;
@@ -117,8 +130,8 @@ export async function discoverLocalServers({
       if (item) register(item);
     }
 
-    // Se já encontrou ao menos um servidor na sub-rede prioritária, encerra rápido
     if (foundMap.size > 0) break;
+    await sleep(BATCH_DELAY_MS);
   }
 
   return Array.from(foundMap.values());

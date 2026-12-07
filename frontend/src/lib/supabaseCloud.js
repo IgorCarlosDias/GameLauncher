@@ -18,7 +18,7 @@ export const supabase = isCloudAuthConfigured
 
 export function getAuthRedirectUrl() {
   if (isNativeApp()) {
-    return "com.gamelauncher.app://auth/callback";
+    return "com.gamelauncher.remote://auth/callback";
   }
   if (typeof window !== "undefined" && window.location?.origin) {
     return window.location.origin;
@@ -46,6 +46,49 @@ export function signInWithSteam() {
   const redirect = encodeURIComponent(getAuthRedirectUrl());
   const url = `${SUPABASE_URL}/functions/v1/auth-steam?action=start&redirect_to=${redirect}`;
   window.location.href = url;
+}
+
+export async function signUpWithEmail({ name, email, password }) {
+  if (!supabase) {
+    throw new Error("Supabase Cloud não configurado.");
+  }
+  const cleanName = String(name || "").trim();
+  const cleanEmail = String(email || "").trim();
+  if (!cleanName) throw new Error("Informe seu nome.");
+  if (!cleanEmail) throw new Error("Informe seu e-mail.");
+  if (!password || password.length < 6) {
+    throw new Error("A senha deve ter pelo menos 6 caracteres.");
+  }
+
+  const { data, error } = await supabase.auth.signUp({
+    email: cleanEmail,
+    password,
+    options: {
+      emailRedirectTo: getAuthRedirectUrl(),
+      data: {
+        full_name: cleanName,
+        name: cleanName,
+      },
+    },
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function signInWithEmail({ email, password }) {
+  if (!supabase) {
+    throw new Error("Supabase Cloud não configurado.");
+  }
+  const cleanEmail = String(email || "").trim();
+  if (!cleanEmail || !password) {
+    throw new Error("Informe e-mail e senha.");
+  }
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: cleanEmail,
+    password,
+  });
+  if (error) throw error;
+  return data;
 }
 
 export async function getCloudSession() {

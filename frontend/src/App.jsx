@@ -600,9 +600,32 @@ export default function App() {
       if (active) setCloudSession(nextSession || null);
     });
 
+    // Captura retorno OAuth/Steam via Deep Link no Android (com.gamelauncher.remote://auth/callback#access_token=...)
+    let urlListenerPromise = null;
+    if (isNativeApp()) {
+      urlListenerPromise = CapApp.addListener("appUrlOpen", async ({ url }) => {
+        if (!url || !url.includes("auth/callback")) return;
+        try {
+          const hashIdx = url.indexOf("#");
+          const queryIdx = url.indexOf("?");
+          const paramStr =
+            hashIdx >= 0 ? url.slice(hashIdx + 1) : queryIdx >= 0 ? url.slice(queryIdx + 1) : "";
+          const params = new URLSearchParams(paramStr);
+          const access_token = params.get("access_token");
+          const refresh_token = params.get("refresh_token");
+          if (access_token && refresh_token) {
+            await supabase.auth.setSession({ access_token, refresh_token });
+          }
+        } catch {
+          // Silencioso
+        }
+      });
+    }
+
     return () => {
       active = false;
       sub?.subscription?.unsubscribe();
+      urlListenerPromise?.then((h) => h?.remove?.()).catch(() => {});
     };
   }, []);
 

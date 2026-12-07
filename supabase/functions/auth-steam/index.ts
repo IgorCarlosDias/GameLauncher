@@ -3,7 +3,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const STEAM_OPENID_URL = "https://steamcommunity.com/openid/login";
-const DEFAULT_APP_REDIRECT = "com.gamelauncher.app://auth/callback";
+const DEFAULT_APP_REDIRECT = "com.gamelauncher.remote://auth/callback";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -14,6 +14,7 @@ function isAllowedRedirect(urlStr: string): boolean {
   try {
     const u = new URL(urlStr);
     return (
+      u.protocol === "com.gamelauncher.remote:" ||
       u.protocol === "com.gamelauncher.app:" ||
       u.hostname === "localhost" ||
       u.hostname === "127.0.0.1" ||
