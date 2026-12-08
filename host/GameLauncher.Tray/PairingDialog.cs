@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Net.Http;
@@ -26,6 +27,10 @@ namespace GameLauncher
         private DateTime expiresAtUtc = DateTime.MinValue;
         private int pairedDevicesCount;
         private bool isPaired;
+        private bool wasPairedAtCodeStart;
+        private int devicesCountAtCodeStart;
+        private string pairedAtAtCodeStart = "";
+        private string lastKnownPairedAt = "";
         private bool busy;
 
         public bool PairedChanged { get; private set; }
@@ -153,6 +158,7 @@ namespace GameLauncher
                 string expiresAt = GetStr(r, "expiresAt");
                 string hostname = GetStr(r, "hostname");
                 pairedDevicesCount = GetInt(r, "pairedDevicesCount");
+                lastKnownPairedAt = GetStr(r, "pairedAt");
                 btnRevokeAll.Visible = pairedDevicesCount > 0;
                 if (string.IsNullOrEmpty(hostname)) hostname = Environment.MachineName;
 
@@ -191,6 +197,9 @@ namespace GameLauncher
             SetBusy(true);
             pollTimer.Stop();
             countdownTimer.Stop();
+            wasPairedAtCodeStart = isPaired;
+            devicesCountAtCodeStart = pairedDevicesCount;
+            pairedAtAtCodeStart = lastKnownPairedAt;
             lblError.Text = "";
             lblTitle.Text = "Gerando código de 6 dígitos...";
             lblSubtitle.Text = "Aguarde enquanto o código é registrado com segurança.";
@@ -214,7 +223,6 @@ namespace GameLauncher
                 }
                 else
                 {
-                    isPaired = false;
                     ApplyActiveCode(code, string.IsNullOrEmpty(formatted) ? FormatCode(code) : formatted, expiresAt);
                 }
             }
@@ -233,17 +241,36 @@ namespace GameLauncher
                 using var doc = JsonDocument.Parse(await Http.GetStringAsync(BaseUrl + "/host/pairing/status"));
                 if (IsDisposed) return;
                 var r = doc.RootElement;
-                pairedDevicesCount = GetInt(r, "pairedDevicesCount");
+                bool serverPaired = GetBool(r, "paired");
+                string serverActiveCode = GetStr(r, "activeCode");
+                string serverPairedAt = GetStr(r, "pairedAt");
+                int serverDevicesCount = GetInt(r, "pairedDevicesCount");
+                pairedDevicesCount = serverDevicesCount;
+                btnRevokeAll.Visible = pairedDevicesCount > 0;
 
-                if (GetBool(r, "paired"))
+                // Enquanto o código recém-gerado continuar ativo no serviço, nunca sobrescreve a tela
+                // com o estado anterior de "vinculado".
+                if (!string.IsNullOrEmpty(serverActiveCode) &&
+                    string.Equals(serverActiveCode, currentRawCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                bool newPairingCompleted =
+                    (!wasPairedAtCodeStart && serverPaired) ||
+                    (serverPaired && (serverDevicesCount > devicesCountAtCodeStart ||
+                                      (!string.IsNullOrEmpty(serverPairedAt) && serverPairedAt != pairedAtAtCodeStart)));
+
+                if (newPairingCompleted)
                 {
                     pollTimer.Stop();
                     countdownTimer.Stop();
                     isPaired = true;
+                    lastKnownPairedAt = serverPairedAt;
                     PairedChanged = true;
                     ShowPairedState(GetStr(r, "hostname") is { Length: > 0 } h ? h : Environment.MachineName, true);
                 }
-                else if (string.IsNullOrEmpty(GetStr(r, "activeCode")))
+                else if (string.IsNullOrEmpty(serverActiveCode))
                 {
                     pollTimer.Stop();
                     countdownTimer.Stop();
@@ -283,20 +310,79 @@ namespace GameLauncher
             SetBusy(false);
         }
 
+        private sealed class PairedDeviceItem
+        {
+            public string Id { get; set; } = "";
+            public string Name { get; set; } = "Dispositivo";
+            public string CreatedAt { get; set; } = "";
+            public string LastUsedAt { get; set; } = "";
+
+            public override string ToString()
+            {
+                string used = string.IsNullOrEmpty(LastUsedAt) ? "Nunca usado" : "Último uso: " + FormatShortDate(LastUsedAt);
+                return $"{Name}  ·  {used}";
+            }
+
+            private static string FormatShortDate(string iso)
+            {
+                return DateTime.TryParse(iso, null, System.Globalization.DateTimeStyles.RoundtripKind, out var dt)
+                    ? dt.ToLocalTime().ToString("dd/MM HH:mm")
+                    : iso;
+            }
+        }
+
         private async Task RevokeAllDevicesAsync()
         {
             if (busy) return;
-            if (MessageBox.Show(this, "Deseja revogar o acesso de TODOS os celulares pareados com este PC?", "Revogar Dispositivos", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
-                return;
-
             SetBusy(true);
             try
             {
-                await Http.PostAsync(BaseUrl + "/host/pairing/devices/revoke-all", new StringContent("{}", Encoding.UTF8, "application/json"));
-                pairedDevicesCount = 0;
+                var devices = new List<PairedDeviceItem>();
+                using (var doc = JsonDocument.Parse(await Http.GetStringAsync(BaseUrl + "/host/pairing/devices")))
+                {
+                    if (doc.RootElement.TryGetProperty("devices", out var arr) && arr.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var el in arr.EnumerateArray())
+                        {
+                            devices.Add(new PairedDeviceItem
+                            {
+                                Id = GetStr(el, "id"),
+                                Name = GetStr(el, "name") is { Length: > 0 } n ? n : "Dispositivo Android",
+                                CreatedAt = GetStr(el, "createdAt"),
+                                LastUsedAt = GetStr(el, "lastUsedAt")
+                            });
+                        }
+                    }
+                }
+
+                if (devices.Count == 0)
+                {
+                    pairedDevicesCount = 0;
+                    btnRevokeAll.Visible = false;
+                    lblMeta.Text = "PC: " + Environment.MachineName + " · Nenhum dispositivo autorizado";
+                    SetBusy(false);
+                    return;
+                }
+
+                List<PairedDeviceItem>? selected = ShowSelectDevicesDialog(devices);
+                if (selected is null || selected.Count == 0)
+                {
+                    SetBusy(false);
+                    return;
+                }
+
+                int revoked = 0;
+                foreach (var dev in selected)
+                {
+                    if (string.IsNullOrWhiteSpace(dev.Id)) continue;
+                    using var resp = await Http.DeleteAsync(BaseUrl + "/host/pairing/devices/" + Uri.EscapeDataString(dev.Id));
+                    if (resp.IsSuccessStatusCode) revoked++;
+                }
+
+                pairedDevicesCount = Math.Max(0, devices.Count - revoked);
                 PairedChanged = true;
-                btnRevokeAll.Visible = false;
-                lblMeta.Text = "PC: " + Environment.MachineName + " · Todos os dispositivos revogados";
+                btnRevokeAll.Visible = pairedDevicesCount > 0;
+                lblMeta.Text = $"PC: {Environment.MachineName} · {revoked} revogado(s) · {pairedDevicesCount} restante(s)";
                 lblError.Text = "";
             }
             catch (Exception ex)
@@ -304,6 +390,66 @@ namespace GameLauncher
                 lblError.Text = "Erro ao revogar: " + ex.Message;
             }
             SetBusy(false);
+        }
+
+        private List<PairedDeviceItem>? ShowSelectDevicesDialog(List<PairedDeviceItem> devices)
+        {
+            using var dlg = new Form
+            {
+                Text = "Selecionar Dispositivos para Revogar",
+                StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false,
+                MinimizeBox = false,
+                ShowInTaskbar = false,
+                BackColor = Theme.Bg,
+                ForeColor = Theme.Text,
+                ClientSize = new Size(Theme.Px(400), Theme.Px(300))
+            };
+
+            var info = new Label
+            {
+                Text = "Marque os dispositivos específicos cujo acesso será revogado:",
+                Font = Theme.Small,
+                ForeColor = Theme.Muted,
+                Bounds = Theme.Area(16, 14, 368, 22)
+            };
+
+            var list = new CheckedListBox
+            {
+                CheckOnClick = true,
+                BackColor = Theme.Card,
+                ForeColor = Theme.Text,
+                BorderStyle = BorderStyle.FixedSingle,
+                Font = Theme.Small,
+                Bounds = Theme.Area(16, 42, 368, 194)
+            };
+            foreach (var d in devices) list.Items.Add(d, false);
+
+            var btnCancel = new FlatButton("Cancelar", ButtonKind.Utility) { Bounds = Theme.Area(16, 248, 176, 36) };
+            btnCancel.Click += delegate { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
+
+            var btnConfirm = new FlatButton("Revogar Selecionados", ButtonKind.DangerOutline) { Bounds = Theme.Area(208, 248, 176, 36) };
+            btnConfirm.Click += delegate
+            {
+                if (list.CheckedItems.Count == 0)
+                {
+                    MessageBox.Show(dlg, "Selecione ao menos um dispositivo para revogar.", "Revogar Dispositivos", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                dlg.DialogResult = DialogResult.OK;
+                dlg.Close();
+            };
+
+            dlg.Controls.AddRange(new Control[] { info, list, btnCancel, btnConfirm });
+            if (dlg.ShowDialog(this) != DialogResult.OK) return null;
+
+            var result = new List<PairedDeviceItem>();
+            foreach (var item in list.CheckedItems)
+            {
+                if (item is PairedDeviceItem d) result.Add(d);
+            }
+            return result;
         }
 
         private void ApplyActiveCode(string rawCode, string formattedCode, string expiresAtIso)

@@ -52,8 +52,8 @@ export default function AppHeader({
       </div>
 
       <div className="lg-header__bar">
-        {/* Esquerda: Menu Lateral + Botão Circular Vermelho de Energia / Standby */}
-        <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+        {/* Esquerda: Menu Lateral */}
+        <div style={{ display: "flex", alignItems: "center", width: "44px" }}>
           {onOpenMenu && (
             <button
               type="button"
@@ -68,6 +68,26 @@ export default function AppHeader({
               <Menu size={20} strokeWidth={2.1} aria-hidden="true" />
             </button>
           )}
+        </div>
+
+        {/* Centro: Pill "Entradas" (Conexão, Vídeo e Áudio) */}
+        <button
+          type="button"
+          className="lg-inputs-pill"
+          onClick={() => {
+            haptic.tap();
+            onOpenInputs?.();
+          }}
+          aria-label={`Entradas e conexões — ${host}`}
+          title={`Entradas de vídeo, áudio e rede (${host})`}
+        >
+          <InputPlugIcon size={18} />
+          <span className="lg-inputs-pill__label">Entradas</span>
+          <ChevronDown size={17} strokeWidth={2.1} className="lg-inputs-pill__chevron" aria-hidden="true" />
+        </button>
+
+        {/* Direita: Botão Circular Vermelho de Energia / Standby */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", width: "44px" }}>
           <button
             type="button"
             className={`lg-power-btn lg-power-btn--${powerState}`}
@@ -90,30 +110,11 @@ export default function AppHeader({
             <span className={`lg-power-btn__dot lg-power-btn__dot--${powerState}`} aria-hidden="true" />
           </button>
         </div>
-
-        {/* Centro: Pill "Entradas" (Conexão, Vídeo e Áudio) */}
-        <button
-          type="button"
-          className="lg-inputs-pill"
-          onClick={() => {
-            haptic.tap();
-            onOpenInputs?.();
-          }}
-          aria-label={`Entradas e conexões — ${host}`}
-          title={`Entradas de vídeo, áudio e rede (${host})`}
-        >
-          <InputPlugIcon size={18} />
-          <span className="lg-inputs-pill__label">Entradas</span>
-          <ChevronDown size={17} strokeWidth={2.1} className="lg-inputs-pill__chevron" aria-hidden="true" />
-        </button>
-
-        {/* Espaçador para manter a pill centralizada após remoção do botão redundante de Configurações */}
-        <div style={{ width: "40px", height: "40px" }} aria-hidden="true" />
       </div>
 
       {/* Referência semântica de versão mantida para sincronização automática do hook post-commit */}
       <span className="sr-only">
-        <span className="app-header__version">v1.33.0</span>
+        <span className="app-header__version">v1.33.1</span>
       </span>
     </header>
   );
