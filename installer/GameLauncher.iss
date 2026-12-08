@@ -143,9 +143,10 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
 begin
-  // Para o servico e o agente antes de substituir arquivos durante atualizacoes
-  Exec('cmd.exe', '/c sc.exe stop {#MyAppServiceName} >nul 2>&1 & taskkill /F /IM {#MyAppExeName} >nul 2>&1 & taskkill /F /IM {#MyServiceExeName} >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Sleep(600);
+  // Para o servico, o agente e qualquer servidor legado (node.exe) ocupando as portas 3060/8060
+  Exec('cmd.exe', '/c sc.exe stop {#MyAppServiceName} >nul 2>&1 & taskkill /F /IM {#MyAppExeName} >nul 2>&1 & taskkill /F /IM {#MyServiceExeName} >nul 2>&1 & schtasks /Delete /TN "GameLauncher AutoStart" /F >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -Command "Get-NetTCPConnection -LocalPort 3060,8060 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { if ($_ -gt 4) { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue } }"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(700);
   Result := '';
 end;
 

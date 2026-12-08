@@ -42,7 +42,7 @@ import {
  * - Vínculo de novo PC por código de 6 dígitos
  * - Fallback de descoberta automática na rede local (LAN)
  */
-export default function AuthModal({ open, canDismiss = false, onClose, onAuthenticated }) {
+export default function AuthModal({ open, reason = "", canDismiss = false, onClose, onSwitchHost, onAuthenticated }) {
   const [session, setSession] = useState(null);
   const [linkedHosts, setLinkedHosts] = useState([]);
   const [loadingCloud, setLoadingCloud] = useState(false);
@@ -56,53 +56,63 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
   const [statusMessage, setStatusMessage] = useState("");
   const scanAbortRef = useRef(null);
   const isScanningRef = useRef(false);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const onAuthenticatedRef = useRef(onAuthenticated);
+  onAuthenticatedRef.current = onAuthenticated;
 
   useEscapeKey(Boolean(open && canDismiss && onClose), () => {
     onClose?.();
   });
 
-  const connectToCloudHost = useCallback(
-    (host) => {
-      const targetIp = resolveHostTargetIp(host);
-      if (!targetIp) {
-        setStatusMessage("Este PC ainda não reportou seu IP. Verifique se ele está ligado.");
-        return;
-      }
-      haptic.confirm();
-      const profileKey = getProfileKey(session);
-      const selected = selectLinkedHost(profileKey, {
-        ...host,
-        source: host.source || "cloud",
-      });
-      onAuthenticated?.({ token: selected?.deviceToken || "" });
-    },
-    [onAuthenticated, session]
-  );
+  const connectToCloudHost = useCallback((host) => {
+    const targetIp = resolveHostTargetIp(host);
+    if (!targetIp) {
+      setStatusMessage("Este PC ainda não reportou seu IP. Verifique se ele está ligado.");
+      return;
+    }
+    if (!host.deviceToken) {
+      setStatusMessage(
+        `O PC "${host.hostname}" precisa ser pareado neste dispositivo. Abra "Vincular Celular" no GameLauncher do PC e digite o código de 6 dígitos abaixo.`
+      );
+      return;
+    }
+    haptic.confirm();
+    const profileKey = getProfileKey(sessionRef.current);
+    const selected = selectLinkedHost(profileKey, {
+      ...host,
+      source: host.source || "cloud",
+    });
+    onAuthenticatedRef.current?.({ token: selected?.deviceToken || "" });
+  }, []);
 
-  const connectToLanServer = useCallback(
-    (srv, { silent = false } = {}) => {
-      if (!srv?.ip) return;
-      if (!silent) {
-        haptic.confirm();
-      }
-      const profileKey = getProfileKey(session);
-      selectLinkedHost(profileKey, {
-        hostname: srv.hostname || srv.ip,
-        lanIp: srv.ip,
-        port: String(srv.port || DEFAULT_API_PORT),
-        protocol: srv.protocol || "http:",
-        macAddress: srv.wol?.mac || "",
-        broadcastIp: srv.wol?.broadcastIp || "",
-        wolPort: srv.wol?.port || 9,
-        appVersion: srv.version || "",
-        lastStatus: "online",
-        lastSeenAt: new Date().toISOString(),
-        source: "lan",
-      });
-      onAuthenticated?.({ token: "" });
-    },
-    [onAuthenticated, session]
-  );
+  const connectToLanServer = useCallback((srv, { silent = false } = {}) => {
+    if (!srv?.ip) return;
+    if (srv.requiresAuth && !srv.localToken) {
+      setStatusMessage(
+        `O PC "${srv.hostname || srv.ip}" exige autenticação. Abra "Vincular Celular" no GameLauncher do PC e informe o código de 6 dígitos acima.`
+      );
+      return;
+    }
+    if (!silent) {
+      haptic.confirm();
+    }
+    const profileKey = getProfileKey(sessionRef.current);
+    selectLinkedHost(profileKey, {
+      hostname: srv.hostname || srv.ip,
+      lanIp: srv.ip,
+      port: String(srv.port || DEFAULT_API_PORT),
+      protocol: srv.protocol || "http:",
+      macAddress: srv.wol?.mac || "",
+      broadcastIp: srv.wol?.broadcastIp || "",
+      wolPort: srv.wol?.port || 9,
+      appVersion: srv.version || "",
+      lastStatus: "online",
+      lastSeenAt: new Date().toISOString(),
+      source: "lan",
+    });
+    onAuthenticatedRef.current?.({ token: srv.localToken || "" });
+  }, []);
 
   const refreshCloudState = useCallback(async () => {
     if (!isCloudAuthConfigured) return null;
@@ -174,7 +184,7 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
         (!results[0].requiresAuth || Boolean(results[0].localToken))
       ) {
         connectToLanServer(results[0], { silent: true });
-      } else if (results.length === 0 && !session) {
+      } else if (results.length === 0 && !sessionRef.current) {
         setStatusMessage(
           "Nenhum servidor encontrado na rede local. Verifique se o PC está ligado no mesmo Wi-Fi."
         );
@@ -194,13 +204,32 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
       return;
     }
 
+    const isAuthRejection =
+      reason === "http_401" ||
+      reason === "axios_401" ||
+      reason === "ws_401" ||
+      reason === "missing_token";
+
+    if (isAuthRejection) {
+      setStatusMessage(
+        "Autorização necessária neste PC. Abra \"Vincular Celular\" no GameLauncher do computador e digite o código de 6 dígitos."
+      );
+    }
+
     let cancelled = false;
     (async () => {
       if (isCloudAuthConfigured) {
         const cloud = await refreshCloudState();
         if (cancelled) return;
-        if (cloud?.hosts?.length === 1 && isHostOnlineRecently(cloud.hosts[0].last_seen_at)) {
-          connectToCloudHost(cloud.hosts[0]);
+        // Só reconecta automaticamente se não foi aberto por erro 401/token ausente E o host já possui deviceToken salvo
+        const single = cloud?.hosts?.length === 1 ? cloud.hosts[0] : null;
+        if (
+          !isAuthRejection &&
+          single &&
+          single.deviceToken &&
+          isHostOnlineRecently(single.lastSeenAt || single.last_seen_at)
+        ) {
+          connectToCloudHost(single);
           return;
         }
       } else {
@@ -212,7 +241,7 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
       cancelled = true;
       scanAbortRef.current?.abort();
     };
-  }, [open, refreshCloudState, connectToCloudHost, handleDiscoverServers]);
+  }, [open, reason, refreshCloudState, connectToCloudHost, handleDiscoverServers]);
 
   async function handleClaimCode(e) {
     e.preventDefault();
@@ -220,10 +249,28 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
     setClaiming(true);
     setStatusMessage("");
     try {
-      await claimPairingCode(pairingCode);
+      const claimed = await claimPairingCode(pairingCode);
       setPairingCode("");
+      const profileKey = getProfileKey(sessionRef.current);
+      if (claimed?.host_id) {
+        const selected = selectLinkedHost(profileKey, {
+          id: claimed.host_id,
+          hostname: claimed.hostname,
+          lanIp: claimed.lan_ip,
+          tailscaleIp: claimed.tailscale_ip,
+          port: String(claimed.port || DEFAULT_API_PORT),
+          macAddress: claimed.mac_address,
+          broadcastIp: claimed.broadcast_ip,
+          deviceToken: claimed.device_token || "",
+          lastStatus: "online",
+          lastSeenAt: new Date().toISOString(),
+          source: "cloud",
+        });
+        onAuthenticatedRef.current?.({ token: selected?.deviceToken || "" });
+        return;
+      }
       const cloud = await refreshCloudState();
-      if (cloud?.hosts?.length > 0) {
+      if (cloud?.hosts?.length > 0 && cloud.hosts[0].deviceToken) {
         connectToCloudHost(cloud.hosts[0]);
       }
     } catch (err) {
@@ -443,6 +490,16 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
               </>
             )}
           </button>
+
+          {onSwitchHost && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-block"
+              onClick={onSwitchHost}
+            >
+              <span>Voltar para escolha de máquinas</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

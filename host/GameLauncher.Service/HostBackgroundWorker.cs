@@ -101,12 +101,15 @@ public sealed class HostBackgroundWorker : BackgroundService
                     await _ws.BroadcastAsync(new
                     {
                         type = "SYSTEM_STATS_UPDATE",
-                        cpuPercent = stats.CpuPercent,
-                        ramPercent = stats.RamPercent,
-                        ramUsedGB = stats.RamUsedGB,
-                        ramTotalGB = stats.RamTotalGB,
-                        uptimeHours = stats.UptimeHours,
-                        hostname = stats.Hostname
+                        stats = new
+                        {
+                            cpuPercent = stats.CpuPercent,
+                            ramPercent = stats.RamPercent,
+                            ramUsedGB = stats.RamUsedGB,
+                            ramTotalGB = stats.RamTotalGB,
+                            uptimeHours = stats.UptimeHours,
+                            hostname = stats.Hostname
+                        }
                     });
                 }
 

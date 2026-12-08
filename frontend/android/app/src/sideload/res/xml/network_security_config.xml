@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Sideload conecta diretamente ao PC Host em IPs de rede local (192.168.x.x / 10.x.x.x / Tailscale 100.x.x.x).
+         Endpoints de internet (Supabase, GitHub Releases, Steam, SteamGridDB) exigem HTTPS estrito no código. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

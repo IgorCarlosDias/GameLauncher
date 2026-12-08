@@ -482,12 +482,15 @@ public sealed class WsConnectionManager
         await SendAsync(client, new
         {
             type = "SYSTEM_STATS_UPDATE",
-            cpuPercent = stats.CpuPercent,
-            ramPercent = stats.RamPercent,
-            ramUsedGB = stats.RamUsedGB,
-            ramTotalGB = stats.RamTotalGB,
-            uptimeHours = stats.UptimeHours,
-            hostname = stats.Hostname
+            stats = new
+            {
+                cpuPercent = stats.CpuPercent,
+                ramPercent = stats.RamPercent,
+                ramUsedGB = stats.RamUsedGB,
+                ramTotalGB = stats.RamTotalGB,
+                uptimeHours = stats.UptimeHours,
+                hostname = stats.Hostname
+            }
         });
 
         var disp = await _sys.GetDisplayStateAsync();

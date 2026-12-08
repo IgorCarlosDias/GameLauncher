@@ -340,22 +340,22 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
     setRemoteDrawerState(nextState);
   }, []);
 
-  const handleAuthenticated = useCallback(
-    (result) => {
-      setAuthModal({ open: false, reason: "", voluntary: false });
-      toast.show(
-        result?.offlineSaved
-          ? "Conexão salva! O app conectará assim que o PC responder."
-          : "Dispositivo conectado e autenticado!",
-        "success"
-      );
-      if (hasServerHost()) {
-        library.load();
-        pcStatus.recheck();
-      }
-    },
-    [library, pcStatus, toast]
-  );
+  const pcStatusRef = useRef(pcStatus);
+  pcStatusRef.current = pcStatus;
+
+  const handleAuthenticated = useCallback((result) => {
+    setAuthModal({ open: false, reason: "", voluntary: false });
+    toastRef.current?.show(
+      result?.offlineSaved
+        ? "Conexão salva! O app conectará assim que o PC responder."
+        : "Dispositivo conectado e autenticado!",
+      "success"
+    );
+    if (hasServerHost()) {
+      libraryRef.current?.load();
+      pcStatusRef.current?.recheck();
+    }
+  }, []);
 
   const canDismissAuthModal =
     authModal.voluntary && hasAuthToken() && (!isNativeApp() || hasServerHost());
@@ -375,6 +375,10 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
           reason={authModal.reason}
           canDismiss={canDismissAuthModal}
           onClose={() => setAuthModal({ open: false, reason: "", voluntary: false })}
+          onSwitchHost={() => {
+            setAuthModal({ open: false, reason: "", voluntary: false });
+            onSwitchHost?.();
+          }}
           onAuthenticated={handleAuthenticated}
         />
       )}
