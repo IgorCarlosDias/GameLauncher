@@ -1,14 +1,11 @@
-using System.Net;
 using GameLauncher.Core.Security;
 using GameLauncher.Core.Services;
-using Microsoft.Extensions.FileProviders;
 
 namespace GameLauncher.Service;
 
 /// <summary>
 /// Worker principal do Windows Service:
 /// - Inicializa SQLite, Discovery UDP (3061), Heartbeat do Pareamento e Scan inicial de jogos
-/// - Sobe o servidor estático embutido para o Frontend Web (porta 8060) com bind seletivo
 /// - Executa loops leves de telemetria CPU/RAM, heartbeat WS e monitoramento de processos de jogos
 /// </summary>
 public sealed class HostBackgroundWorker : BackgroundService
@@ -21,8 +18,6 @@ public sealed class HostBackgroundWorker : BackgroundService
     private readonly SystemCommandDispatcher _sys;
     private readonly WsConnectionManager _ws;
     private readonly ILogger<HostBackgroundWorker> _logger;
-
-    private WebApplication? _staticFrontendApp;
 
     public HostBackgroundWorker(
         HostConfigService config,
@@ -78,12 +73,6 @@ public sealed class HostBackgroundWorker : BackgroundService
             _pairing.StartHeartbeatLoop();
         }
 
-        bool disableStatic = Environment.GetEnvironmentVariable("GAMELAUNCHER_DISABLE_STATIC_SERVER") == "1";
-        if (!disableStatic && Directory.Exists(_config.Paths.FrontendDistDir))
-        {
-            await StartEmbeddedFrontendServerAsync(stoppingToken);
-        }
-
         long tick = 0;
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -136,64 +125,11 @@ public sealed class HostBackgroundWorker : BackgroundService
         }
     }
 
-    private async Task StartEmbeddedFrontendServerAsync(CancellationToken ct)
-    {
-        try
-        {
-            var distDir = _config.Paths.FrontendDistDir;
-            var fePort = _config.FrontendPort;
-            var bindAddrs = SecurityGuard.GetSelectiveBindAddresses(_config.ServerIp);
-
-            var builder = WebApplication.CreateSlimBuilder();
-            builder.Logging.ClearProviders();
-            builder.WebHost.ConfigureKestrel(k =>
-            {
-                foreach (var addr in bindAddrs)
-                {
-                    if (IPAddress.TryParse(addr, out var ip))
-                        k.Listen(ip, fePort);
-                }
-            });
-
-            var app = builder.Build();
-            var fp = new PhysicalFileProvider(distDir);
-            app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fp });
-            app.UseStaticFiles(new StaticFileOptions { FileProvider = fp });
-            app.MapFallback(async ctx =>
-            {
-                var idx = Path.Combine(distDir, "index.html");
-                if (File.Exists(idx))
-                {
-                    ctx.Response.ContentType = "text/html; charset=utf-8";
-                    await ctx.Response.SendFileAsync(idx);
-                }
-                else
-                {
-                    ctx.Response.StatusCode = 404;
-                }
-            });
-
-            await app.StartAsync(ct);
-            _staticFrontendApp = app;
-            _logger.LogInformation("[Frontend] Servindo SPA em {Bind} porta {Port}", string.Join(", ", bindAddrs), fePort);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "[Frontend] Não foi possível iniciar servidor estático na porta {Port}", _config.FrontendPort);
-        }
-    }
-
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         _discovery.Stop();
         _pairing.StopHeartbeat();
         _pairing.StopPolling();
-        if (_staticFrontendApp is not null)
-        {
-            try { await _staticFrontendApp.StopAsync(cancellationToken); } catch { }
-            await _staticFrontendApp.DisposeAsync();
-            _staticFrontendApp = null;
-        }
         await base.StopAsync(cancellationToken);
     }
 }

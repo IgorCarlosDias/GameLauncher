@@ -523,9 +523,9 @@ namespace GameLauncher
     {
         private readonly System.Windows.Forms.Timer pulse = new System.Windows.Forms.Timer { Interval = 45 };
         private float phase;
-        private bool online, frontendUp, backendUp, windowActive = true, addressHover;
+        private bool online, backendUp, windowActive = true, addressHover;
         private string address = "";
-        private int frontendPort, backendPort;
+        private int backendPort, discoveryPort;
         private RectangleF addressBox;
 
         public event EventHandler AddressClicked;
@@ -540,14 +540,13 @@ namespace GameLauncher
             };
         }
 
-        public void SetState(bool isOnline, bool frontend, bool backend, string addr, int fePort, int bePort)
+        public void SetState(bool isOnline, bool backend, string addr, int bePort, int discPort)
         {
             online = isOnline;
-            frontendUp = frontend;
             backendUp = backend;
             address = addr;
-            frontendPort = fePort;
             backendPort = bePort;
+            discoveryPort = discPort;
             UpdatePulse();
             Invalidate();
         }
@@ -617,10 +616,10 @@ namespace GameLauncher
             Icons.Draw(g, IconGlyph.External, addressBox.Right - 16f, addressBox.Y + addressBox.Height / 2f,
                 addressHover ? Theme.AccentText : Theme.Muted);
 
-            // Badges compactas dos microsserviços
+            // Badges compactas dos serviços do Host Android
             float x = 16f;
-            x += DrawBadge(g, x, 98f, "Frontend", frontendPort, frontendUp) + 8f;
-            DrawBadge(g, x, 98f, "Backend", backendPort, backendUp);
+            x += DrawBadge(g, x, 98f, "API / WS", backendPort, backendUp) + 8f;
+            DrawBadge(g, x, 98f, "Discovery UDP", discoveryPort, online);
         }
 
         private static float DrawBadge(Graphics g, float x, float y, string service, int port, bool active)

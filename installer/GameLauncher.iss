@@ -1,8 +1,8 @@
 ; ============================================================================
 ; GameLauncher - Instalador Windows (Inno Setup 6)
-; Arquitetura Nativa C# (.NET 8 Self-Contained, Zero Node.js, Zero .env):
-;   - Binarios & Estáticos: C:\Program Files\GameLauncher
-;   - Dados, SQLite, Config Tipada e DPAPI: %ProgramData%\GameLauncher
+; Arquitetura Nativa C# (.NET 8 Self-Contained, Zero Node.js, Zero .env, Foco 100% App Android):
+;   - Binarios Nativos: C:\Program Files\GameLauncher
+;   - Dados, SQLite, Capas, Config Tipada e DPAPI: %ProgramData%\GameLauncher
 ;   - Windows Service (Session 0): GameLauncherService -> GameLauncher.Service.exe
 ;   - Agente Interativo (Session N): GameLauncher.exe
 ; ============================================================================
@@ -55,7 +55,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Criar atalho na Área de Trabalho"; GroupDescription: "Atalhos adicionais:"; Flags: checkedonce
 Name: "autostart"; Description: "Iniciar o agente do GameLauncher automaticamente ao entrar no Windows"; GroupDescription: "Inicialização:"; Flags: checkedonce
-Name: "firewall"; Description: "Configurar regras de Firewall do Windows (apenas rede Privada — TCP 3060/8060, UDP 3061)"; GroupDescription: "Rede local:"; Flags: checkedonce
+Name: "firewall"; Description: "Configurar regras de Firewall do Windows (apenas rede Privada — TCP 3060, UDP 3061)"; GroupDescription: "Rede local:"; Flags: checkedonce
 
 [Dirs]
 ; Todos os dados persistentes, SQLite WAL, host-config.json e segredos DPAPI ficam em %ProgramData%\GameLauncher
@@ -65,9 +65,10 @@ Name: "{commonappdata}\{#MyAppName}\logs"; Permissions: users-modify
 Name: "{commonappdata}\{#MyAppName}\updates"; Permissions: users-modify
 
 [InstallDelete]
-; Remove com seguranca resquicios da estrutura legada (pasta backend\, runtime\, data\ e arquivos .env/ps1)
+; Remove com seguranca resquicios da estrutura legada (pasta backend\, frontend\, runtime\, data\ e arquivos .env/ps1)
 ; preservando 100% dos dados ja migrados para %ProgramData%\GameLauncher
 Type: filesandordirs; Name: "{app}\backend"
+Type: filesandordirs; Name: "{app}\frontend"
 Type: filesandordirs; Name: "{app}\runtime"
 Type: filesandordirs; Name: "{app}\data"
 Type: filesandordirs; Name: "{app}\logs"
@@ -94,8 +95,8 @@ Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; 1. Registra e inicia o Windows Service nativo (Session 0, Automatic, LocalSystem)
 Filename: "cmd.exe"; Parameters: "/c sc.exe stop {#MyAppServiceName} >nul 2>&1 & sc.exe delete {#MyAppServiceName} >nul 2>&1 & ping -n 2 127.0.0.1 >nul & sc.exe create {#MyAppServiceName} binPath= """"""{app}\{#MyServiceExeName}"""""" start= auto DisplayName= ""GameLauncher Host Service"" & sc.exe description {#MyAppServiceName} ""Servico nativo de controle remoto, biblioteca de jogos e Wake-on-LAN do GameLauncher."" & sc.exe failure {#MyAppServiceName} reset= 86400 actions= restart/5000/restart/15000/restart/30000 & sc.exe start {#MyAppServiceName}"; Flags: runhidden waituntilterminated; StatusMsg: "Registrando e iniciando GameLauncher Host Service..."
 
-; 2. Configura Firewall do Windows estritamente no perfil Privado (TCP 3060 API/WS, TCP 8060 Web, UDP 3061 Discovery)
-Filename: "cmd.exe"; Parameters: "/c netsh advfirewall firewall delete rule name=""GameLauncher API"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Web"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Discovery"" >nul 2>&1 & netsh advfirewall firewall add rule name=""GameLauncher API"" dir=in action=allow protocol=TCP localport=3060 profile=private & netsh advfirewall firewall add rule name=""GameLauncher Web"" dir=in action=allow protocol=TCP localport=8060 profile=private & netsh advfirewall firewall add rule name=""GameLauncher Discovery"" dir=in action=allow protocol=UDP localport=3061 profile=private"; Flags: runhidden waituntilterminated; Tasks: firewall; StatusMsg: "Configurando Firewall do Windows (Rede Privada)..."
+; 2. Configura Firewall do Windows estritamente no perfil Privado (TCP 3060 API/WS, UDP 3061 Discovery) e remove regra web legada (8060)
+Filename: "cmd.exe"; Parameters: "/c netsh advfirewall firewall delete rule name=""GameLauncher API"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Web"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Discovery"" >nul 2>&1 & netsh advfirewall firewall add rule name=""GameLauncher API"" dir=in action=allow protocol=TCP localport=3060 profile=private & netsh advfirewall firewall add rule name=""GameLauncher Discovery"" dir=in action=allow protocol=UDP localport=3061 profile=private"; Flags: runhidden waituntilterminated; Tasks: firewall; StatusMsg: "Configurando Firewall do Windows (Rede Privada)..."
 
 ; 3. Inicia o Agente Interativo / Bandeja do Sistema na sessao do usuario
 Filename: "{app}\{#MyAppExeName}"; Description: "Abrir {#MyAppName} agora"; Flags: nowait postinstall skipifsilent shellexec
@@ -185,6 +186,8 @@ begin
   CopyFileIfMissing(AppDir + '\data\.env', ProgDataDir + '\.env');
   CopyFileIfMissing(AppDir + '\.env', ProgDataDir + '\.env');
   CopyFileIfMissing(AppDir + '\backend\.env', ProgDataDir + '\.env');
+  // Migra capas legadas (backend\covers ou covers) para %ProgramData%\GameLauncher\covers sem sobrescrever existentes
+  Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -Command "foreach ($src in @(''' + AppDir + '\backend\covers'', ''' + AppDir + '\covers'')) { if (Test-Path $src) { Get-ChildItem $src -File -ErrorAction SilentlyContinue | ForEach-Object { $dst = Join-Path ''' + ProgDataDir + '\covers'' $_.Name; if (-not (Test-Path $dst)) { Copy-Item $_.FullName $dst -ErrorAction SilentlyContinue } } } }"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 
   Result := '';
 end;
@@ -202,7 +205,6 @@ begin
   Json :=
     '{' + #13#10 +
     '  "port": 3060,' + #13#10 +
-    '  "frontendPort": 8060,' + #13#10 +
     '  "discoveryUdpPort": 3061,' + #13#10 +
     '  "serverIp": "127.0.0.1",' + #13#10 +
     '  "gameFolder": "' + EscapeJsonString(Trim(GameFolder)) + '",' + #13#10 +

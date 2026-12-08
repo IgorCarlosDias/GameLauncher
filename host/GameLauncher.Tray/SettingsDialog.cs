@@ -115,7 +115,7 @@ namespace GameLauncher
 
             page.Controls.Add(new Label
             {
-                Text = $"Configurações, banco SQLite e segredos DPAPI ficam centralizados em:\r\n{server.Paths.DataDir}\r\n\r\nPortas: API/WS {server.BackendPort} · Web {server.FrontendPort} · Discovery UDP {server.Config.DiscoveryUdpPort}",
+                Text = $"Configurações, banco SQLite e segredos DPAPI ficam centralizados em:\r\n{server.Paths.DataDir}\r\n\r\nPortas: API/WS {server.BackendPort} · Discovery UDP {server.DiscoveryPort}",
                 ForeColor = Theme.Muted,
                 Font = Theme.Small,
                 Bounds = Theme.Area(0, 74, 456, 84)

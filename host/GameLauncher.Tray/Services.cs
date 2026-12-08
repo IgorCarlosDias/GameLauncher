@@ -11,7 +11,6 @@ namespace GameLauncher
 {
     internal sealed class ServerStatus
     {
-        public bool Frontend { get; set; }
         public bool Backend { get; set; }
         public bool ServiceInstalled { get; set; }
         public string ServiceState { get; set; } = "Não instalado";
@@ -40,9 +39,9 @@ namespace GameLauncher
 
         public string ProjectDir => Paths.RootDir;
         public int BackendPort => Config.Port;
-        public int FrontendPort => Config.FrontendPort;
+        public int DiscoveryPort => Config.DiscoveryUdpPort;
         public string Address => Config.ServerIp == "127.0.0.1" ? DetectLocalIp() : Config.ServerIp;
-        public string Url => $"http://{Address}:{FrontendPort}";
+        public string Url => $"http://{Address}:{BackendPort}";
 
         public ServerController()
         {
@@ -71,12 +70,10 @@ namespace GameLauncher
         public ServerStatus Probe()
         {
             bool be = IsPortListening(BackendPort);
-            bool fe = IsPortListening(FrontendPort);
             var (installed, state) = QueryWindowsService();
             return new ServerStatus
             {
                 Backend = be,
-                Frontend = fe,
                 ServiceInstalled = installed,
                 ServiceState = state
             };
@@ -195,14 +192,13 @@ namespace GameLauncher
             return RunElevated("cmd.exe", cmd);
         }
 
-        public bool ApplyFirewall(int fePort, int bePort)
+        public bool ApplyFirewall(int bePort)
         {
             string cmd =
                 $"/c netsh advfirewall firewall delete rule name=\"GameLauncher API\" >nul 2>&1 & " +
                 $"netsh advfirewall firewall delete rule name=\"GameLauncher Web\" >nul 2>&1 & " +
                 $"netsh advfirewall firewall delete rule name=\"GameLauncher Discovery\" >nul 2>&1 & " +
                 $"netsh advfirewall firewall add rule name=\"GameLauncher API\" dir=in action=allow protocol=TCP localport={bePort} profile=private & " +
-                $"netsh advfirewall firewall add rule name=\"GameLauncher Web\" dir=in action=allow protocol=TCP localport={fePort} profile=private & " +
                 $"netsh advfirewall firewall add rule name=\"GameLauncher Discovery\" dir=in action=allow protocol=UDP localport={Config.DiscoveryUdpPort} profile=private";
             return RunElevated("cmd.exe", cmd);
         }
@@ -211,9 +207,11 @@ namespace GameLauncher
         {
             try
             {
-                using var key = Registry.CurrentUser.OpenSubKey(RunRegPath, false);
-                var val = key?.GetValue(RunRegValue) as string;
-                return !string.IsNullOrWhiteSpace(val);
+                using var hkcu = Registry.CurrentUser.OpenSubKey(RunRegPath, false);
+                if (!string.IsNullOrWhiteSpace(hkcu?.GetValue(RunRegValue) as string))
+                    return true;
+                using var hklm = Registry.LocalMachine.OpenSubKey(RunRegPath, false);
+                return !string.IsNullOrWhiteSpace(hklm?.GetValue(RunRegValue) as string);
             }
             catch
             {
@@ -256,7 +254,7 @@ namespace GameLauncher
                 });
 
                 string warning = null;
-                if (applyFirewall && !ApplyFirewall(FrontendPort, BackendPort))
+                if (applyFirewall && !ApplyFirewall(BackendPort))
                     warning = "Firewall não aplicado (requer confirmação de administrador).";
 
                 SetAutoStart(autoStart);

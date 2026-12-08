@@ -345,7 +345,7 @@ namespace GameLauncher
         private void RefreshStatus()
         {
             ServerStatus status = server.Probe();
-            card.SetState(status.Online, status.Frontend, status.Backend, server.Address, server.FrontendPort, server.BackendPort);
+            card.SetState(status.Online, status.Backend, server.Address, server.BackendPort, server.DiscoveryPort);
 
             string summary = status.Online ? "Online · " + server.Address : "Serviço offline";
             string trayText = "GameLauncher · " + summary;
@@ -425,10 +425,10 @@ namespace GameLauncher
         {
             if (busy) return;
             SetBusy(true);
-            int fe = server.FrontendPort, be = server.BackendPort;
-            Log($"Aplicando regras de Firewall Privado (TCP {fe}, {be} / UDP {server.Config.DiscoveryUdpPort})...", LogLevel.Info);
+            int be = server.BackendPort;
+            Log($"Aplicando regras de Firewall Privado (TCP {be} / UDP {server.DiscoveryPort})...", LogLevel.Info);
 
-            bool ok = await Task.Run(() => server.ApplyFirewall(fe, be));
+            bool ok = await Task.Run(() => server.ApplyFirewall(be));
             Log(ok ? "Regras de firewall aplicadas com sucesso." : "Falha ou cancelado pelo UAC.", ok ? LogLevel.Ok : LogLevel.Warn);
             SetBusy(false);
         }

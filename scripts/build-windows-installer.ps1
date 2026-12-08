@@ -1,10 +1,9 @@
 ﻿# ============================================================================
 # GameLauncher - Build do Instalador Windows (.NET 8 Self-Contained, Zero Node.js)
-# Instalacao limpa em C:\Program Files\GameLauncher (somente binarios + frontend/dist)
+# Instalacao limpa em C:\Program Files\GameLauncher (somente binarios nativos — sem frontend web)
 # Dados e configuracoes persistentes centralizados em %ProgramData%\GameLauncher
 # ============================================================================
 param(
-    [switch]$SkipFrontendBuild,
     [switch]$SkipTests
 )
 
@@ -19,32 +18,19 @@ Write-Host "=== GameLauncher Windows Installer Builder v$version (.NET 8 Zero-No
 
 # 1. Executa testes automatizados xUnit antes de empacotar
 if (-not $SkipTests) {
-    Write-Host "[1/5] Executando testes automatizados (.NET 8 xUnit)..." -ForegroundColor Yellow
+    Write-Host "[1/4] Executando testes automatizados (.NET 8 xUnit)..." -ForegroundColor Yellow
     dotnet test (Join-Path $root "host\GameLauncher.Host.sln") -nologo --logger "console;verbosity=minimal"
     if ($LASTEXITCODE -ne 0) { throw "Falha nos testes unitarios/integracao do host C#." }
 }
 
-# 2. Compila o frontend web estatico (frontend/dist)
-if (-not $SkipFrontendBuild) {
-    Write-Host "[2/5] Compilando interface web (frontend/dist)..." -ForegroundColor Yellow
-    Push-Location (Join-Path $root "frontend")
-    try {
-        npm run build
-        if ($LASTEXITCODE -ne 0) { throw "Falha no build do frontend." }
-    } finally {
-        Pop-Location
-    }
-}
-
-# 3. Prepara pasta de staging limpa (somente binarios .NET 8 + frontend/dist — zero backend\, zero .env)
-Write-Host "[3/5] Publicando binarios .NET 8 Self-Contained (win-x64)..." -ForegroundColor Yellow
+# 2. Prepara pasta de staging limpa (somente binarios .NET 8 — zero backend\, zero frontend\, zero .env)
+Write-Host "[2/4] Publicando binarios .NET 8 Self-Contained (win-x64)..." -ForegroundColor Yellow
 $buildDir = Join-Path $root "build-installer"
 $stageDir = Join-Path $buildDir "stage"
 if (Test-Path $stageDir) {
     Remove-Item -Path $stageDir -Recurse -Force
 }
 New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
-New-Item -ItemType Directory -Path (Join-Path $stageDir "frontend\dist") -Force | Out-Null
 
 # Publica ambos na mesma pasta para compartilhar o runtime .NET 8 uma unica vez
 dotnet publish (Join-Path $root "host\GameLauncher.Service\GameLauncher.Service.csproj") `
@@ -66,18 +52,17 @@ foreach ($langDir in @("cs", "de", "es", "fr", "it", "ja", "ko", "pl", "ru", "tr
     if (Test-Path $p) { Remove-Item -Path $p -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-# 4. Copia ativos leves (icone, package.json para leitura de versao, frontend/dist)
-Write-Host "[4/5] Copiando interface estatica e metadados..." -ForegroundColor Yellow
+# 3. Copia ativos leves (icone e package.json para leitura de versao — sem frontend web)
+Write-Host "[3/4] Copiando metadados..." -ForegroundColor Yellow
 foreach ($f in @("app.ico", "package.json")) {
     $src = Join-Path $root $f
     if (Test-Path $src) {
         Copy-Item -Path $src -Destination $stageDir -Force
     }
 }
-Copy-Item -Path (Join-Path $root "frontend\dist\*") -Destination (Join-Path $stageDir "frontend\dist") -Recurse -Force
 
-# 5. Compila o instalador via Inno Setup 6 (ISCC.exe)
-Write-Host "[5/5] Compilando instalador com Inno Setup 6..." -ForegroundColor Yellow
+# 4. Compila o instalador via Inno Setup 6 (ISCC.exe)
+Write-Host "[4/4] Compilando instalador com Inno Setup 6..." -ForegroundColor Yellow
 $isccCandidates = @(
     (Get-Command "ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
     "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
