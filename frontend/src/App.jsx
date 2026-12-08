@@ -10,7 +10,7 @@ import { useRemoteInfo } from "./hooks/useRemoteInfo";
 import { usePower } from "./hooks/usePower";
 import { useTimes } from "./hooks/useTimes";
 import { useAutomationSettings } from "./hooks/useAutomationSettings";
-import { useWebSocket } from "./hooks/useWebSocket";
+import { resetWebSocketSession, useWebSocket } from "./hooks/useWebSocket";
 import { useAppUpdate } from "./hooks/useAppUpdate";
 
 import AppHeader from "./components/layout/AppHeader";
@@ -49,8 +49,9 @@ import {
 } from "./api";
 import { formatPlayTimeDetailed } from "./lib/format";
 import { haptic } from "./lib/haptics";
-import { getProfileKey } from "./lib/linkedHosts";
+import { clearActiveHostRuntimeState, getProfileKey } from "./lib/linkedHosts";
 import {
+  clearOAuthReturnIntent,
   consumeOAuthReturnIntent,
   getCloudSession,
   getGoogleIdentity,
@@ -58,6 +59,7 @@ import {
   refreshCloudUser,
   signOutCloud,
   supabase,
+  syncSteamLibrary,
 } from "./lib/supabaseCloud";
 
 function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLogout }) {
@@ -694,11 +696,36 @@ export default function App() {
           });
         }
       } else if (intent.action === "link_steam") {
-        setOauthFeedback({
-          type: "success",
-          message: "Conta Steam vinculada com sucesso!",
-          key: Date.now(),
-        });
+        // Importação imediata da biblioteca Steam vinculada ao user_id no Supabase
+        try {
+          const syncRes = await syncSteamLibrary();
+          if (syncRes?.isPrivateProfile) {
+            setOauthFeedback({
+              type: "warning",
+              message:
+                syncRes.message ||
+                "Conta Steam vinculada! Para importar seus jogos automaticamente, deixe 'Detalhes dos jogos' como Público nas Configurações de Privacidade da Steam.",
+              key: Date.now(),
+            });
+          } else {
+            const count = Number(syncRes?.importedCount) || 0;
+            setOauthFeedback({
+              type: "success",
+              message:
+                count > 0
+                  ? `Conta Steam vinculada! ${count} jogos importados para o seu perfil.`
+                  : "Conta Steam vinculada e perfil sincronizado com sucesso!",
+              key: Date.now(),
+            });
+          }
+        } catch {
+          setOauthFeedback({
+            type: "success",
+            message:
+              "Conta Steam vinculada com sucesso! Você pode sincronizar sua biblioteca na aba Steam.",
+            key: Date.now(),
+          });
+        }
       }
     },
     []
@@ -711,11 +738,26 @@ export default function App() {
     try {
       window.localStorage.removeItem("gl_local_mode_bypass");
     } catch {}
+    clearOAuthReturnIntent();
+    resetWebSocketSession();
+    clearActiveHostRuntimeState();
     setCloudSession(null);
     setLocalBypass(false);
     setHostSelected(false);
     setSelectorMenuOpen(false);
   }, []);
+
+  // Isolamento estrito por usuário: se o user_id autenticado mudar, limpa estado ativo de host/token/WS
+  const activeUserIdRef = useRef(null);
+  useEffect(() => {
+    const nextUserId = cloudSession?.user?.id || null;
+    if (activeUserIdRef.current && nextUserId && activeUserIdRef.current !== nextUserId) {
+      resetWebSocketSession();
+      clearActiveHostRuntimeState();
+      setHostSelected(false);
+    }
+    activeUserIdRef.current = nextUserId;
+  }, [cloudSession?.user?.id]);
 
   useEffect(() => {
     if (!supabase) return undefined;

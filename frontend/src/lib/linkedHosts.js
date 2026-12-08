@@ -1,5 +1,6 @@
 import {
   DEFAULT_API_PORT,
+  clearServerConfig,
   getServerConfig,
   setApiToken,
   setServerConfig,
@@ -469,4 +470,14 @@ export function selectLinkedHost(profileKey = "local", host) {
   }
 
   return normalized;
+}
+
+/**
+ * Limpa estado de conexão ativo (IP/porta do host, token no Keystore/sessionStorage e MAC WoL)
+ * ao deslogar ou trocar de usuário, impedindo vazamento de host entre contas no mesmo dispositivo.
+ */
+export function clearActiveHostRuntimeState() {
+  clearServerConfig();
+  setApiToken("", { remember: false });
+  setWolConfig({ mac: "" });
 }

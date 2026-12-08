@@ -422,6 +422,10 @@ export async function syncSteamProfile() {
   return callSteamProxy({ action: "profile" });
 }
 
+export async function syncSteamLibrary() {
+  return callSteamProxy({ action: "sync_library" });
+}
+
 export async function fetchSteamOwnedGames() {
   return callSteamProxy({ action: "owned_games" });
 }

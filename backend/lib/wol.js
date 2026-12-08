@@ -89,7 +89,7 @@ function isVirtualInterfaceName(name) {
 
 /**
  * Calcula o endereço IPv4 de broadcast direcionado da sub-rede a partir do IP e máscara
- * (ex: "192.168.0.204" + "255.255.255.0" -> "192.168.0.255").
+ * (ex: "192.168.1.50" + "255.255.255.0" -> "192.168.1.255").
  */
 function computeSubnetBroadcast(ipv4, netmask) {
   const ipInt = ipv4ToInt(ipv4);

@@ -30,11 +30,11 @@ Deno.serve(async (req) => {
 
   const payload = await req.json().catch(() => ({}));
   const hostId = String(payload?.host_id || "").trim();
-  const localSecret = String(payload?.local_secret || "").trim();
+  const hostSecret = String(payload?.host_secret || payload?.local_secret || "").trim();
   const action = String(payload?.action || "").trim();
 
-  if (!hostId || !localSecret) {
-    return jsonResponse({ error: "host_id e local_secret são obrigatórios" }, 401);
+  if (!hostId || !hostSecret) {
+    return jsonResponse({ error: "host_id e host_secret são obrigatórios" }, 401);
   }
 
   const admin = createClient(supabaseUrl, serviceRoleKey, {
@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
     .from("hosts")
     .select("id, user_id, hostname")
     .eq("id", hostId)
-    .eq("local_secret", localSecret)
+    .or(`host_secret.eq.${hostSecret},local_secret.eq.${hostSecret}`)
     .maybeSingle();
 
   if (hostErr || !hostRow?.user_id) {

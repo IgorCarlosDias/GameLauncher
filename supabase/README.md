@@ -56,7 +56,7 @@ npx supabase functions deploy steam-proxy
   Invoke-RestMethod -Method Post `
     -Uri "https://<SEU_PROJECT_REF>.supabase.co/functions/v1/host-pairing" `
     -ContentType "application/json" `
-    -Body '{"action":"create","hostname":"MEU-PC","local_secret":"segredo-teste","lan_ip":"192.168.0.204","port":3060}'
+    -Body '{"action":"create","hostname":"MEU-PC","host_secret":"segredo-teste","lan_ip":"192.168.1.50","port":3060}'
   ```
 - **Reivindicar código no App Android** (usuário logado):
   ```js

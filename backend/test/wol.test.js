@@ -26,7 +26,7 @@ describe("normalizeMacAddress", () => {
 
 describe("isPrivateLanIpv4 & computeSubnetBroadcast", () => {
   test("identifica apenas IPs LAN RFC 1918 (exclui Tailscale e públicos)", () => {
-    assert.equal(isPrivateLanIpv4("192.168.0.204"), true);
+    assert.equal(isPrivateLanIpv4("192.168.1.50"), true);
     assert.equal(isPrivateLanIpv4("10.0.0.15"), true);
     assert.equal(isPrivateLanIpv4("172.16.5.2"), true);
     assert.equal(isPrivateLanIpv4("100.80.1.2"), false);
@@ -34,7 +34,7 @@ describe("isPrivateLanIpv4 & computeSubnetBroadcast", () => {
   });
 
   test("calcula broadcast direcionado para /24, /23 e /16", () => {
-    assert.equal(computeSubnetBroadcast("192.168.0.204", "255.255.255.0"), "192.168.0.255");
+    assert.equal(computeSubnetBroadcast("192.168.1.50", "255.255.255.0"), "192.168.1.255");
     assert.equal(computeSubnetBroadcast("192.168.2.45", "255.255.254.0"), "192.168.3.255");
     assert.equal(computeSubnetBroadcast("10.5.12.9", "255.255.0.0"), "10.5.255.255");
     assert.equal(computeSubnetBroadcast("invalido", "255.255.255.0"), "255.255.255.255");
@@ -72,25 +72,25 @@ describe("detectWakeOnLanTarget", () => {
       { family: "IPv4", internal: false, address: "192.168.0.155", netmask: "255.255.255.0", mac: "a4:c3:f0:11:22:33" },
     ],
     Ethernet: [
-      { family: "IPv4", internal: false, address: "192.168.0.204", netmask: "255.255.255.0", mac: "d8:bb:c1:44:55:66" },
+      { family: "IPv4", internal: false, address: "192.168.1.50", netmask: "255.255.255.0", mac: "d8:bb:c1:44:55:66" },
     ],
   };
 
   test("ignora vEthernet/Tailscale e prioriza a placa física correspondente ao SERVER_IP", () => {
     const res = detectWakeOnLanTarget({
       networkInterfaces: mockNics,
-      serverIp: "192.168.0.204",
+      serverIp: "192.168.1.50",
     });
     assert.equal(res.mac, "D8:BB:C1:44:55:66");
     assert.equal(res.broadcastIp, "192.168.0.255");
-    assert.equal(res.lanIp, "192.168.0.204");
+    assert.equal(res.lanIp, "192.168.1.50");
     assert.equal(res.interfaceName, "Ethernet");
   });
 
   test("respeita TARGET_MAC explícito do .env", () => {
     const res = detectWakeOnLanTarget({
       networkInterfaces: mockNics,
-      serverIp: "192.168.0.204",
+      serverIp: "192.168.1.50",
       envMac: "a4-c3-f0-11-22-33",
     });
     assert.equal(res.mac, "A4:C3:F0:11:22:33");

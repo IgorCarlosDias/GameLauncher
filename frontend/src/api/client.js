@@ -33,7 +33,7 @@ export function isNativeApp() {
 
 /**
  * Analisa e normaliza um endereço de servidor informado pelo usuário
- * (ex: "192.168.0.204", "192.168.0.204:3060", "100.80.1.2" ou "https://meu-pc.ts.net").
+ * (ex: "192.168.1.50", "192.168.1.50:3060", "100.80.1.2" ou "https://meu-pc.ts.net").
  */
 export function parseServerInput(rawInput, fallbackPort = DEFAULT_API_PORT) {
   const trimmed = String(rawInput || "").trim();

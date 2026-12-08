@@ -102,6 +102,11 @@ class WebSocketClientManager {
     }
   }
 
+  resetSession() {
+    this.lastEventByType.clear();
+    this.dropSocket({ reconnect: false });
+  }
+
   dropSocket({ reconnect = true } = {}) {
     this.clearProbeTimer();
     this.stopClientHeartbeat();
@@ -442,6 +447,10 @@ export const wsClient = new WebSocketClientManager();
  * Expõe `connectionState` ("CONNECTED" | "CONNECTING" | "DISCONNECTED"),
  * `sendMessage`, `subscribe`, `reconnect` e `probe`.
  */
+export function resetWebSocketSession() {
+  wsClient.resetSession();
+}
+
 export function useWebSocket() {
   const [connectionState, setConnectionState] = useState(() => wsClient.state);
 

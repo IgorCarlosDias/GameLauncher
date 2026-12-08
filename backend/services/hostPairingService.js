@@ -231,6 +231,8 @@ function createHostPairingManager({
       );
 
       if (data?.status === "claimed" && data.host_id) {
+        const nextUserId = String(data.user_id || "");
+        const userChanged = Boolean(identity.userId && nextUserId && identity.userId !== nextUserId);
         const deviceEntry = {
           id: crypto.randomUUID(),
           name: String(data.device_name || activePairing.pendingDeviceName || "Dispositivo Pareado").slice(0, 80),
@@ -239,14 +241,17 @@ function createHostPairingManager({
           lastUsedAt: "",
         };
 
+        // Se outro usuário assumiu este PC, revoga imediatamente todos os dispositivos do dono anterior
+        const baseDevices = userChanged ? [] : identity.pairedDevices;
+
         identity = saveHostIdentity(
           {
             ...identity,
             hostId: data.host_id,
-            userId: data.user_id || "",
+            userId: nextUserId,
             hostname: os.hostname(),
             pairedAt: new Date().toISOString(),
-            pairedDevices: [...identity.pairedDevices, deviceEntry],
+            pairedDevices: [...baseDevices, deviceEntry],
           },
           identityFile
         );

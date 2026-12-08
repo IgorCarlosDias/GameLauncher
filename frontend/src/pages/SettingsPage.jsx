@@ -24,7 +24,7 @@ import {
   isCloudAuthConfigured,
   linkGoogleAccount,
   linkSteamAccount,
-  syncSteamProfile,
+  syncSteamLibrary,
 } from "../lib/supabaseCloud";
 import { syncLearnedWolConfig } from "../lib/wol";
 import "../styles/settings-panel.css";
@@ -83,6 +83,7 @@ export default function SettingsPage({
   const [linkingGoogle, setLinkingGoogle] = useState(false);
   const [linkingSteam, setLinkingSteam] = useState(false);
   const [googleFeedback, setGoogleFeedback] = useState(null);
+  const [steamSyncNotice, setSteamSyncNotice] = useState(null);
   const [syncingSteamProfile, setSyncingSteamProfile] = useState(false);
   const [syncingAllAchievements, setSyncingAllAchievements] = useState(false);
 
@@ -362,12 +363,27 @@ export default function SettingsPage({
   async function handleSyncSteamProfile() {
     fireHaptic(25);
     setSyncingSteamProfile(true);
+    setSteamSyncNotice(null);
     try {
-      const res = await syncSteamProfile();
+      const res = await syncSteamLibrary();
       if (res?.profile) setCloudProfile((prev) => ({ ...prev, ...res.profile }));
-      showToast?.("Perfil Steam sincronizado!", "success");
+      if (res?.isPrivateProfile) {
+        const guide =
+          res.message ||
+          "Sua lista de jogos está privada na Steam. Abra Steam > Perfil > Editar Perfil > Privacidade e defina 'Detalhes dos jogos' como Público.";
+        setSteamSyncNotice({ type: "warning", message: guide });
+        showToast?.(guide, "warning");
+      } else {
+        const count = Number(res?.importedCount) || 0;
+        const msg =
+          count > 0
+            ? `Biblioteca Steam sincronizada! ${count} jogos atualizados no seu perfil.`
+            : "Perfil Steam sincronizado com sucesso!";
+        setSteamSyncNotice({ type: "success", message: msg });
+        showToast?.(msg, "success");
+      }
     } catch (err) {
-      showToast?.(err?.message || "Erro ao sincronizar perfil Steam.", "error");
+      showToast?.(err?.message || "Erro ao sincronizar biblioteca Steam.", "error");
     } finally {
       setSyncingSteamProfile(false);
     }
@@ -690,10 +706,18 @@ export default function SettingsPage({
                                 className={syncingSteamProfile ? "spin" : ""}
                               />
                               <span>
-                                {syncingSteamProfile ? "Sincronizando..." : "Sincronizar Perfil"}
+                                {syncingSteamProfile ? "Sincronizando..." : "Sincronizar Biblioteca"}
                               </span>
                             </button>
                           </div>
+                          {steamSyncNotice && (
+                            <p
+                              className={`settings-sync-notice settings-sync-notice--${steamSyncNotice.type}`}
+                              style={{ marginTop: "0.65rem", fontSize: "0.82rem", lineHeight: 1.45 }}
+                            >
+                              {steamSyncNotice.message}
+                            </p>
+                          )}
                         </div>
                       )}
                     </div>

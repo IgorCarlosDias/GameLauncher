@@ -90,3 +90,7 @@ build-installer/
 
 # Identidade local do host pareado (contem local_secret)
 backend/host-identity.json
+
+# Temporarios de build e CLI
+build-installer/
+supabase/.temp/

@@ -25,7 +25,9 @@ import {
   signInWithSteam,
   signOutCloud,
 } from "../../lib/supabaseCloud";
+import { resetWebSocketSession } from "../../hooks/useWebSocket";
 import {
+  clearActiveHostRuntimeState,
   getLinkedHosts,
   getProfileKey,
   resolveHostTargetIp,
@@ -253,6 +255,8 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
   async function handleLogout() {
     haptic.tap();
     await signOutCloud();
+    resetWebSocketSession();
+    clearActiveHostRuntimeState();
     setSession(null);
     setLinkedHosts([]);
   }
