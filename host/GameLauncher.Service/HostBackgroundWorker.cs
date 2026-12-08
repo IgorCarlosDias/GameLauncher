@@ -17,6 +17,7 @@ public sealed class HostBackgroundWorker : BackgroundService
     private readonly GameLibraryService _library;
     private readonly SystemCommandDispatcher _sys;
     private readonly WsConnectionManager _ws;
+    private readonly RetentionService _retention;
     private readonly ILogger<HostBackgroundWorker> _logger;
 
     public HostBackgroundWorker(
@@ -27,6 +28,7 @@ public sealed class HostBackgroundWorker : BackgroundService
         GameLibraryService library,
         SystemCommandDispatcher sys,
         WsConnectionManager ws,
+        RetentionService retention,
         ILogger<HostBackgroundWorker> logger)
     {
         _config = config;
@@ -36,6 +38,7 @@ public sealed class HostBackgroundWorker : BackgroundService
         _library = library;
         _sys = sys;
         _ws = ws;
+        _retention = retention;
         _logger = logger;
     }
 
@@ -72,6 +75,13 @@ public sealed class HostBackgroundWorker : BackgroundService
         {
             _pairing.StartHeartbeatLoop();
         }
+
+        _ = Task.Run(async () =>
+        {
+            var (files, sessions) = await _retention.RunCleanupAsync();
+            if (files > 0 || sessions > 0)
+                _logger.LogInformation("[Retention] Limpeza inicial: {Files} arquivo(s) e {Sessions} sessão(ões) antigas removidas.", files, sessions);
+        }, stoppingToken);
 
         long tick = 0;
         int lastRunningCount = -1;

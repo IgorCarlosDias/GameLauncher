@@ -45,6 +45,7 @@ builder.Services.AddSingleton<DiscoveryService>();
 builder.Services.AddSingleton<PowerTimerService>();
 builder.Services.AddSingleton<GenreAndCoverService>();
 builder.Services.AddSingleton<SaveBackupService>();
+builder.Services.AddSingleton<RetentionService>();
 builder.Services.AddSingleton<GameLibraryService>();
 builder.Services.AddSingleton<UpdateServices>();
 builder.Services.AddSingleton(sp =>

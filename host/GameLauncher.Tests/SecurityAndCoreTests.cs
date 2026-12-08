@@ -352,4 +352,29 @@ public sealed class SecurityAndCoreTests
         var quotaFull = SaveBackupService.ValidateCloudQuota(2 * 1024 * 1024, 24 * 1024 * 1024);
         Assert.False(quotaFull.Allowed);
     }
+
+    [Fact]
+    public void RetentionService_PrunesOnlyExpiredFiles_AndPreservesRecentFiles()
+    {
+        var tmpDir = Path.Combine(Path.GetTempPath(), $"gl_ret_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            var oldFile = Path.Combine(tmpDir, "old.log");
+            var newFile = Path.Combine(tmpDir, "new.log");
+            File.WriteAllText(oldFile, "old");
+            File.WriteAllText(newFile, "new");
+            File.SetLastWriteTimeUtc(oldFile, DateTime.UtcNow.AddDays(-20));
+            File.SetLastWriteTimeUtc(newFile, DateTime.UtcNow.AddHours(-1));
+
+            int removed = RetentionService.PruneOldFilesInDirectory(tmpDir, "*", DateTime.UtcNow.AddDays(-14));
+            Assert.Equal(1, removed);
+            Assert.False(File.Exists(oldFile));
+            Assert.True(File.Exists(newFile));
+        }
+        finally
+        {
+            try { Directory.Delete(tmpDir, true); } catch { }
+        }
+    }
 }
