@@ -74,6 +74,7 @@ public sealed class HostBackgroundWorker : BackgroundService
         }
 
         long tick = 0;
+        int lastRunningCount = -1;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -82,7 +83,15 @@ public sealed class HostBackgroundWorker : BackgroundService
                 tick++;
 
                 if (tick % 3 == 0)
+                {
                     await _library.PollRunningGamesAsync();
+                    var runningNow = _library.GetActiveGamesSnapshot().Count;
+                    if (lastRunningCount >= 0 && runningNow != lastRunningCount)
+                    {
+                        _pairing.RequestImmediateHeartbeat(runningNow > lastRunningCount ? "game_started" : "game_stopped");
+                    }
+                    lastRunningCount = runningNow;
+                }
 
                 if (tick % 4 == 0 && _ws.ConnectedCount > 0)
                 {

@@ -332,4 +332,24 @@ public sealed class SecurityAndCoreTests
             try { File.Delete(tmpFile); } catch { }
         }
     }
+
+    [Fact]
+    public void HeartbeatIntervalAndCloudSaveQuota_EnforceFreePlanLimits()
+    {
+        Assert.Equal(TimeSpan.FromMinutes(5), HostPairingService.DefaultHeartbeatInterval);
+        Assert.Equal(TimeSpan.FromSeconds(5), HostPairingService.HeartbeatDebounceInterval);
+
+        Assert.Equal(25L * 1024 * 1024, SaveBackupService.MaxCloudQuotaBytes);
+        Assert.Equal(10L * 1024 * 1024, SaveBackupService.MaxSingleSaveBytes);
+        Assert.Equal(2, SaveBackupService.MaxSnapshotsPerGame);
+
+        var ok = SaveBackupService.ValidateCloudQuota(5 * 1024 * 1024, 10 * 1024 * 1024);
+        Assert.True(ok.Allowed);
+
+        var tooBigFile = SaveBackupService.ValidateCloudQuota(11 * 1024 * 1024, 0);
+        Assert.False(tooBigFile.Allowed);
+
+        var quotaFull = SaveBackupService.ValidateCloudQuota(2 * 1024 * 1024, 24 * 1024 * 1024);
+        Assert.False(quotaFull.Allowed);
+    }
 }

@@ -479,7 +479,7 @@ export async function fetchSteamGridDbCoversBatch(games = []) {
   }
 }
 
-export function isHostOnlineRecently(lastSeenAt, thresholdMs = 90 * 1000) {
+export function isHostOnlineRecently(lastSeenAt, thresholdMs = 15 * 60 * 1000) {
   if (!lastSeenAt) return false;
   const diff = Date.now() - new Date(lastSeenAt).getTime();
   return Number.isFinite(diff) && diff >= 0 && diff <= thresholdMs;

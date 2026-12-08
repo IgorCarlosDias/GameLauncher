@@ -14,8 +14,21 @@ public sealed record SavePathValidation(bool Valid, string? ResolvedPath, string
 /// </summary>
 public sealed class SaveBackupService
 {
+    public const long MaxCloudQuotaBytes = 25L * 1024 * 1024; // 25 MB por usuário
+    public const long MaxSingleSaveBytes = 10L * 1024 * 1024; // 10 MB por arquivo de save
+    public const int MaxSnapshotsPerGame = 2;                 // 2 snapshots mais recentes por jogo
+
     private readonly DatabaseService _db;
     private readonly HostPaths _paths;
+
+    public static (bool Allowed, string? Message) ValidateCloudQuota(long newFileSizeBytes, long currentTotalUsedBytes)
+    {
+        if (newFileSizeBytes > MaxSingleSaveBytes)
+            return (false, $"Arquivo de save excede o limite de {MaxSingleSaveBytes / (1024 * 1024)} MB por arquivo.");
+        if (currentTotalUsedBytes + newFileSizeBytes > MaxCloudQuotaBytes)
+            return (false, $"Espaço na Nuvem insuficiente (limite de {MaxCloudQuotaBytes / (1024 * 1024)} MB por usuário). Remova backups antigos antes de enviar.");
+        return (true, null);
+    }
 
     public SaveBackupService(DatabaseService db, HostPaths paths)
     {
@@ -188,7 +201,29 @@ public sealed class SaveBackupService
             ("$at", nowIso),
             ("$id", game.Id));
 
+        // Rotação automática: mantém apenas os 2 snapshots mais recentes por jogo
+        var allForGame = await _db.GetSaveBackupsAsync(game.Id);
+        foreach (var old in allForGame.Skip(MaxSnapshotsPerGame))
+        {
+            if (!string.IsNullOrWhiteSpace(old.StoragePath) && File.Exists(old.StoragePath))
+            {
+                try { File.Delete(old.StoragePath); } catch { }
+            }
+            await _db.ExecuteAsync("DELETE FROM save_backups WHERE id = $id", ("$id", old.Id));
+        }
+
         return new { success = true, backup = rec };
+    }
+
+    public Task<(long UsedBytes, long MaxBytes, long MaxFileBytes, int MaxSnapshotsPerGame)> GetStorageQuotaSummaryAsync()
+    {
+        var backupsDir = Path.Combine(_paths.DataDir, "save_backups");
+        long used = 0;
+        if (Directory.Exists(backupsDir))
+        {
+            used = Directory.EnumerateFiles(backupsDir, "*.zip").Sum(f => new FileInfo(f).Length);
+        }
+        return Task.FromResult((used, MaxCloudQuotaBytes, MaxSingleSaveBytes, MaxSnapshotsPerGame));
     }
 
     public async Task<object> RestoreBackupAsync(GameRecord game, long backupId)

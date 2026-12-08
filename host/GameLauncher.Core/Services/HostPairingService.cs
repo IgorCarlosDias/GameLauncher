@@ -40,7 +40,14 @@ public sealed class HostPairingService : IDisposable
     private HostIdentity _identity;
     private ActivePairingSession? _activePairing;
     private Timer? _pollTimer;
+    public static readonly TimeSpan DefaultHeartbeatInterval = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan HeartbeatDebounceInterval = TimeSpan.FromSeconds(5);
+
     private Timer? _heartbeatTimer;
+    private Timer? _debounceTimer;
+    private string _lastSentLanIp = string.Empty;
+    private string _lastSentTailscaleIp = string.Empty;
+    private bool _networkSubscribed;
     private string? _lastHeartbeatAt;
     private string _lastHeartbeatError = string.Empty;
 
@@ -390,9 +397,45 @@ public sealed class HostPairingService : IDisposable
         lock (_lock)
         {
             if (string.IsNullOrEmpty(_identity.HostId)) return;
+            if (!_networkSubscribed)
+            {
+                System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
+                _networkSubscribed = true;
+            }
         }
         _ = SendHeartbeatOnceAsync();
-        _heartbeatTimer = new Timer(_ => _ = SendHeartbeatOnceAsync(), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+        _heartbeatTimer = new Timer(_ => _ = SendHeartbeatOnceAsync(), null, DefaultHeartbeatInterval, DefaultHeartbeatInterval);
+    }
+
+    private void OnNetworkAddressChanged(object? sender, EventArgs e)
+    {
+        CheckNetworkAndTriggerIfChanged();
+    }
+
+    public bool CheckNetworkAndTriggerIfChanged()
+    {
+        var wol = WolService.DetectTarget();
+        var currentLan = wol.LanIp ?? string.Empty;
+        lock (_lock)
+        {
+            if (string.Equals(currentLan, _lastSentLanIp, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+        RequestImmediateHeartbeat("network_changed");
+        return true;
+    }
+
+    public void RequestImmediateHeartbeat(string reason = "event")
+    {
+        lock (_lock)
+        {
+            if (string.IsNullOrEmpty(_identity.HostId)) return;
+            _debounceTimer?.Dispose();
+            _debounceTimer = new Timer(_ => _ = SendHeartbeatOnceAsync(), null, HeartbeatDebounceInterval, Timeout.InfiniteTimeSpan);
+        }
+        _log?.Invoke($"[Pairing] Heartbeat imediato agendado ({reason})");
     }
 
     public async Task<bool> SendHeartbeatOnceAsync()

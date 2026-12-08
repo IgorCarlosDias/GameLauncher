@@ -156,6 +156,12 @@ app.MapPost("/host/pairing/devices/revoke-all", (HostPairingService pairing) =>
     return Results.Ok(new { success = true, revokedCount = count });
 });
 
+app.MapPost("/host/pairing/ping", async (HostPairingService pairing) =>
+{
+    var ok = await pairing.SendHeartbeatOnceAsync();
+    return Results.Ok(new { success = ok });
+});
+
 // ===== Biblioteca de Jogos =====
 app.MapGet("/games", async (DatabaseService db) =>
 {
@@ -278,6 +284,20 @@ app.MapPost("/system/clear-active", async (HttpRequest req, GameLibraryService l
 });
 
 // ===== Saves =====
+app.MapGet("/saves/quota", async (SaveBackupService saveBackup) =>
+{
+    var q = await saveBackup.GetStorageQuotaSummaryAsync();
+    return Results.Ok(new
+    {
+        success = true,
+        usedBytes = q.UsedBytes,
+        maxBytes = q.MaxBytes,
+        remainingBytes = Math.Max(0, q.MaxBytes - q.UsedBytes),
+        maxFileBytes = q.MaxFileBytes,
+        maxSnapshotsPerGame = q.MaxSnapshotsPerGame
+    });
+});
+
 app.MapGet("/games/{id:long}/saves", async (long id, DatabaseService db) =>
 {
     var game = await db.GetGameByIdAsync(id);
