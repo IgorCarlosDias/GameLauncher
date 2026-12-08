@@ -141,10 +141,60 @@ export function useAppUpdate({ pcOnline, authModalOpen = false, toast } = {}) {
           installedVersionRef.current = currentVer;
         }
 
-        const data = await systemApi.checkAppUpdate({
-          currentVersion: currentVer,
-          force,
-        });
+        let data = null;
+        try {
+          data = await systemApi.checkAppUpdate({
+            currentVersion: currentVer,
+            force,
+          });
+        } catch (hostErr) {
+          // Fallback direto para GitHub Releases quando o PC está offline ou inacessível
+          const ghRes = await fetch(
+            "https://api.github.com/repos/IgorCarlosDias/GameLauncher/releases/latest",
+            { headers: { Accept: "application/vnd.github+json" } }
+          ).catch(() => null);
+
+          if (!ghRes) throw hostErr;
+          if (!ghRes.ok) {
+            throw new Error(
+              ghRes.status === 404 || ghRes.status === 403
+                ? "Repositório GitHub privado ou sem releases públicas (HTTP " + ghRes.status + "). Torne as releases públicas para atualizar pelo app."
+                : `Falha ao consultar GitHub Releases (HTTP ${ghRes.status}).`
+            );
+          }
+
+          const release = await ghRes.json();
+          const latestTag = normalizeVersion(release?.tag_name);
+          const assets = Array.isArray(release?.assets) ? release.assets : [];
+          const apkAsset = assets.find((a) => /^GameLauncher-v\d+\.\d+\.\d+-android\.apk$/i.test(a?.name || ""));
+          const shaAsset = assets.find((a) => /-android\.apk\.sha256$/i.test(a?.name || ""));
+          let sha256 = "";
+          if (shaAsset?.browser_download_url) {
+            try {
+              const shaTxt = await (await fetch(shaAsset.browser_download_url)).text();
+              const m = shaTxt.match(/\b([a-fA-F0-9]{64})\b/);
+              if (m) sha256 = m[1].toLowerCase();
+            } catch {
+              // Ignora erro ao ler .sha256
+            }
+          }
+
+          data = {
+            success: Boolean(latestTag && apkAsset?.browser_download_url),
+            currentVersion: currentVer,
+            latestVersion: latestTag || currentVer,
+            updateAvailable: Boolean(latestTag && compareSemver(latestTag, currentVer) > 0),
+            source: "github_direct",
+            fileName: apkAsset?.name || `GameLauncher-v${latestTag || currentVer}-android.apk`,
+            sizeBytes: Number(apkAsset?.size) || 0,
+            sha256,
+            releaseTitle: release?.name || `GameLauncher v${latestTag || currentVer}`,
+            releaseNotes: release?.body || "",
+            releaseUrl: release?.html_url || "",
+            githubDownloadUrl: apkAsset?.browser_download_url || "",
+            downloadPath: apkAsset?.browser_download_url || "",
+          };
+        }
 
         const now = Date.now();
         setLastCheckedAt(now);

@@ -255,7 +255,24 @@ namespace GameLauncher
                 DesktopUpdateInfo info = await server.Updates.CheckDesktopUpdateAsync(server.Config.AppVersion, !silent);
                 if (IsDisposed) return;
 
-                if (info == null || !info.UpdateAvailable)
+                if (info == null)
+                {
+                    if (!silent)
+                    {
+                        string errMsg = !string.IsNullOrWhiteSpace(server.Updates.LastGithubError)
+                            ? server.Updates.LastGithubError
+                            : "Nenhuma release válida encontrada no GitHub (verifique se o arquivo GameLauncher-Setup-*.exe está anexado à release).";
+                        Log(errMsg, LogLevel.Warn);
+                        MessageBox.Show(this,
+                            errMsg,
+                            "Atualizações — GameLauncher",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
+                    }
+                    return;
+                }
+
+                if (!info.UpdateAvailable)
                 {
                     if (!silent)
                     {

@@ -30,6 +30,8 @@ public sealed partial class UpdateServices
     private JsonDocument? _cachedLatestRelease;
     private readonly object _cacheLock = new();
 
+    public string? LastGithubError { get; private set; }
+
     [GeneratedRegex(@"^v?(\d+)\.(\d+)\.(\d+)$", RegexOptions.Compiled)]
     private static partial Regex SemverRegex();
 
@@ -125,6 +127,7 @@ public sealed partial class UpdateServices
 
         try
         {
+            LastGithubError = null;
             var repo = _config.GithubRepo;
             using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repo}/releases/latest");
             req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
@@ -133,7 +136,14 @@ public sealed partial class UpdateServices
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ghToken.Trim());
 
             using var resp = await _http.SendAsync(req);
-            if (!resp.IsSuccessStatusCode) return null;
+            if (!resp.IsSuccessStatusCode)
+            {
+                int code = (int)resp.StatusCode;
+                LastGithubError = code is 404 or 401 or 403
+                    ? $"GitHub Releases retornou HTTP {code} para {repo}. Se o repositório for privado, torne-o público (ou configure GITHUB_TOKEN no host) para habilitar o auto-update."
+                    : $"Falha ao consultar GitHub Releases (HTTP {code}).";
+                return null;
+            }
 
             var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
             lock (_cacheLock)
@@ -144,8 +154,9 @@ public sealed partial class UpdateServices
                 return doc.RootElement.Clone();
             }
         }
-        catch
+        catch (Exception ex)
         {
+            LastGithubError = $"Erro de rede ao consultar GitHub Releases: {ex.Message}";
             return null;
         }
     }
@@ -217,6 +228,21 @@ public sealed partial class UpdateServices
 
         if (bestVersion is null)
         {
+            if (!string.IsNullOrWhiteSpace(LastGithubError))
+            {
+                return new
+                {
+                    success = false,
+                    currentVersion = normCurrent,
+                    latestVersion = string.IsNullOrEmpty(normCurrent) ? null : normCurrent,
+                    versionCode = VersionToCode(normCurrent),
+                    updateAvailable = false,
+                    source = "github_error",
+                    message = LastGithubError,
+                    checkedAt = DateTime.UtcNow.ToString("O")
+                };
+            }
+
             return new
             {
                 success = true,
