@@ -7,6 +7,8 @@ const axios = require("axios");
 const IDENTITY_FILE = path.join(__dirname, "..", "host-identity.json");
 const HEARTBEAT_INTERVAL_MS = 30 * 1000;
 const POLL_INTERVAL_MS = 3000;
+const DEFAULT_SUPABASE_URL = "https://kcsodwqmcadgxsfobhcw.supabase.co";
+const DEFAULT_SUPABASE_ANON_KEY = "sb_publishable_qGyfbpTYJ2hFyiYxI6I7XQ_Tb7JXR97";
 
 function detectTailscaleIp() {
   const nets = os.networkInterfaces();
@@ -80,8 +82,8 @@ function createHostPairingManager({
 
   function getEdgeFunctionUrl() {
     const cfg = typeof getConfig === "function" ? getConfig() : {};
-    const base = String(cfg.supabaseUrl || process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-    const anonKey = String(cfg.supabaseKey || process.env.SUPABASE_KEY || "").trim();
+    const base = String(cfg.supabaseUrl || process.env.SUPABASE_URL || DEFAULT_SUPABASE_URL).trim().replace(/\/+$/, "");
+    const anonKey = String(cfg.supabaseKey || process.env.SUPABASE_KEY || DEFAULT_SUPABASE_ANON_KEY).trim();
     if (!base) return null;
     return {
       url: `${base}/functions/v1/host-pairing`,

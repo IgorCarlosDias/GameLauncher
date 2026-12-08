@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorMessage, hasServerHost, onServerConfigChange } from "../api";
+import { errorMessage, getServerConfig, hasServerHost, onServerConfigChange } from "../api";
 import { haptic } from "../lib/haptics";
+import {
+  getActiveLinkedHost,
+  resolveHostTargetIp,
+  updateLinkedHostStatus,
+  upsertLinkedHost,
+} from "../lib/linkedHosts";
 import { syncLearnedWolConfig, triggerWakeOnLan } from "../lib/wol";
 import { useWebSocket, WS_STATE } from "./useWebSocket";
 
@@ -13,7 +19,7 @@ const WAKE_TIMEOUT_MS = 90_000;
  * status:          "checking"  | "online"     | "offline"
  * wakeState:       "idle" | "sending" | "waiting" | "success" | "error"
  */
-export function usePcStatus({ toast, onOnline, onMissingWolMac }) {
+export function usePcStatus({ profileKey = "local", toast, onOnline, onMissingWolMac }) {
   const { connectionState, subscribe, reconnect, probe } = useWebSocket();
 
   const [status, setStatus] = useState("checking");
@@ -39,15 +45,36 @@ export function usePcStatus({ toast, onOnline, onMissingWolMac }) {
     wakeStateRef.current = wakeState;
   }, [wakeState]);
 
-  const applyStatus = useCallback((next) => {
-    const prev = statusRef.current;
-    if (prev === next) return;
-    statusRef.current = next;
-    setStatus(next);
-    if (next === "online") {
-      onOnlineRef.current?.({ recovered: prev === "offline" });
-    }
-  }, []);
+  const applyStatus = useCallback(
+    (next) => {
+      const prev = statusRef.current;
+      if (prev === next) return;
+      statusRef.current = next;
+      setStatus(next);
+
+      // Atualiza apenas o status (online/offline) no cadastro persistente do perfil, sem remover o host
+      if (next === "online" || next === "offline") {
+        const activeHost = getActiveLinkedHost(profileKey);
+        const cfg = getServerConfig();
+        const matcher = activeHost
+          ? { id: activeHost.id }
+          : cfg.host
+            ? { lanIp: cfg.host, port: cfg.port }
+            : null;
+        if (matcher) {
+          updateLinkedHostStatus(profileKey, matcher, {
+            lastStatus: next,
+            ...(next === "online" ? { lastSeenAt: new Date().toISOString() } : {}),
+          });
+        }
+      }
+
+      if (next === "online") {
+        onOnlineRef.current?.({ recovered: prev === "offline" });
+      }
+    },
+    [profileKey]
+  );
 
   // Limpa metadados cacheados quando o IP/Host de destino é alterado pelo usuário
   useEffect(() => {
@@ -76,6 +103,24 @@ export function usePcStatus({ toast, onOnline, onMissingWolMac }) {
         syncLearnedWolConfig({
           mac: payload.macAddress,
           broadcastIp: payload.broadcastIp,
+        });
+      }
+      if (payload.serverIp || payload.macAddress || payload.hostname) {
+        const cfg = getServerConfig();
+        const activeHost = getActiveLinkedHost(profileKey);
+        upsertLinkedHost(profileKey, {
+          id: activeHost?.id,
+          hostname: payload.hostname || activeHost?.hostname,
+          lanIp: payload.serverIp || activeHost?.lanIp || cfg.host,
+          tailscaleIp: payload.tailscaleIp || activeHost?.tailscaleIp,
+          broadcastIp: payload.broadcastIp || activeHost?.broadcastIp,
+          port: String(payload.port || activeHost?.port || cfg.port || ""),
+          macAddress: payload.macAddress || activeHost?.macAddress,
+          lastStatus: statusRef.current === "online" ? "online" : activeHost?.lastStatus || "offline",
+          lastSeenAt:
+            statusRef.current === "online"
+              ? new Date().toISOString()
+              : activeHost?.lastSeenAt || "",
         });
       }
       if (payload.serverIp || payload.games !== undefined) {
@@ -108,7 +153,7 @@ export function usePcStatus({ toast, onOnline, onMissingWolMac }) {
       unsubHb();
       unsubPong();
     };
-  }, [subscribe, applyStatus]);
+  }, [subscribe, applyStatus, profileKey]);
 
   // Durante aguardo de Wake-on-LAN, acelera tentativas de reconexão do WebSocket
   // e exige resposta ao vivo posterior ao envio para evitar falso positivo em socket zumbi
@@ -152,7 +197,17 @@ export function usePcStatus({ toast, onOnline, onMissingWolMac }) {
     haptic.confirm();
     setWakeState("sending");
     try {
-      const result = await triggerWakeOnLan();
+      const activeHost = getActiveLinkedHost(profileKey);
+      const result = await triggerWakeOnLan(
+        activeHost
+          ? {
+              mac: activeHost.macAddress,
+              broadcastIp: activeHost.broadcastIp,
+              hostIp: resolveHostTargetIp(activeHost),
+              port: activeHost.wolPort || 9,
+            }
+          : null
+      );
       wakeSentAtRef.current = Date.now();
       setWakeState("waiting");
       toast.show(
@@ -176,7 +231,7 @@ export function usePcStatus({ toast, onOnline, onMissingWolMac }) {
       haptic.warn();
       toast.show(errorMessage(err, err?.message || "Falha ao enviar Wake-on-LAN"), "error");
     }
-  }, [toast, probe]);
+  }, [profileKey, toast, probe]);
 
   return {
     status,

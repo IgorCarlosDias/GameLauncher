@@ -1,27 +1,86 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
+  CheckCircle2,
   KeyRound,
   Loader2,
   LogOut,
   Menu,
   Monitor,
   Plus,
+  Power,
   Radar,
+  Radio,
   RefreshCw,
   Server,
+  Trash2,
   Wifi,
+  WifiOff,
 } from "lucide-react";
-import { DEFAULT_API_PORT, getServerConfig, setApiToken, setServerConfig } from "../../api";
+import { DEFAULT_API_PORT, getServerConfig } from "../../api";
 import { discoverLocalServers } from "../../lib/discovery";
 import { haptic } from "../../lib/haptics";
+import {
+  getLinkedHosts,
+  getProfileKey,
+  hydrateLinkedHosts,
+  removeLinkedHost,
+  resolveHostTargetIp,
+  selectLinkedHost,
+  syncCloudLinkedHosts,
+  syncLanDiscoveryHosts,
+  updateLinkedHostStatus,
+} from "../../lib/linkedHosts";
 import {
   claimPairingCode,
   isCloudAuthConfigured,
   isHostOnlineRecently,
   listLinkedHosts,
 } from "../../lib/supabaseCloud";
-import { syncLearnedWolConfig } from "../../lib/wol";
+import { triggerWakeOnLan } from "../../lib/wol";
 import "../../styles/host-menu.css";
+
+const HOST_PROBE_TIMEOUT_MS = 1800;
+const WOL_POLL_INTERVAL_MS = 2500;
+const WOL_WAIT_TIMEOUT_MS = 90_000;
+
+async function probeSingleHost(host) {
+  const candidates = [host.lanIp, host.tailscaleIp].filter(Boolean);
+  const port = String(host.port || DEFAULT_API_PORT);
+  const protocol = host.protocol === "https:" ? "https:" : "http:";
+
+  for (const ip of candidates) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), HOST_PROBE_TIMEOUT_MS);
+    try {
+      const res = await fetch(`${protocol}//${ip}:${port}/discover`, {
+        method: "GET",
+        mode: "cors",
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data && data.service === "gamelauncher") {
+          return {
+            online: true,
+            ip: data.ip || ip,
+            port: String(data.port || port),
+            hostname: data.hostname || host.hostname,
+            macAddress: data.wol?.mac || host.macAddress || "",
+            broadcastIp: data.wol?.broadcastIp || host.broadcastIp || "",
+            localSecret: data.localToken || host.localSecret || "",
+            appVersion: data.version || host.appVersion || "",
+          };
+        }
+      }
+    } catch {
+      // Host offline ou inacessível neste endereço
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { online: false };
+}
 
 export default function HostSelectorScreen({
   session,
@@ -29,35 +88,125 @@ export default function HostSelectorScreen({
   onOpenMenu,
   onLogout,
 }) {
-  const [linkedHosts, setLinkedHosts] = useState([]);
+  const profileKey = getProfileKey(session);
+
+  const [linkedHosts, setLinkedHosts] = useState(() => getLinkedHosts(profileKey));
   const [lanHosts, setLanHosts] = useState([]);
-  const [loadingCloud, setLoadingCloud] = useState(false);
+  const [loadingHosts, setLoadingHosts] = useState(false);
   const [scanningLan, setScanningLan] = useState(false);
 
   const [pairingCode, setPairingCode] = useState("");
   const [claiming, setClaiming] = useState(false);
   const [message, setMessage] = useState("");
-  const scanAbortRef = useRef(null);
+  const [feedbackTone, setFeedbackTone] = useState("error"); // "info" | "success" | "error"
+  const [wakeStates, setWakeStates] = useState({}); // { [hostId]: { state, detail } }
 
-  const loadCloudHosts = useCallback(async () => {
-    if (!isCloudAuthConfigured || !session) return;
-    setLoadingCloud(true);
-    try {
-      const hosts = await listLinkedHosts();
-      setLinkedHosts(hosts);
-    } catch {
-      // Silencioso: usuário ainda pode usar LAN
-    } finally {
-      setLoadingCloud(false);
+  const scanAbortRef = useRef(null);
+  const wakeTimersRef = useRef(new Map());
+
+  const clearWakeTimer = useCallback((hostId) => {
+    const entry = wakeTimersRef.current.get(hostId);
+    if (entry) {
+      clearInterval(entry.interval);
+      clearTimeout(entry.timeout);
+      wakeTimersRef.current.delete(hostId);
     }
-  }, [session]);
+  }, []);
+
+  useEffect(() => {
+    const timers = wakeTimersRef.current;
+    return () => {
+      scanAbortRef.current?.abort();
+      for (const entry of timers.values()) {
+        clearInterval(entry.interval);
+        clearTimeout(entry.timeout);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  // Re-hidrata ao trocar de perfil/sessão sem nunca apagar PCs salvos
+  useEffect(() => {
+    let active = true;
+    hydrateLinkedHosts(profileKey).then((hydrated) => {
+      if (active) setLinkedHosts(hydrated);
+    });
+    return () => {
+      active = false;
+    };
+  }, [profileKey]);
+
+  const probeAllLinkedHosts = useCallback(
+    async (hostsSnapshot) => {
+      if (!hostsSnapshot || hostsSnapshot.length === 0) return;
+      const results = await Promise.all(
+        hostsSnapshot.map(async (host) => ({
+          host,
+          probe: await probeSingleHost(host),
+        }))
+      );
+
+      let latest = getLinkedHosts(profileKey);
+      for (const { host, probe } of results) {
+        if (probe.online) {
+          latest = updateLinkedHostStatus(
+            profileKey,
+            { id: host.id },
+            {
+              lastStatus: "online",
+              lastSeenAt: new Date().toISOString(),
+              lanIp: probe.ip || host.lanIp,
+              port: probe.port || host.port,
+              hostname: probe.hostname || host.hostname,
+              macAddress: probe.macAddress || host.macAddress,
+              broadcastIp: probe.broadcastIp || host.broadcastIp,
+              localSecret: probe.localSecret || host.localSecret,
+              appVersion: probe.appVersion || host.appVersion,
+            }
+          );
+        } else {
+          // Mantém online se heartbeat recente na nuvem; senão marca como offline sem remover
+          const cloudRecent =
+            host.source === "cloud" && isHostOnlineRecently(host.lastSeenAt);
+          latest = updateLinkedHostStatus(
+            profileKey,
+            { id: host.id },
+            { lastStatus: cloudRecent ? "online" : "offline" }
+          );
+        }
+      }
+      setLinkedHosts(latest);
+    },
+    [profileKey]
+  );
+
+  const loadLinkedHosts = useCallback(async () => {
+    setLoadingHosts(true);
+    try {
+      let current = await hydrateLinkedHosts(profileKey);
+      setLinkedHosts(current);
+
+      if (isCloudAuthConfigured && session) {
+        try {
+          const cloudHosts = await listLinkedHosts();
+          current = syncCloudLinkedHosts(profileKey, cloudHosts, isHostOnlineRecently);
+          setLinkedHosts(current);
+        } catch {
+          // Falha na nuvem não apaga os PCs persistidos no perfil
+        }
+      }
+
+      await probeAllLinkedHosts(current);
+    } finally {
+      setLoadingHosts(false);
+    }
+  }, [profileKey, session, probeAllLinkedHosts]);
 
   const scanLanHosts = useCallback(async () => {
     scanAbortRef.current?.abort();
     const controller = new AbortController();
     scanAbortRef.current = controller;
     setScanningLan(true);
-    setMessage("");
     try {
       const cfg = getServerConfig();
       const found = await discoverLocalServers({
@@ -67,6 +216,10 @@ export default function HostSelectorScreen({
       });
       if (!controller.signal.aborted) {
         setLanHosts(found);
+        if (found.length > 0) {
+          const updated = syncLanDiscoveryHosts(profileKey, found);
+          setLinkedHosts(updated);
+        }
       }
     } finally {
       if (scanAbortRef.current === controller) {
@@ -74,56 +227,169 @@ export default function HostSelectorScreen({
       }
       setScanningLan(false);
     }
-  }, []);
+  }, [profileKey]);
 
   useEffect(() => {
-    loadCloudHosts();
+    loadLinkedHosts();
     scanLanHosts();
-    return () => {
-      scanAbortRef.current?.abort();
-    };
-  }, [loadCloudHosts, scanLanHosts]);
+  }, [loadLinkedHosts, scanLanHosts]);
 
-  function handlePickCloudHost(host) {
-    const targetIp = host?.lan_ip || host?.tailscale_ip;
-    if (!targetIp) {
-      setMessage("Este PC ainda não reportou seu IP. Ligue o PC e atualize a lista.");
+  function handlePickLinkedHost(host) {
+    const targetIp = resolveHostTargetIp(host);
+    if (!targetIp && !host.macAddress) {
+      setFeedbackTone("error");
+      setMessage("Este PC ainda não possui IP nem endereço MAC salvo.");
       return;
     }
     haptic.confirm();
-    setServerConfig({
-      protocol: "http:",
-      host: targetIp,
-      port: String(host.port || DEFAULT_API_PORT),
+    const selected = selectLinkedHost(profileKey, host);
+    setLinkedHosts(getLinkedHosts(profileKey));
+    onSelectHost?.({
+      id: selected.id,
+      hostname: selected.hostname,
+      ip: targetIp,
+      offline: selected.lastStatus !== "online",
     });
-    if (host.local_secret) {
-      setApiToken(host.local_secret, { remember: true });
-    }
-    if (host.mac_address) {
-      syncLearnedWolConfig({
-        mac: host.mac_address,
-        broadcastIp: host.broadcast_ip || "",
-        port: 9,
-      });
-    }
-    onSelectHost?.({ hostname: host.hostname, ip: targetIp });
   }
 
-  function handlePickLanHost(srv) {
-    if (!srv?.ip) return;
+  const handlePickLanHost = useCallback(
+    (srv) => {
+      if (!srv?.ip) return;
+      haptic.confirm();
+      const nowIso = new Date().toISOString();
+      const selected = selectLinkedHost(profileKey, {
+        hostname: srv.hostname || srv.ip,
+        lanIp: srv.ip,
+        port: String(srv.port || DEFAULT_API_PORT),
+        protocol: srv.protocol || "http:",
+        macAddress: srv.wol?.mac || "",
+        broadcastIp: srv.wol?.broadcastIp || "",
+        wolPort: srv.wol?.port || 9,
+        localSecret: srv.localToken || "",
+        appVersion: srv.version || "",
+        lastStatus: "online",
+        lastSeenAt: nowIso,
+        source: "lan",
+      });
+      setLinkedHosts(getLinkedHosts(profileKey));
+      onSelectHost?.({ id: selected.id, hostname: selected.hostname, ip: srv.ip });
+    },
+    [profileKey, onSelectHost]
+  );
+
+  async function handleWakeLinkedHost(e, host) {
+    e.stopPropagation();
+    const currentWake = wakeStates[host.id]?.state;
+    if (currentWake === "sending" || currentWake === "waiting") return;
+
+    if (!host.macAddress) {
+      haptic.warn();
+      setFeedbackTone("error");
+      setMessage(
+        `O PC "${host.hostname}" ainda não tem endereço MAC salvo. Conecte-se a ele ligado uma vez para salvar automaticamente.`
+      );
+      return;
+    }
+
+    clearWakeTimer(host.id);
     haptic.confirm();
-    setServerConfig({
-      protocol: srv.protocol || "http:",
-      host: srv.ip,
-      port: String(srv.port || DEFAULT_API_PORT),
-    });
-    if (srv.localToken) {
-      setApiToken(srv.localToken, { remember: true });
+    setMessage("");
+    setWakeStates((prev) => ({
+      ...prev,
+      [host.id]: { state: "sending", detail: "Enviando pacote WoL..." },
+    }));
+
+    try {
+      const targetIp = resolveHostTargetIp(host);
+      const res = await triggerWakeOnLan({
+        mac: host.macAddress,
+        broadcastIp: host.broadcastIp || "",
+        hostIp: targetIp,
+        port: host.wolPort || 9,
+      });
+
+      setFeedbackTone("info");
+      setMessage(
+        res?.mode === "native_udp"
+          ? `Pacote Wake-on-LAN enviado para ${host.hostname} (${res.mac}). Aguardando o PC iniciar...`
+          : `Comando Wake-on-LAN enviado para ${host.hostname}. Aguardando o PC iniciar...`
+      );
+
+      setWakeStates((prev) => ({
+        ...prev,
+        [host.id]: { state: "waiting", detail: "Aguardando iniciar..." },
+      }));
+
+      const checkBoot = async () => {
+        const probe = await probeSingleHost(host);
+        if (probe.online) {
+          clearWakeTimer(host.id);
+          const updated = updateLinkedHostStatus(
+            profileKey,
+            { id: host.id },
+            {
+              lastStatus: "online",
+              lastSeenAt: new Date().toISOString(),
+              lanIp: probe.ip || host.lanIp,
+              port: probe.port || host.port,
+              macAddress: probe.macAddress || host.macAddress,
+              broadcastIp: probe.broadcastIp || host.broadcastIp,
+            }
+          );
+          setLinkedHosts(updated);
+          haptic.success();
+          setFeedbackTone("success");
+          setMessage(`${host.hostname} iniciou e já está online!`);
+          setWakeStates((prev) => ({
+            ...prev,
+            [host.id]: { state: "success", detail: "Online!" },
+          }));
+          setTimeout(() => {
+            setWakeStates((prev) => {
+              const next = { ...prev };
+              delete next[host.id];
+              return next;
+            });
+          }, 3000);
+        }
+      };
+
+      const interval = setInterval(() => {
+        if (!document.hidden) checkBoot();
+      }, WOL_POLL_INTERVAL_MS);
+
+      const timeout = setTimeout(() => {
+        clearWakeTimer(host.id);
+        setFeedbackTone("error");
+        setMessage(
+          `${host.hostname} não respondeu após o pacote WoL. Verifique o Wake-on-LAN na BIOS/Windows e a rede local.`
+        );
+        setWakeStates((prev) => ({
+          ...prev,
+          [host.id]: { state: "error", detail: "Sem resposta" },
+        }));
+      }, WOL_WAIT_TIMEOUT_MS);
+
+      wakeTimersRef.current.set(host.id, { interval, timeout });
+    } catch (err) {
+      haptic.warn();
+      setFeedbackTone("error");
+      setMessage(err?.message || `Falha ao enviar Wake-on-LAN para ${host.hostname}.`);
+      setWakeStates((prev) => ({
+        ...prev,
+        [host.id]: { state: "error", detail: "Falhou" },
+      }));
     }
-    if (srv.wol?.mac) {
-      syncLearnedWolConfig(srv.wol);
-    }
-    onSelectHost?.({ hostname: srv.hostname, ip: srv.ip });
+  }
+
+  function handleRemoveHost(e, host) {
+    e.stopPropagation();
+    haptic.tap();
+    clearWakeTimer(host.id);
+    const updated = removeLinkedHost(profileKey, host.id);
+    setLinkedHosts(updated);
+    setFeedbackTone("info");
+    setMessage(`"${host.hostname}" removido da lista local deste dispositivo.`);
   }
 
   async function handleClaim(e) {
@@ -134,9 +400,12 @@ export default function HostSelectorScreen({
     try {
       await claimPairingCode(pairingCode);
       setPairingCode("");
-      await loadCloudHosts();
+      await loadLinkedHosts();
+      setFeedbackTone("success");
+      setMessage("PC vinculado com sucesso ao seu perfil!");
     } catch (err) {
       haptic.warn();
+      setFeedbackTone("error");
       setMessage(err?.message || "Código inválido ou expirado.");
     } finally {
       setClaiming(false);
@@ -186,58 +455,144 @@ export default function HostSelectorScreen({
       <main className="host-selector-body">
         <div className="host-selector-intro">
           <h1>Escolha sua máquina</h1>
-          <p>Selecione qual computador deseja controlar e jogar agora.</p>
+          <p>
+            Seus PCs vinculados permanecem salvos mesmo desligados para ligar via Wake-on-LAN.
+          </p>
         </div>
 
-        {/* Lista de PCs vinculados na nuvem */}
-        {session && (
-          <section className="host-section">
-            <div className="host-section__head">
-              <span>PCs Vinculados</span>
-              <button
-                type="button"
-                className="host-refresh-btn"
-                onClick={loadCloudHosts}
-                disabled={loadingCloud}
-              >
-                <RefreshCw size={14} className={loadingCloud ? "spin" : ""} />
-                <span>Atualizar</span>
-              </button>
-            </div>
+        {/* Lista persistente de PCs Vinculados (Nuvem + Perfil Local) */}
+        <section className="host-section">
+          <div className="host-section__head">
+            <span>PCs Vinculados</span>
+            <button
+              type="button"
+              className="host-refresh-btn"
+              onClick={loadLinkedHosts}
+              disabled={loadingHosts}
+            >
+              <RefreshCw size={14} className={loadingHosts ? "spin" : ""} />
+              <span>Atualizar</span>
+            </button>
+          </div>
 
-            {linkedHosts.length > 0 ? (
-              <div className="host-cards">
-                {linkedHosts.map((host) => {
-                  const online = isHostOnlineRecently(host.last_seen_at);
-                  return (
+          {linkedHosts.length > 0 ? (
+            <div className="host-cards">
+              {linkedHosts.map((host) => {
+                const online = host.lastStatus === "online";
+                const wakeInfo = wakeStates[host.id];
+                const isWaking =
+                  wakeInfo?.state === "sending" || wakeInfo?.state === "waiting";
+                const primaryAddr = host.lanIp || host.tailscaleIp || "Sem IP";
+                const portSuffix =
+                  host.port && String(host.port) !== String(DEFAULT_API_PORT)
+                    ? `:${host.port}`
+                    : "";
+                const secondaryNet =
+                  host.lanIp && host.tailscaleIp && host.lanIp !== host.tailscaleIp
+                    ? ` · Tailscale ${host.tailscaleIp}`
+                    : "";
+
+                return (
+                  <div
+                    key={host.id}
+                    className={`host-card-wrap${online ? " is-online" : " is-offline"}`}
+                  >
                     <button
-                      key={host.id}
                       type="button"
-                      className={`host-card${online ? " is-online" : ""}`}
-                      onClick={() => handlePickCloudHost(host)}
+                      className={`host-card${online ? " is-online" : " is-offline"}`}
+                      onClick={() => handlePickLinkedHost(host)}
                     >
-                      <div className="host-card__icon">
+                      <div className={`host-card__icon${online ? "" : " is-offline"}`}>
                         <Monitor size={22} />
                       </div>
                       <div className="host-card__info">
                         <strong>{host.hostname}</strong>
-                        <span>{host.lan_ip || host.tailscale_ip || "Sem IP"}</span>
+                        <span>
+                          {primaryAddr}
+                          {portSuffix}
+                          {secondaryNet}
+                        </span>
+                        {host.macAddress && (
+                          <span className="host-card__mac">MAC {host.macAddress}</span>
+                        )}
                       </div>
-                      <span className={`host-badge${online ? " is-online" : ""}`}>
-                        {online ? "Online" : "Offline"}
+                      <span
+                        className={`host-badge${
+                          online
+                            ? " is-online"
+                            : isWaking
+                              ? " is-waking"
+                              : " is-offline"
+                        }`}
+                      >
+                        {online ? (
+                          <>
+                            <Wifi size={12} /> Online
+                          </>
+                        ) : isWaking ? (
+                          <>
+                            <Radio size={12} className="spin" /> {wakeInfo.detail}
+                          </>
+                        ) : (
+                          <>
+                            <WifiOff size={12} /> Desligado
+                          </>
+                        )}
                       </span>
                     </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="host-empty">
-                {loadingCloud
-                  ? "Carregando seus computadores..."
-                  : "Nenhum PC vinculado ainda. Use o código de 6 dígitos abaixo ou detecte na rede local."}
-              </p>
-            )}
 
+                    {!online && (
+                      <div className="host-card__actions">
+                        <button
+                          type="button"
+                          className={`host-wol-btn${isWaking ? " is-waking" : ""}`}
+                          onClick={(e) => handleWakeLinkedHost(e, host)}
+                          disabled={isWaking || !host.macAddress}
+                          title={
+                            host.macAddress
+                              ? `Enviar Magic Packet para ${host.macAddress}`
+                              : "Conecte uma vez com o PC ligado para memorizar o MAC"
+                          }
+                        >
+                          {wakeInfo?.state === "sending" ? (
+                            <Loader2 size={14} className="spin" />
+                          ) : wakeInfo?.state === "waiting" ? (
+                            <Radio size={14} />
+                          ) : wakeInfo?.state === "success" ? (
+                            <CheckCircle2 size={14} />
+                          ) : (
+                            <Power size={14} />
+                          )}
+                          <span>
+                            {wakeInfo?.detail ||
+                              (host.macAddress ? "Ligar PC (WoL)" : "MAC não salvo")}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className="host-remove-btn"
+                          onClick={(e) => handleRemoveHost(e, host)}
+                          aria-label={`Remover ${host.hostname}`}
+                          title="Remover PC da lista"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="host-empty">
+              {loadingHosts
+                ? "Carregando seus computadores..."
+                : "Nenhum PC vinculado ainda. Use o código de 6 dígitos abaixo ou selecione uma máquina na rede local para salvá-la."}
+            </p>
+          )}
+
+          {session && (
             <form className="host-pairing-form" onSubmit={handleClaim}>
               <label htmlFor="host-pair-code">
                 <KeyRound size={13} />
@@ -263,8 +618,8 @@ export default function HostSelectorScreen({
                 </button>
               </div>
             </form>
-          </section>
-        )}
+          )}
+        </section>
 
         {/* Lista de PCs encontrados na Rede Local (LAN) */}
         <section className="host-section">
@@ -313,7 +668,10 @@ export default function HostSelectorScreen({
         </section>
 
         {message && (
-          <div className="login-error" role="alert">
+          <div
+            className={`host-feedback host-feedback--${feedbackTone}`}
+            role={feedbackTone === "error" ? "alert" : "status"}
+          >
             {message}
           </div>
         )}

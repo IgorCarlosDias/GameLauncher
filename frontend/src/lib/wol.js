@@ -100,9 +100,16 @@ export function syncLearnedWolConfig({ mac, broadcastIp = "" } = {}) {
  * Dispara o pacote Wake-on-LAN:
  * - No APK Android: envia UDP Broadcast direto pela placa Wi-Fi nativa do celular (funciona com o PC 100% desligado).
  * - Na Web: aciona o endpoint HTTP / relay configurado.
+ * Aceita `targetOverride` ({ mac, broadcastIp, hostIp, port }) para acordar qualquer PC vinculado diretamente.
  */
-export async function triggerWakeOnLan() {
-  const wolCfg = getWolConfig();
+export async function triggerWakeOnLan(targetOverride = null) {
+  const storedCfg = getWolConfig();
+  const overrideMac = targetOverride?.mac ? normalizeMac(targetOverride.mac) : "";
+  const wolCfg = {
+    mac: overrideMac || storedCfg.mac,
+    broadcastIp: String(targetOverride?.broadcastIp ?? storedCfg.broadcastIp ?? "").trim(),
+    port: Number(targetOverride?.port) || storedCfg.port || 9,
+  };
 
   if (isNativeApp()) {
     if (!wolCfg.mac) {
@@ -114,10 +121,11 @@ export async function triggerWakeOnLan() {
     }
 
     const serverCfg = getServerConfig();
+    const targetHostIp = String(targetOverride?.hostIp || serverCfg.host || "").trim();
     const res = await NativeWol.sendMagicPacket({
       mac: wolCfg.mac,
       broadcastIp: wolCfg.broadcastIp || "",
-      hostIp: serverCfg.host || "",
+      hostIp: targetHostIp,
       port: wolCfg.port || 9,
     });
 

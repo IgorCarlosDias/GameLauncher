@@ -11,7 +11,7 @@ import {
   Wifi,
   X,
 } from "lucide-react";
-import { DEFAULT_API_PORT, getServerConfig, setApiToken, setServerConfig } from "../../api";
+import { DEFAULT_API_PORT, getServerConfig } from "../../api";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { discoverLocalServers } from "../../lib/discovery";
 import { haptic } from "../../lib/haptics";
@@ -25,7 +25,13 @@ import {
   signInWithSteam,
   signOutCloud,
 } from "../../lib/supabaseCloud";
-import { syncLearnedWolConfig } from "../../lib/wol";
+import {
+  getLinkedHosts,
+  getProfileKey,
+  resolveHostTargetIp,
+  selectLinkedHost,
+  syncCloudLinkedHosts,
+} from "../../lib/linkedHosts";
 
 /**
  * Modal de conta e conexão automática com o PC Host.
@@ -55,30 +61,20 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
 
   const connectToCloudHost = useCallback(
     (host) => {
-      const targetIp = host?.lan_ip || host?.tailscale_ip;
+      const targetIp = resolveHostTargetIp(host);
       if (!targetIp) {
         setStatusMessage("Este PC ainda não reportou seu IP. Verifique se ele está ligado.");
         return;
       }
       haptic.confirm();
-      setServerConfig({
-        protocol: "http:",
-        host: targetIp,
-        port: String(host.port || DEFAULT_API_PORT),
+      const profileKey = getProfileKey(session);
+      const selected = selectLinkedHost(profileKey, {
+        ...host,
+        source: host.source || "cloud",
       });
-      if (host.local_secret) {
-        setApiToken(host.local_secret, { remember: true });
-      }
-      if (host.mac_address) {
-        syncLearnedWolConfig({
-          mac: host.mac_address,
-          broadcastIp: host.broadcast_ip || "",
-          port: 9,
-        });
-      }
-      onAuthenticated?.({ token: host.local_secret || "" });
+      onAuthenticated?.({ token: selected?.localSecret || host.local_secret || "" });
     },
-    [onAuthenticated]
+    [onAuthenticated, session]
   );
 
   const connectToLanServer = useCallback(
@@ -87,21 +83,24 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
       if (!silent) {
         haptic.confirm();
       }
-      setServerConfig({
-        protocol: srv.protocol || "http:",
-        host: srv.ip,
+      const profileKey = getProfileKey(session);
+      selectLinkedHost(profileKey, {
+        hostname: srv.hostname || srv.ip,
+        lanIp: srv.ip,
         port: String(srv.port || DEFAULT_API_PORT),
+        protocol: srv.protocol || "http:",
+        macAddress: srv.wol?.mac || "",
+        broadcastIp: srv.wol?.broadcastIp || "",
+        wolPort: srv.wol?.port || 9,
+        localSecret: srv.localToken || "",
+        appVersion: srv.version || "",
+        lastStatus: "online",
+        lastSeenAt: new Date().toISOString(),
+        source: "lan",
       });
-      const token = srv.localToken || "";
-      if (token) {
-        setApiToken(token, { remember: true });
-      }
-      if (srv.wol?.mac) {
-        syncLearnedWolConfig(srv.wol);
-      }
-      onAuthenticated?.({ token });
+      onAuthenticated?.({ token: srv.localToken || "" });
     },
-    [onAuthenticated]
+    [onAuthenticated, session]
   );
 
   const refreshCloudState = useCallback(async () => {
@@ -110,13 +109,22 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
     try {
       const currentSession = await getCloudSession();
       setSession(currentSession);
+      const profileKey = getProfileKey(currentSession);
       if (currentSession) {
-        const hosts = await listLinkedHosts();
-        setLinkedHosts(hosts);
-        return { session: currentSession, hosts };
+        try {
+          const hosts = await listLinkedHosts();
+          const merged = syncCloudLinkedHosts(profileKey, hosts, isHostOnlineRecently);
+          setLinkedHosts(merged);
+          return { session: currentSession, hosts: merged };
+        } catch (err) {
+          // Mantém os PCs já salvos no perfil mesmo se a consulta na nuvem falhar
+          const cached = getLinkedHosts(profileKey);
+          setLinkedHosts(cached);
+          throw err;
+        }
       }
-      setLinkedHosts([]);
-      return { session: null, hosts: [] };
+      setLinkedHosts(getLinkedHosts("local"));
+      return { session: null, hosts: getLinkedHosts("local") };
     } catch (err) {
       const msg = String(err?.message || "");
       if (msg.toLowerCase().includes("failed to fetch")) {
@@ -320,7 +328,9 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
               {linkedHosts.length > 0 && (
                 <div className="auth-field-block" style={{ gap: "0.45rem" }}>
                   {linkedHosts.map((host) => {
-                    const online = isHostOnlineRecently(host.last_seen_at);
+                    const online =
+                      host.lastStatus === "online" ||
+                      isHostOnlineRecently(host.lastSeenAt || host.last_seen_at);
                     return (
                       <button
                         key={host.id}

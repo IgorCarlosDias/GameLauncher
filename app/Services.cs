@@ -269,11 +269,23 @@ namespace GameLauncher
             }
             else
             {
-                string nodeVer = RunCommandCapture("node -v");
-                if (!string.IsNullOrEmpty(nodeVer) && (nodeVer.StartsWith("v") || char.IsDigit(nodeVer[0])))
+                string nodeExe = FindNodeExecutable();
+                if (!string.IsNullOrEmpty(nodeExe))
                 {
+                    EnsureDirInPath(Path.GetDirectoryName(nodeExe));
+                    string nodeVer = RunExeCapture(nodeExe, "-v");
                     st.HasNode = true;
-                    st.NodeVersion = nodeVer.Trim();
+                    st.NodeVersion = !string.IsNullOrEmpty(nodeVer) ? nodeVer.Trim() : "instalado";
+                }
+                else
+                {
+                    RefreshProcessPath();
+                    string nodeVer = RunCommandCapture("node -v");
+                    if (!string.IsNullOrEmpty(nodeVer) && (nodeVer.StartsWith("v") || char.IsDigit(nodeVer[0])))
+                    {
+                        st.HasNode = true;
+                        st.NodeVersion = nodeVer.Trim();
+                    }
                 }
             }
 
@@ -282,6 +294,19 @@ namespace GameLauncher
             {
                 st.HasNpm = true;
                 st.NpmVersion = (npmVer.StartsWith("v") ? "" : "v") + npmVer.Trim();
+            }
+            else if (st.HasNode)
+            {
+                string nodeExe = FindNodeExecutable();
+                if (!string.IsNullOrEmpty(nodeExe))
+                {
+                    string npmCmd = Path.Combine(Path.GetDirectoryName(nodeExe), "npm.cmd");
+                    if (File.Exists(npmCmd))
+                    {
+                        st.HasNpm = true;
+                        st.NpmVersion = "instalado";
+                    }
+                }
             }
 
             bool isBundledInstall =
@@ -380,6 +405,67 @@ namespace GameLauncher
 
             if (onOutput != null) onOutput("Aviso: Algumas dependências podem não ter sido instaladas.");
             return false;
+        }
+
+        private static string FindNodeExecutable()
+        {
+            string[] candidates =
+            {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "node.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "nodejs", "node.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "nodejs", "node.exe"),
+                @"C:\Program Files\nodejs\node.exe",
+                @"C:\Program Files (x86)\nodejs\node.exe"
+            };
+            foreach (string c in candidates)
+            {
+                if (!string.IsNullOrEmpty(c) && File.Exists(c)) return c;
+            }
+            string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+            foreach (string dir in pathEnv.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                try
+                {
+                    string full = Path.Combine(dir.Trim(), "node.exe");
+                    if (File.Exists(full)) return full;
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        private static void EnsureDirInPath(string dir)
+        {
+            if (string.IsNullOrEmpty(dir)) return;
+            string current = Environment.GetEnvironmentVariable("PATH") ?? "";
+            if (current.IndexOf(dir, StringComparison.OrdinalIgnoreCase) < 0)
+                Environment.SetEnvironmentVariable("PATH", dir + ";" + current);
+        }
+
+        private static string RunExeCapture(string exePath, string args)
+        {
+            try
+            {
+                var info = new ProcessStartInfo
+                {
+                    FileName = exePath,
+                    Arguments = args,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                };
+                using (Process process = Process.Start(info))
+                {
+                    string output = process.StandardOutput.ReadToEnd();
+                    process.WaitForExit(4000);
+                    return process.HasExited && process.ExitCode == 0 ? output.Trim() : null;
+                }
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private static string RunCommandCapture(string command)

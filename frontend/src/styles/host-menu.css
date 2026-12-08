@@ -183,10 +183,130 @@
   font-weight: 600;
   background: rgba(148, 163, 184, 0.15);
   color: #94a3b8;
+  flex-shrink: 0;
 }
 
 .host-badge.is-online {
   background: rgba(34, 197, 94, 0.16);
+  color: #86efac;
+}
+
+.host-badge.is-offline {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+}
+
+.host-badge.is-waking {
+  background: rgba(99, 102, 241, 0.2);
+  color: #c7d2fe;
+}
+
+.host-card-wrap {
+  display: flex;
+  flex-direction: column;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(2, 6, 23, 0.55);
+  overflow: hidden;
+}
+
+.host-card-wrap.is-online {
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+.host-card-wrap.is-offline {
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+.host-card-wrap .host-card {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.host-card__icon.is-offline {
+  background: rgba(148, 163, 184, 0.12);
+  color: #94a3b8;
+}
+
+.host-card__mac {
+  font-size: 0.7rem !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #64748b !important;
+  margin-top: 0.12rem;
+}
+
+.host-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.85rem 0.75rem;
+}
+
+.host-wol-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.52rem 0.8rem;
+  border-radius: 10px;
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  background: rgba(16, 185, 129, 0.15);
+  color: #6ee7b7;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.host-wol-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.host-wol-btn.is-waking {
+  border-color: rgba(99, 102, 241, 0.45);
+  background: rgba(99, 102, 241, 0.18);
+  color: #c7d2fe;
+}
+
+.host-remove-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(239, 68, 68, 0.22);
+  background: rgba(239, 68, 68, 0.08);
+  color: #fca5a5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.host-feedback {
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.host-feedback--error {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+}
+
+.host-feedback--info {
+  background: rgba(99, 102, 241, 0.15);
+  border: 1px solid rgba(99, 102, 241, 0.35);
+  color: #c7d2fe;
+}
+
+.host-feedback--success {
+  background: rgba(34, 197, 94, 0.14);
+  border: 1px solid rgba(34, 197, 94, 0.35);
   color: #86efac;
 }
 

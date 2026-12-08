@@ -49,6 +49,7 @@ import {
 } from "./api";
 import { formatPlayTimeDetailed } from "./lib/format";
 import { haptic } from "./lib/haptics";
+import { getProfileKey } from "./lib/linkedHosts";
 import {
   consumeOAuthReturnIntent,
   getCloudSession,
@@ -131,7 +132,9 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
   const library = useGameLibrary({ toast });
 
   // 3. Status do PC & Wake-on-LAN
+  const profileKey = getProfileKey(cloudSession);
   const pcStatus = usePcStatus({
+    profileKey,
     toast,
     onOnline: ({ recovered }) => {
       if (recovered) {

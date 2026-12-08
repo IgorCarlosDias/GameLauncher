@@ -44,7 +44,7 @@ namespace GameLauncher
 
         private TitleBar titleBar;
         private StatusCard card;
-        private FlatButton btnStart, btnBrowser, btnStop, btnFirewall, btnAutoStart, btnSettings;
+        private FlatButton btnStart, btnBrowser, btnStop, btnPair, btnFirewall, btnAutoStart, btnSettings;
         private ToggleSwitch swTray;
         private LogFeed log;
         private NotifyIcon tray;
@@ -107,7 +107,7 @@ namespace GameLauncher
             using (var sep = new Pen(Theme.BorderSubtle))
             {
                 g.DrawLine(sep, 0, Theme.Px(40), Width, Theme.Px(40));
-                g.DrawLine(sep, Theme.Px(22), Theme.Px(358), Theme.Px(458), Theme.Px(358));
+                g.DrawLine(sep, Theme.Px(22), Theme.Px(404), Theme.Px(458), Theme.Px(404));
             }
 
             if (!Native.IsWin11)
@@ -165,7 +165,7 @@ namespace GameLauncher
             BackColor = Theme.Bg;
             DoubleBuffered = true;
             Text = "GameLauncher";
-            ClientSize = new Size(Theme.Px(480), Theme.Px(580));
+            ClientSize = new Size(Theme.Px(480), Theme.Px(626));
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { Icon = SystemIcons.Application; }
 
             titleBar = new TitleBar { Subtitle = "Dashboard", Bounds = Theme.Area(0, 0, 480, 40) };
@@ -179,27 +179,31 @@ namespace GameLauncher
             btnBrowser = new FlatButton("Abrir no Navegador", ButtonKind.Secondary, IconGlyph.External) { Bounds = Theme.Area(22, 258, 214, 40) };
             btnStop = new FlatButton("Parar Servidor", ButtonKind.DangerOutline, IconGlyph.Stop) { Bounds = Theme.Area(244, 258, 214, 40) };
 
-            btnFirewall = new FlatButton("Firewall", ButtonKind.Utility, IconGlyph.Shield) { Bounds = Theme.Area(22, 312, 140, 30), Font = Theme.SmallBold };
-            btnAutoStart = new FlatButton("Auto-Start", ButtonKind.Utility) { Bounds = Theme.Area(170, 312, 140, 30), Font = Theme.SmallBold, DotColor = Theme.Faint };
-            btnSettings = new FlatButton("Configurações", ButtonKind.Utility, IconGlyph.Sliders) { Bounds = Theme.Area(318, 312, 140, 30), Font = Theme.SmallBold };
+            btnPair = new FlatButton("Vincular Celular (Código 6 dígitos)", ButtonKind.Secondary) { Bounds = Theme.Area(22, 308, 436, 36), Font = Theme.SmallBold };
 
-            swTray = new ToggleSwitch { Text = "Minimizar para a bandeja", Checked = true, Bounds = Theme.Area(22, 370, 436, 24) };
-            log = new LogFeed { Bounds = Theme.Area(22, 406, 436, 154) };
+            btnFirewall = new FlatButton("Firewall", ButtonKind.Utility, IconGlyph.Shield) { Bounds = Theme.Area(22, 356, 140, 30), Font = Theme.SmallBold };
+            btnAutoStart = new FlatButton("Auto-Start", ButtonKind.Utility) { Bounds = Theme.Area(170, 356, 140, 30), Font = Theme.SmallBold, DotColor = Theme.Faint };
+            btnSettings = new FlatButton("Configurações", ButtonKind.Utility, IconGlyph.Sliders) { Bounds = Theme.Area(318, 356, 140, 30), Font = Theme.SmallBold };
+
+            swTray = new ToggleSwitch { Text = "Minimizar para a bandeja", Checked = true, Bounds = Theme.Area(22, 416, 436, 24) };
+            log = new LogFeed { Bounds = Theme.Area(22, 452, 436, 154) };
 
             btnStart.Click += async (s, e) => await StartAsync((ModifierKeys & Keys.Shift) == 0);
             btnBrowser.Click += delegate { OpenBrowser(); };
             btnStop.Click += async (s, e) => await StopAsync();
+            btnPair.Click += delegate { OpenPairingDialog(); };
             btnFirewall.Click += async (s, e) => await FirewallAsync();
             btnAutoStart.Click += async (s, e) => await ToggleAutoStartAsync();
             btnSettings.Click += delegate { OpenSettings(); };
 
             var tips = new ToolTip();
             tips.SetToolTip(btnStart, "Inicia em segundo plano (segure Shift para abrir com console)");
+            tips.SetToolTip(btnPair, "Gera o código de 6 dígitos para parear o app Android com este PC");
             tips.SetToolTip(btnFirewall, "Libera as portas atuais para rede local e Tailscale");
             tips.SetToolTip(btnAutoStart, "Alterna inicialização automática silenciosa com o Windows");
             tips.SetToolTip(btnSettings, "Configurar portas, pasta de jogos e chaves de API");
 
-            Controls.AddRange(new Control[] { titleBar, card, btnStart, btnBrowser, btnStop, btnFirewall, btnAutoStart, btnSettings, swTray, log });
+            Controls.AddRange(new Control[] { titleBar, card, btnStart, btnBrowser, btnStop, btnPair, btnFirewall, btnAutoStart, btnSettings, swTray, log });
         }
 
         private void BuildTray()
@@ -212,7 +216,7 @@ namespace GameLauncher
             menu.Items.Add("Iniciar com console", null, async (s, e) => await StartAsync(false));
             menu.Items.Add("Parar servidor", null, async (s, e) => await StopAsync());
             menu.Items.Add("Abrir no navegador", null, delegate { OpenBrowser(); });
-            menu.Items.Add("Vincular Celular (Código 6 dígitos)", null, async (s, e) => await PairPhoneAsync());
+            menu.Items.Add("Vincular Celular (Código 6 dígitos)", null, delegate { ShowPanel(); OpenPairingDialog(); });
             menu.Items.Add("Configurações", null, delegate { ShowPanel(); OpenSettings(); });
             menu.Items.Add("Diagnóstico de ambiente", null, delegate { ShowPanel(); OpenSettings(2); });
             menu.Items.Add(new ToolStripSeparator());
@@ -223,59 +227,13 @@ namespace GameLauncher
             tray.DoubleClick += delegate { ShowPanel(); };
         }
 
-        private async System.Threading.Tasks.Task PairPhoneAsync()
+        private void OpenPairingDialog()
         {
-            try
+            using (var dialog = new PairingDialog(server))
             {
-                int port = 3060;
-                string url = "http://127.0.0.1:" + port + "/host/pairing/start";
-                string json = await System.Threading.Tasks.Task.Run(() =>
-                {
-                    using (var wc = new System.Net.WebClient())
-                    {
-                        wc.Encoding = System.Text.Encoding.UTF8;
-                        wc.Headers[System.Net.HttpRequestHeader.ContentType] = "application/json";
-                        return wc.UploadString(url, "POST", "{}");
-                    }
-                });
-
-                var codeMatch = System.Text.RegularExpressions.Regex.Match(json, "\"formattedCode\"\\s*:\\s*\"([^\"]+)\"");
-                if (!codeMatch.Success)
-                {
-                    codeMatch = System.Text.RegularExpressions.Regex.Match(json, "\"code\"\\s*:\\s*\"([^\"]+)\"");
-                }
-
-                if (codeMatch.Success)
-                {
-                    string code = codeMatch.Groups[1].Value;
-                    MessageBox.Show(
-                        "Digite este código de 6 dígitos no aplicativo GameLauncher (no celular):\n\n" +
-                        "        " + code + "\n\n" +
-                        "PC: " + Environment.MachineName + "\n" +
-                        "Válido por 10 minutos.",
-                        "Vincular Celular — GameLauncher",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Information
-                    );
-                }
-                else
-                {
-                    MessageBox.Show(
-                        "Não foi possível gerar o código de pareamento.\nResposta: " + json,
-                        "GameLauncher",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning
-                    );
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(
-                    "Certifique-se de que o servidor está iniciado e o SUPABASE_URL está configurado.\n\nDetalhes: " + ex.Message,
-                    "Vincular Celular — GameLauncher",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning
-                );
+                dialog.ShowDialog(this);
+                if (dialog.PairedChanged)
+                    Log("Status de pareamento do PC atualizado.", LogLevel.Ok);
             }
         }
 
@@ -339,7 +297,7 @@ namespace GameLauncher
         private void SetBusy(bool value)
         {
             busy = value;
-            btnStart.Enabled = btnStop.Enabled = btnFirewall.Enabled = btnAutoStart.Enabled = btnSettings.Enabled = !value;
+            btnStart.Enabled = btnStop.Enabled = btnPair.Enabled = btnFirewall.Enabled = btnAutoStart.Enabled = btnSettings.Enabled = !value;
         }
 
         private async Task<bool> WaitForStateAsync(bool online, int seconds)
