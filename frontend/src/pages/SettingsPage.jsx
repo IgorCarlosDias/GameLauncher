@@ -157,17 +157,21 @@ export default function SettingsPage({
     setLoading(true);
     try {
       const res = await axios.get(`${api}/settings`);
-      if (res.data?.success) {
+      if (res.data) {
         const env = res.data.env || {};
         const auto = res.data.automation || {};
         const steam = res.data.steam || {};
+        const savedUploadFolder =
+          res.data.uploadFolder !== undefined
+            ? res.data.uploadFolder
+            : auto.uploadFolder || "";
 
         setForm({
-          serverIp: env.serverIp || "",
-          targetMac: env.targetMac || "",
-          port: env.port || 3060,
-          frontendPort: env.frontendPort || 8060,
-          gameFolder: env.gameFolder || "",
+          serverIp: res.data.serverIp || env.serverIp || "",
+          targetMac: res.data.wolMac || env.targetMac || "",
+          port: res.data.port || env.port || 3060,
+          frontendPort: res.data.frontendPort || env.frontendPort || 8060,
+          gameFolder: res.data.gameFolder || env.gameFolder || "",
           steamApiKey: env.steamApiKey || "",
           steamUserId: env.steamUserId || steam.steamUserId || "",
           steamGridDbKey: env.steamGridDbKey || "",
@@ -185,8 +189,8 @@ export default function SettingsPage({
           volumeStep: Number(auto.volumeStep) || 3,
           autoBackupSaves:
             auto.autoBackupSaves !== undefined ? Boolean(auto.autoBackupSaves) : true,
-          maxSaveBackupsPerGame: Number(auto.maxSaveBackupsPerGame) || 5,
-          uploadFolder: auto.uploadFolder || "",
+          maxSaveBackupsPerGame: Number(auto.maxSaveBackupsPerGame) || 2,
+          uploadFolder: savedUploadFolder || "",
         });
 
         if (res.data.wol?.mac) {
@@ -201,29 +205,46 @@ export default function SettingsPage({
     }
   }
 
+  const [savingUploadFolder, setSavingUploadFolder] = useState(false);
+  const [uploadFolderError, setUploadFolderError] = useState("");
+
+  async function handleSaveUploadFolder() {
+    fireHaptic(25);
+    setSavingUploadFolder(true);
+    setUploadFolderError("");
+    try {
+      const target = String(form.uploadFolder || "").trim();
+      const res = await axios.put(`${api}/settings`, {
+        uploadFolder: target,
+      });
+      if (res.data?.success) {
+        const saved = res.data?.settings?.uploadFolder ?? target;
+        setForm((prev) => ({ ...prev, uploadFolder: saved }));
+        showToast?.(res.data?.message || "Pasta de destino salva com sucesso", "success");
+      }
+    } catch (err) {
+      const msg =
+        err?.response?.data?.message ||
+        "Pasta não encontrada no PC. Verifique o caminho e tente novamente.";
+      setUploadFolderError(msg);
+      showToast?.(msg, "error");
+    } finally {
+      setSavingUploadFolder(false);
+    }
+  }
+
   async function handleSave(e) {
     if (e) e.preventDefault();
     fireHaptic(35);
     setSaving(true);
+    setUploadFolderError("");
 
     try {
       const newApiToken = String(form.apiToken || "").trim();
       const res = await axios.put(`${api}/settings`, {
-        env: {
-          serverIp: String(form.serverIp || "").trim(),
-          targetMac: String(form.targetMac || "").trim(),
-          port: Number(form.port) || 3060,
-          frontendPort: Number(form.frontendPort) || 8060,
-          gameFolder: String(form.gameFolder || "").trim(),
-          steamApiKey: String(form.steamApiKey || "").trim(),
-          steamUserId: String(form.steamUserId || "").trim(),
-          steamGridDbKey: String(form.steamGridDbKey || "").trim(),
-          supabaseUrl: String(form.supabaseUrl || "").trim(),
-          supabaseKey: String(form.supabaseKey || "").trim(),
-          supabaseEmail: String(form.supabaseEmail || "").trim(),
-          supabasePassword: String(form.supabasePassword || "").trim(),
-          apiToken: newApiToken,
-        },
+        uploadFolder: (form.uploadFolder || "").trim(),
+        gameFolder: String(form.gameFolder || "").trim(),
+        wolMac: String(form.targetMac || "").trim(),
         automation: {
           autoDetectGames: Boolean(form.autoDetectGames),
           monitorIntervalSec: Number(form.monitorIntervalSec) || 8,
@@ -232,7 +253,7 @@ export default function SettingsPage({
           touchpadSensitivity: Number(form.touchpadSensitivity) || 2.1,
           volumeStep: Number(form.volumeStep) || 3,
           autoBackupSaves: Boolean(form.autoBackupSaves),
-          maxSaveBackupsPerGame: Number(form.maxSaveBackupsPerGame) || 5,
+          maxSaveBackupsPerGame: Number(form.maxSaveBackupsPerGame) || 2,
           uploadFolder: (form.uploadFolder || "").trim(),
         },
       });
@@ -811,21 +832,35 @@ export default function SettingsPage({
                             Deixe em branco para usar <code>Downloads\GameLauncher</code> (criada automaticamente).
                           </p>
                         </div>
-                        <div className="settings-row__control">
+                        <div className="settings-row__control" style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
                           <input
                             id="uploadFolder"
                             type="text"
                             className="settings-input settings-input--wide"
-                            placeholder="Downloads\GameLauncher"
+                            placeholder="C:\ProgramData\GameLauncher\Downloads"
                             value={form.uploadFolder}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              setUploadFolderError("");
                               setForm((prev) => ({
                                 ...prev,
                                 uploadFolder: e.target.value,
-                              }))
-                            }
+                              }));
+                            }}
                           />
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={savingUploadFolder}
+                            onClick={handleSaveUploadFolder}
+                          >
+                            {savingUploadFolder ? "Salvando..." : "Salvar pasta"}
+                          </button>
                         </div>
+                        {uploadFolderError && (
+                          <p className="settings-sync-notice settings-sync-notice--error" style={{ marginTop: "0.45rem", fontSize: "0.82rem", width: "100%" }}>
+                            {uploadFolderError}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>

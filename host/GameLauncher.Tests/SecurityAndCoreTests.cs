@@ -383,6 +383,10 @@ public sealed class SecurityAndCoreTests
     {
         var tmpRoot = Path.Combine(Path.GetTempPath(), $"gl_ff_root_{Guid.NewGuid():N}");
         var tmpData = Path.Combine(Path.GetTempPath(), $"gl_ff_data_{Guid.NewGuid():N}");
+        var prevUpload = Environment.GetEnvironmentVariable("UPLOAD_FOLDER");
+        var prevEph = Environment.GetEnvironmentVariable("GAMELAUNCHER_EPHEMERAL_ENV");
+        Environment.SetEnvironmentVariable("UPLOAD_FOLDER", null);
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_EPHEMERAL_ENV", null);
         Directory.CreateDirectory(tmpRoot);
         Directory.CreateDirectory(tmpData);
         try
@@ -392,13 +396,29 @@ public sealed class SecurityAndCoreTests
             Assert.True(SaveBackupService.ValidateCloudQuota(1024, 0).Allowed);
 
             var customUpload = Path.Combine(tmpData, "MeusRecebidos");
-            var resolvedCustom = FileTransferService.ResolveUploadFolder(customUpload);
-            Assert.Equal(Path.GetFullPath(customUpload), resolvedCustom);
-            Assert.True(Directory.Exists(resolvedCustom));
-            Assert.DoesNotContain("systemprofile", FileTransferService.GetDefaultUploadFolder(), StringComparison.OrdinalIgnoreCase);
+            Directory.CreateDirectory(customUpload);
+            var validRes = FileTransferService.ValidateCustomUploadFolder(customUpload);
+            Assert.True(validRes.Valid);
+            Assert.Equal(Path.GetFullPath(customUpload), validRes.NormalizedPath);
+
+            cfg.UpdateSettings(new HostSettingsPatch { UploadFolder = validRes.NormalizedPath });
+            var cfgReloaded = new HostConfigService(new HostPaths(tmpRoot, tmpData));
+            Assert.Equal(Path.GetFullPath(customUpload), cfgReloaded.UploadFolder);
+
+            var missingDir = Path.Combine(tmpData, "PastaInexistente_12345");
+            var invalidRes = FileTransferService.ValidateCustomUploadFolder(missingDir);
+            Assert.False(invalidRes.Valid);
+            Assert.Contains("Pasta não encontrada", invalidRes.ErrorMessage);
+
+            var emptyRes = FileTransferService.ValidateCustomUploadFolder("   ");
+            Assert.True(emptyRes.Valid);
+            Assert.Equal(string.Empty, emptyRes.NormalizedPath);
+            Assert.DoesNotContain("systemprofile", FileTransferService.ResolveUploadFolder(emptyRes.NormalizedPath), StringComparison.OrdinalIgnoreCase);
         }
         finally
         {
+            Environment.SetEnvironmentVariable("UPLOAD_FOLDER", prevUpload);
+            Environment.SetEnvironmentVariable("GAMELAUNCHER_EPHEMERAL_ENV", prevEph);
             try { Directory.Delete(tmpRoot, true); } catch { }
             try { Directory.Delete(tmpData, true); } catch { }
         }

@@ -28,13 +28,16 @@ public sealed class ApiAndWebSocketIntegrationTests : IDisposable
         Environment.SetEnvironmentVariable("GAMELAUNCHER_DISABLE_STATIC_SERVER", "1");
         Environment.SetEnvironmentVariable("AUTH_TOKEN", TestToken);
         Environment.SetEnvironmentVariable("API_TOKEN", TestToken);
-        Environment.SetEnvironmentVariable("UPLOAD_FOLDER", Path.Combine(_tempDataDir, "uploads"));
+        var uploadDir = Path.Combine(_tempDataDir, "uploads");
+        Directory.CreateDirectory(uploadDir);
+        Environment.SetEnvironmentVariable("UPLOAD_FOLDER", uploadDir);
 
         _factory = new WebApplicationFactory<Program>();
     }
 
     public void Dispose()
     {
+        Environment.SetEnvironmentVariable("UPLOAD_FOLDER", null);
         _factory.Dispose();
         try { Directory.Delete(_tempDataDir, true); } catch { }
     }

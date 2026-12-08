@@ -462,6 +462,7 @@ app.MapGet("/supabase/status", (HostConfigService cfg) => Results.Ok(new
 // ===== Settings (GET mascarado, PUT campos sensíveis somente via loopback; zero .env e zero API keys individuais) =====
 app.MapGet("/settings", (HostConfigService cfg) =>
 {
+    cfg.ReloadFromDisk();
     var wol = WolService.DetectTarget(serverIp: cfg.ServerIp, envMac: cfg.WolMac, envBroadcast: cfg.WolBroadcastIp);
     var uploadDir = FileTransferService.ResolveUploadFolder(cfg.UploadFolder);
     return Results.Ok(cfg.GetMaskedSettingsSnapshot(wol, uploadDir));
@@ -490,6 +491,38 @@ app.MapPut("/settings", async (HttpContext ctx, HostConfigService cfg) =>
     if (!string.IsNullOrWhiteSpace(wolBroadcast) && !SecurityGuard.IsValidWolBroadcastIp(wolBroadcast))
         return Results.BadRequest(new { success = false, message = "Broadcast WoL inválido." });
 
+    // Aceita uploadFolder tanto no topo quanto aninhado em automation.uploadFolder (compatibilidade UI Android)
+    bool hasUploadFolder = false;
+    string? requestedUploadFolder = null;
+    if (body.Value.TryGetProperty("uploadFolder", out var ufTop))
+    {
+        hasUploadFolder = true;
+        requestedUploadFolder = ufTop.ValueKind == JsonValueKind.String ? ufTop.GetString() : string.Empty;
+    }
+    else if (body.Value.TryGetProperty("automation", out var autoEl) &&
+             autoEl.ValueKind == JsonValueKind.Object &&
+             autoEl.TryGetProperty("uploadFolder", out var ufNested))
+    {
+        hasUploadFolder = true;
+        requestedUploadFolder = ufNested.ValueKind == JsonValueKind.String ? ufNested.GetString() : string.Empty;
+    }
+
+    string? validatedUploadFolder = null;
+    if (hasUploadFolder)
+    {
+        var val = FileTransferService.ValidateCustomUploadFolder(requestedUploadFolder);
+        if (!val.Valid)
+        {
+            return Results.BadRequest(new
+            {
+                success = false,
+                code = "UPLOAD_FOLDER_NOT_FOUND",
+                message = val.ErrorMessage ?? "Pasta não encontrada no PC. Verifique o caminho e tente novamente."
+            });
+        }
+        validatedUploadFolder = val.NormalizedPath ?? string.Empty;
+    }
+
     int? TryParsePort(string prop)
     {
         if (!body.Value.TryGetProperty(prop, out var el)) return null;
@@ -508,7 +541,7 @@ app.MapPut("/settings", async (HttpContext ctx, HostConfigService cfg) =>
         AuthToken = GetString(body, "authToken") ?? GetString(body, "apiToken"),
         WolMac = GetString(body, "wolMac"),
         WolBroadcastIp = wolBroadcast,
-        UploadFolder = GetString(body, "uploadFolder"),
+        UploadFolder = hasUploadFolder ? validatedUploadFolder : null,
         AllowedTailscaleIps = GetString(body, "allowedTailscaleIps"),
         TailscaleMagicDnsHost = GetString(body, "tailscaleMagicDnsHost"),
         ExtraAllowedOrigins = GetString(body, "extraAllowedOrigins")
@@ -519,6 +552,7 @@ app.MapPut("/settings", async (HttpContext ctx, HostConfigService cfg) =>
     return Results.Ok(new
     {
         success = true,
+        message = hasUploadFolder ? "Pasta de destino salva com sucesso" : "Configurações salvas com sucesso!",
         settings = cfg.GetMaskedSettingsSnapshot(wol, FileTransferService.ResolveUploadFolder(cfg.UploadFolder))
     });
 });
@@ -650,15 +684,21 @@ app.MapPost("/system/keyboard", async (HttpRequest req, SystemCommandDispatcher 
 });
 
 // ===== Envio de Arquivos (stream seguro + bloqueio de extensões executáveis) =====
-app.MapGet("/system/files/config", (HostConfigService cfg) => Results.Ok(new
+app.MapGet("/system/files/config", (HostConfigService cfg) =>
 {
-    success = true,
-    uploadFolder = FileTransferService.ResolveUploadFolder(cfg.UploadFolder),
-    blockedExtensions = FileTransferService.BlockedUploadExtensions.OrderBy(e => e).ToArray()
-}));
+    cfg.ReloadFromDisk();
+    return Results.Ok(new
+    {
+        success = true,
+        uploadFolder = FileTransferService.ResolveUploadFolder(cfg.UploadFolder),
+        customUploadFolder = cfg.UploadFolder,
+        blockedExtensions = FileTransferService.BlockedUploadExtensions.OrderBy(e => e).ToArray()
+    });
+});
 
 app.MapPost("/system/files/upload", async (HttpRequest req, HostConfigService cfg) =>
 {
+    cfg.ReloadFromDisk();
     var rawName = req.Headers["x-file-name"].ToString();
     if (string.IsNullOrWhiteSpace(rawName))
         rawName = req.Query["filename"].ToString();
@@ -675,6 +715,15 @@ app.MapPost("/system/files/upload", async (HttpRequest req, HostConfigService cf
     }
 
     var destDir = FileTransferService.ResolveUploadFolder(cfg.UploadFolder);
+    if (!string.IsNullOrWhiteSpace(cfg.UploadFolder) && !Directory.Exists(destDir))
+    {
+        return Results.BadRequest(new
+        {
+            success = false,
+            code = "UPLOAD_FOLDER_NOT_FOUND",
+            message = "Pasta de destino configurada não foi encontrada no PC. Verifique as configurações."
+        });
+    }
     Directory.CreateDirectory(destDir);
     var (fileName, filePath) = FileTransferService.ResolveUniqueFilePath(destDir, safeName);
 

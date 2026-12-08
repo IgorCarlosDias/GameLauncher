@@ -52,21 +52,60 @@ public static partial class FileTransferService
         return Path.Combine(progData, "GameLauncher", "Downloads");
     }
 
+    public static (bool Valid, string? NormalizedPath, string? ErrorMessage) ValidateCustomUploadFolder(string? rawPath)
+    {
+        var trimmed = (rawPath ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            return (true, string.Empty, null);
+
+        string full;
+        try
+        {
+            full = Path.GetFullPath(trimmed);
+        }
+        catch
+        {
+            return (false, null, "Pasta não encontrada no PC. Verifique o caminho e tente novamente.");
+        }
+
+        if (full.Contains("systemprofile", StringComparison.OrdinalIgnoreCase) ||
+            full.Contains(@"\Windows\System32", StringComparison.OrdinalIgnoreCase))
+        {
+            return (false, null, "Diretório de sistema não permitido para recebimento de arquivos.");
+        }
+
+        if (!Directory.Exists(full))
+            return (false, null, "Pasta não encontrada no PC. Verifique o caminho e tente novamente.");
+
+        // Valida permissão real de escrita no diretório
+        var probePath = Path.Combine(full, $".gl_write_probe_{Guid.NewGuid():N}");
+        try
+        {
+            File.WriteAllText(probePath, "ok");
+            File.Delete(probePath);
+        }
+        catch
+        {
+            return (false, null, "Sem permissão de escrita na pasta informada no PC.");
+        }
+
+        return (true, full, null);
+    }
+
     public static string ResolveUploadFolder(string? configuredPath = null)
     {
         var candidate = !string.IsNullOrWhiteSpace(configuredPath)
             ? configuredPath.Trim()
             : (Environment.GetEnvironmentVariable("UPLOAD_FOLDER") ?? string.Empty).Trim();
 
-        var resolved = string.IsNullOrEmpty(candidate)
-            ? GetDefaultUploadFolder()
-            : Path.GetFullPath(candidate);
+        if (!string.IsNullOrEmpty(candidate) && !candidate.Contains("systemprofile", StringComparison.OrdinalIgnoreCase))
+        {
+            return Path.GetFullPath(candidate);
+        }
 
-        if (resolved.Contains("systemprofile", StringComparison.OrdinalIgnoreCase))
-            resolved = GetDefaultUploadFolder();
-
-        try { Directory.CreateDirectory(resolved); } catch { }
-        return resolved;
+        var def = GetDefaultUploadFolder();
+        try { Directory.CreateDirectory(def); } catch { }
+        return def;
     }
 
     public static string SanitizeUploadFilename(string? rawName)
