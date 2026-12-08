@@ -261,10 +261,21 @@ app.MapGet("/system/active-game", (GameLibraryService library) =>
     return Results.Ok(new { active = list.Count > 0, activeGame = list.FirstOrDefault(), activeGames = list });
 });
 
-app.MapPost("/system/close-game", async (HttpRequest req, GameLibraryService library) =>
+app.MapPost("/system/close-game", async (HttpRequest req, GameLibraryService library, SystemCommandDispatcher sys) =>
 {
     var body = await ReadJsonBodyAsync(req);
     var id = GetLong(body, "id") ?? GetLong(body, "gameId");
+    JsonElement fEl = default;
+    bool hasForce = body.HasValue && body.Value.TryGetProperty("force", out fEl);
+    bool force = !hasForce || (fEl.ValueKind == JsonValueKind.True);
+
+    // Quando force=false sem jogo específico (botão Alt+F4 do Controle Remoto), envia Alt+F4 à janela em foco
+    if (!force && !id.HasValue)
+    {
+        await sys.ExecuteKeyAsync("altf4");
+        return Results.Ok(new { success = true, softClose = true, activeGames = library.GetActiveGamesSnapshot() });
+    }
+
     return Results.Ok(await library.CloseGameAsync(id));
 });
 
@@ -667,8 +678,8 @@ app.MapPost("/system/mouse", async (HttpRequest req, SystemCommandDispatcher sys
 app.MapPost("/system/key", async (HttpRequest req, SystemCommandDispatcher sys) =>
 {
     var body = await ReadJsonBodyAsync(req);
-    var key = GetString(body, "key") ?? GetString(body, "action") ?? string.Empty;
-    var mode = GetString(body, "mode") ?? "press";
+    var key = GetString(body, "key") ?? string.Empty;
+    var mode = GetString(body, "mode") ?? GetString(body, "action") ?? "press";
     if (!await sys.ExecuteKeyAsync(key, mode))
         return Results.BadRequest(new { success = false, message = "Tecla não suportada" });
     return Results.Ok(new { success = true, key, mode });
@@ -678,9 +689,10 @@ app.MapPost("/system/keyboard", async (HttpRequest req, SystemCommandDispatcher 
 {
     var body = await ReadJsonBodyAsync(req);
     var text = GetString(body, "text") ?? string.Empty;
+    bool submitEnter = body.HasValue && body.Value.TryGetProperty("submitEnter", out var se) && se.ValueKind == JsonValueKind.True;
     if (text.Length > 2000) return Results.BadRequest(new { success = false, message = "Texto excede limite de 2000 caracteres." });
-    await sys.TypeTextAsync(text);
-    return Results.Ok(new { success = true, length = text.Length });
+    await sys.TypeTextAsync(text, submitEnter);
+    return Results.Ok(new { success = true, length = text.Length, submitEnter });
 });
 
 // ===== Envio de Arquivos (stream seguro + bloqueio de extensões executáveis) =====

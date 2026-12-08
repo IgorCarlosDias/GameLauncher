@@ -251,31 +251,55 @@ public sealed class SystemCommandDispatcher : IDisposable
 
     public bool IsSessionZero => _isSessionZero;
 
-    private async Task<SessionIpcResponse?> TrySendToSessionAgentAsync(SessionIpcRequest req, int timeoutMs = 1500)
+    private NamedPipeClientStream? _persistentPipe;
+    private StreamWriter? _pipeWriter;
+    private StreamReader? _pipeReader;
+
+    private async Task<SessionIpcResponse?> TrySendToSessionAgentAsync(SessionIpcRequest req, int timeoutMs = 400)
     {
         await _pipeLock.WaitAsync();
         try
         {
-            using var client = new NamedPipeClientStream(".", SessionAgentPipeServer.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            if (_persistentPipe is null || !_persistentPipe.IsConnected)
+            {
+                ResetPersistentPipe();
+                var client = new NamedPipeClientStream(".", SessionAgentPipeServer.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+                using var connectCts = new CancellationTokenSource(Math.Min(timeoutMs, 300));
+                await client.ConnectAsync(connectCts.Token);
+                _persistentPipe = client;
+                _pipeWriter = new StreamWriter(client, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true };
+                _pipeReader = new StreamReader(client, Encoding.UTF8, false, 4096, leaveOpen: true);
+            }
+
             using var cts = new CancellationTokenSource(timeoutMs);
-            await client.ConnectAsync(cts.Token);
-
-            using var writer = new StreamWriter(client, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true };
-            using var reader = new StreamReader(client, Encoding.UTF8, false, 4096, leaveOpen: true);
-
-            await writer.WriteLineAsync(JsonSerializer.Serialize(req));
-            var respLine = await reader.ReadLineAsync(cts.Token);
-            if (string.IsNullOrWhiteSpace(respLine)) return null;
+            await _pipeWriter!.WriteLineAsync(JsonSerializer.Serialize(req));
+            var respLine = await _pipeReader!.ReadLineAsync(cts.Token);
+            if (string.IsNullOrWhiteSpace(respLine))
+            {
+                ResetPersistentPipe();
+                return null;
+            }
             return JsonSerializer.Deserialize<SessionIpcResponse>(respLine);
         }
         catch
         {
+            ResetPersistentPipe();
             return null;
         }
         finally
         {
             _pipeLock.Release();
         }
+    }
+
+    private void ResetPersistentPipe()
+    {
+        try { _pipeWriter?.Dispose(); } catch { }
+        try { _pipeReader?.Dispose(); } catch { }
+        try { _persistentPipe?.Dispose(); } catch { }
+        _pipeWriter = null;
+        _pipeReader = null;
+        _persistentPipe = null;
     }
 
     public async Task MoveMouseAsync(int dx, int dy)
@@ -322,10 +346,18 @@ public sealed class SystemCommandDispatcher : IDisposable
         return Local.ExecuteKeyAction(key, mode);
     }
 
-    public async Task TypeTextAsync(string text)
+    public async Task TypeTextAsync(string text, bool submitEnter = false)
     {
-        if (_isSessionZero) { await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "type_text", Arg1 = text }, 1500); return; }
+        if (_isSessionZero)
+        {
+            await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "type_text", Arg1 = text }, 1200);
+            if (submitEnter)
+                await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "key", Arg1 = "enter", Arg2 = "press" }, 500);
+            return;
+        }
         Local.TypeUnicodeText(text);
+        if (submitEnter)
+            Local.ExecuteKeyAction("enter", "press");
     }
 
     public async Task<bool> LaunchAsync(string filePath, string? workingDir = null, string? arguments = null)
@@ -438,6 +470,7 @@ public sealed class SystemCommandDispatcher : IDisposable
 
     public void Dispose()
     {
+        ResetPersistentPipe();
         Local.Dispose();
         _pipeLock.Dispose();
     }

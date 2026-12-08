@@ -420,6 +420,24 @@ public sealed class WsConnectionManager
                     await _sys.MouseScrollAsync(GetInt(root, "delta"));
                     break;
 
+                case "TYPE_TEXT":
+                {
+                    var text = GetString(root, "text") ?? string.Empty;
+                    bool submitEnter = root.TryGetProperty("submitEnter", out var se) && se.ValueKind == JsonValueKind.True;
+                    if (text.Length <= 2000)
+                        await _sys.TypeTextAsync(text, submitEnter);
+                    break;
+                }
+
+                case "KEY":
+                {
+                    var key = GetString(root, "key") ?? string.Empty;
+                    var mode = GetString(root, "mode") ?? "press";
+                    if (!string.IsNullOrWhiteSpace(key))
+                        await _sys.ExecuteKeyAsync(key, mode);
+                    break;
+                }
+
                 case "MOUSE":
                 {
                     var sub = (GetString(root, "mouseAction") ?? GetString(root, "subAction") ?? "move").ToLowerInvariant();

@@ -211,4 +211,22 @@ public sealed class ApiAndWebSocketIntegrationTests : IDisposable
         Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
         Assert.True(blocked.Headers.Contains("Retry-After"));
     }
+
+    [Fact]
+    public async Task RemoteControls_EndpointsAcceptKeyboardMediaAndSoftClose()
+    {
+        var client = CreateAuthedClient();
+
+        var keyResp = await client.PostAsJsonAsync("/system/key", new { key = "backspace", action = "down" });
+        Assert.Equal(HttpStatusCode.OK, keyResp.StatusCode);
+
+        var badKeyResp = await client.PostAsJsonAsync("/system/key", new { key = "invalid_key_xyz" });
+        Assert.Equal(HttpStatusCode.BadRequest, badKeyResp.StatusCode);
+
+        var kbResp = await client.PostAsJsonAsync("/system/keyboard", new { text = "", submitEnter = true });
+        Assert.Equal(HttpStatusCode.OK, kbResp.StatusCode);
+
+        var mediaResp = await client.PostAsJsonAsync("/system/media", new { action = "play_pause" });
+        Assert.Equal(HttpStatusCode.OK, mediaResp.StatusCode);
+    }
 }

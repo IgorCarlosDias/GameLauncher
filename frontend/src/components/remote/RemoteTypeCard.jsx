@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Send, Delete, Space, CornerDownLeft } from "lucide-react";
 import { systemApi } from "../../api";
+import { wsClient } from "../../hooks/useWebSocket";
 import { haptic } from "../../lib/haptics";
 import { useToast } from "../../hooks/useToast";
 import { usePersistentHold } from "../../hooks/useLongPress";
@@ -21,7 +22,9 @@ export default function RemoteTypeCard({ pcOnline, autoFocus = false }) {
       haptic.tap();
     }
     try {
-      await systemApi.key(key);
+      if (!wsClient.send({ action: "KEY", key, mode: "press" })) {
+        await systemApi.key(key);
+      }
       if (label) toast.show(label, "info");
     } catch {
       toast.show("Falha ao enviar tecla", "error");
@@ -50,7 +53,9 @@ export default function RemoteTypeCard({ pcOnline, autoFocus = false }) {
     haptic.confirm();
     setSendingKey(true);
     try {
-      await systemApi.typeText(keyboardText, submitEnter);
+      if (!wsClient.send({ action: "TYPE_TEXT", text: keyboardText, submitEnter })) {
+        await systemApi.typeText(keyboardText, submitEnter);
+      }
       setKeyboardText("");
       toast.show(submitEnter ? "Texto enviado com Enter" : "Texto digitado", "success");
     } catch {

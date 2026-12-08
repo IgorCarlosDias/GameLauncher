@@ -323,6 +323,8 @@ public sealed class NativeSystemControl : IDisposable
     private bool _hasPrevCpuSample;
     private int _lastCpuPercent;
     private readonly object _cpuLock = new();
+    private readonly object _audioLock = new();
+    private IAudioEndpointVolume? _cachedAudioEndpoint;
 
     private CancellationTokenSource? _volumeWatcherCts;
     private Thread? _volumeWatcherThread;
@@ -330,13 +332,28 @@ public sealed class NativeSystemControl : IDisposable
     public event Action<int, bool, string, bool>? VolumeChanged;
 
     // ===== Audio =====
-    private static IAudioEndpointVolume GetAudioEndpointVolume()
+    private IAudioEndpointVolume GetAudioEndpointVolume()
     {
-        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
-        enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out var dev);
-        var iid = typeof(IAudioEndpointVolume).GUID;
-        dev.Activate(ref iid, 23, IntPtr.Zero, out var obj);
-        return (IAudioEndpointVolume)obj;
+        lock (_audioLock)
+        {
+            if (_cachedAudioEndpoint is not null)
+                return _cachedAudioEndpoint;
+
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+            enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out var dev);
+            var iid = typeof(IAudioEndpointVolume).GUID;
+            dev.Activate(ref iid, 23, IntPtr.Zero, out var obj);
+            _cachedAudioEndpoint = (IAudioEndpointVolume)obj;
+            return _cachedAudioEndpoint;
+        }
+    }
+
+    private void InvalidateAudioCache()
+    {
+        lock (_audioLock)
+        {
+            _cachedAudioEndpoint = null;
+        }
     }
 
     public VolumeState GetVolume()
@@ -350,6 +367,7 @@ public sealed class NativeSystemControl : IDisposable
         }
         catch
         {
+            InvalidateAudioCache();
             return new VolumeState(50, false);
         }
     }
@@ -363,11 +381,20 @@ public sealed class NativeSystemControl : IDisposable
             var ctx = SelfEventContext;
             vol.SetMasterVolumeLevelScalar(pct / 100f, ref ctx);
             if (pct > 0) vol.SetMute(false, ref ctx);
-            return GetVolume();
+            return new VolumeState(pct, pct == 0);
         }
         catch
         {
-            return new VolumeState(pct, false);
+            InvalidateAudioCache();
+            try
+            {
+                var vol = GetAudioEndpointVolume();
+                var ctx = SelfEventContext;
+                vol.SetMasterVolumeLevelScalar(pct / 100f, ref ctx);
+                if (pct > 0) vol.SetMute(false, ref ctx);
+            }
+            catch { }
+            return new VolumeState(pct, pct == 0);
         }
     }
 
@@ -724,9 +751,16 @@ public sealed class NativeSystemControl : IDisposable
     public void TypeUnicodeText(string text)
     {
         if (string.IsNullOrEmpty(text)) return;
-        var inputs = new List<INPUT>(text.Length * 2);
-        foreach (char c in text)
+        var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
+        var inputs = new List<INPUT>(normalized.Length * 2);
+        foreach (char c in normalized)
         {
+            if (c == '\n')
+            {
+                inputs.Add(BuildVirtualKeyInput(VK_RETURN, false, false));
+                inputs.Add(BuildVirtualKeyInput(VK_RETURN, false, true));
+                continue;
+            }
             inputs.Add(new INPUT
             {
                 type = INPUT_KEYBOARD,
@@ -738,7 +772,8 @@ public sealed class NativeSystemControl : IDisposable
                 u = new INPUTUNION { ki = new KEYBDINPUT { wVk = 0, wScan = c, dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP } }
             });
         }
-        SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>());
+        if (inputs.Count > 0)
+            SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>());
     }
 
     public bool ExecuteKeyAction(string keyName, string mode = "press")
@@ -767,6 +802,10 @@ public sealed class NativeSystemControl : IDisposable
             case "wind":
             case "win_d":
                 PressCombo(VK_LWIN, 0x44, true);
+                return true;
+            case "winp":
+            case "win_p":
+                SetDisplayMode("toggle");
                 return true;
         }
 
@@ -802,46 +841,73 @@ public sealed class NativeSystemControl : IDisposable
         }
     }
 
+    private static INPUT BuildVirtualKeyInput(byte vk, bool ext, bool keyUp)
+    {
+        uint flags = (ext ? KEYEVENTF_EXTENDEDKEY : 0u) | (keyUp ? KEYEVENTF_KEYUP : 0u);
+        return new INPUT
+        {
+            type = INPUT_KEYBOARD,
+            u = new INPUTUNION
+            {
+                ki = new KEYBDINPUT
+                {
+                    wVk = vk,
+                    wScan = (ushort)MapVirtualKey(vk, 0),
+                    dwFlags = flags
+                }
+            }
+        };
+    }
+
     private static void KeyDown(byte vk, bool ext = false)
-        => keybd_event(vk, (byte)MapVirtualKey(vk, 0), ext ? KEYEVENTF_EXTENDEDKEY : 0u, 0);
+    {
+        var inp = BuildVirtualKeyInput(vk, ext, false);
+        SendInput(1, new[] { inp }, Marshal.SizeOf<INPUT>());
+    }
 
     private static void KeyUp(byte vk, bool ext = false)
-        => keybd_event(vk, (byte)MapVirtualKey(vk, 0), (ext ? KEYEVENTF_EXTENDEDKEY : 0u) | KEYEVENTF_KEYUP, 0);
+    {
+        var inp = BuildVirtualKeyInput(vk, ext, true);
+        SendInput(1, new[] { inp }, Marshal.SizeOf<INPUT>());
+    }
 
     private static void PressKey(byte vk, bool ext = false)
     {
-        KeyDown(vk, ext);
-        Thread.Sleep(20);
-        KeyUp(vk, ext);
+        var inputs = new[]
+        {
+            BuildVirtualKeyInput(vk, ext, false),
+            BuildVirtualKeyInput(vk, ext, true)
+        };
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
     }
 
     private static void PressCombo(byte vk1, byte vk2, bool ext1 = false)
     {
-        uint f1 = ext1 ? KEYEVENTF_EXTENDEDKEY : 0u;
-        byte s1 = (byte)MapVirtualKey(vk1, 0);
-        byte s2 = (byte)MapVirtualKey(vk2, 0);
-        keybd_event(vk1, s1, f1, 0);
-        Thread.Sleep(30);
-        keybd_event(vk2, s2, 0, 0);
-        Thread.Sleep(45);
-        keybd_event(vk2, s2, KEYEVENTF_KEYUP, 0);
-        Thread.Sleep(30);
-        keybd_event(vk1, s1, f1 | KEYEVENTF_KEYUP, 0);
+        var inputs = new[]
+        {
+            BuildVirtualKeyInput(vk1, ext1, false),
+            BuildVirtualKeyInput(vk2, false, false),
+            BuildVirtualKeyInput(vk2, false, true),
+            BuildVirtualKeyInput(vk1, ext1, true)
+        };
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
     }
 
     private static void SendSoftClose()
     {
+        var beforeHwnd = GetForegroundWindow();
         PressCombo(VK_MENU, VK_F4);
+        Thread.Sleep(80);
         try
         {
-            var hwnd = GetForegroundWindow();
-            if (hwnd != IntPtr.Zero)
+            var afterHwnd = GetForegroundWindow();
+            if (beforeHwnd != IntPtr.Zero && afterHwnd == beforeHwnd)
             {
                 var cls = new StringBuilder(128);
-                GetClassNameW(hwnd, cls, 128);
+                GetClassNameW(beforeHwnd, cls, 128);
                 var clsName = cls.ToString();
                 if (clsName is not ("Progman" or "WorkerW" or "Shell_TrayWnd"))
-                    PostMessageW(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                    PostMessageW(beforeHwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
             }
         }
         catch { }
