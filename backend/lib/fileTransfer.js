@@ -27,6 +27,40 @@ const WINDOWS_RESERVED_NAMES = new Set([
   "LPT9",
 ]);
 
+const BLOCKED_UPLOAD_EXTENSIONS = new Set([
+  ".exe",
+  ".bat",
+  ".cmd",
+  ".ps1",
+  ".psm1",
+  ".psd1",
+  ".lnk",
+  ".vbs",
+  ".vbe",
+  ".js",
+  ".jse",
+  ".wsf",
+  ".wsh",
+  ".scr",
+  ".msi",
+  ".msp",
+  ".mst",
+  ".com",
+  ".pif",
+  ".reg",
+  ".hta",
+  ".cpl",
+  ".dll",
+  ".sys",
+  ".jar",
+]);
+
+function isBlockedUploadExtension(filename) {
+  const clean = String(filename || "").trim().toLowerCase();
+  const ext = path.extname(clean);
+  return Boolean(ext && BLOCKED_UPLOAD_EXTENSIONS.has(ext));
+}
+
 function getDefaultUploadFolder() {
   return path.join(os.homedir(), "Downloads", "GameLauncher");
 }
@@ -92,6 +126,10 @@ function resolveUniqueFilePath(destDir, safeFilename) {
     counter += 1;
   }
 
+  if (fs.existsSync(candidatePath)) {
+    throw new Error("Não foi possível gerar um nome de arquivo único sem sobrescrever.");
+  }
+
   return {
     fileName: candidateName,
     filePath: candidatePath,
@@ -99,6 +137,8 @@ function resolveUniqueFilePath(destDir, safeFilename) {
 }
 
 module.exports = {
+  BLOCKED_UPLOAD_EXTENSIONS,
+  isBlockedUploadExtension,
   getDefaultUploadFolder,
   resolveUploadFolder,
   sanitizeUploadFilename,

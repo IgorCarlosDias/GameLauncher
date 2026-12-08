@@ -172,9 +172,9 @@ namespace GameLauncher
         {
             string command = string.Format(
                 "Get-NetFirewallRule -DisplayName 'GameLauncher*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue; " +
-                "New-NetFirewallRule -DisplayName 'GameLauncher [TCP {0}, {1} - Sub-rede e Tailscale]' " +
+                "New-NetFirewallRule -DisplayName 'GameLauncher [TCP {0}, {1} - Rede Privada e Tailscale]' " +
                 "-Direction Inbound -Action Allow -Protocol TCP -LocalPort {0}, {1} " +
-                "-RemoteAddress '192.168.0.0/24', '100.64.0.0/10', '127.0.0.1' -Profile Any -Enabled True",
+                "-RemoteAddress 'LocalSubnet', '100.64.0.0/10', '127.0.0.1' -Profile Private -Enabled True",
                 backendPort, frontendPort);
             return RunPowerShell("-Command \"" + command + "\"", true, true);
         }

@@ -44,66 +44,11 @@ function resetClient() {
 
 async function ensureAuthenticated(client) {
   if (!client) return { ok: false, error: "Cliente Supabase não inicializado" };
-
-  const email = (process.env.SUPABASE_EMAIL || "").trim();
-  const password = (process.env.SUPABASE_PASSWORD || "").trim();
-
-  if (!email || !password) {
-    lastSyncStatus.authenticated = false;
-    lastSyncStatus.authMode = "key_only";
-    return { ok: true, mode: "key_only" };
-  }
-
-  if (isSignedIn) {
-    const { data } = await client.auth.getSession();
-    if (data?.session) {
-      lastSyncStatus.authenticated = true;
-      lastSyncStatus.authMode = "authenticated";
-      return { ok: true, mode: "authenticated" };
-    }
-    isSignedIn = false;
-  }
-
-  const { data: signInData, error: signInErr } = await client.auth.signInWithPassword({
-    email,
-    password,
-  });
-
-  if (!signInErr && signInData?.session) {
-    isSignedIn = true;
-    lastSyncStatus.authenticated = true;
-    lastSyncStatus.authMode = "authenticated";
-    return { ok: true, mode: "authenticated" };
-  }
-
-  // Se o usuário ainda não existir no Supabase Auth, tenta criá-lo automaticamente
-  if (signInErr && signInErr.message?.toLowerCase().includes("invalid login credentials")) {
-    const { data: signUpData, error: signUpErr } = await client.auth.signUp({
-      email,
-      password,
-    });
-
-    if (!signUpErr && signUpData?.session) {
-      isSignedIn = true;
-      lastSyncStatus.authenticated = true;
-      lastSyncStatus.authMode = "authenticated";
-      return { ok: true, mode: "authenticated" };
-    }
-
-    if (!signUpErr && signUpData?.user && !signUpData?.session) {
-      return {
-        ok: false,
-        error:
-          "Usuário criado no Supabase Auth, mas exige confirmação de e-mail (desative 'Confirm email' em Authentication > Providers > Email no Supabase ou confirme o e-mail).",
-      };
-    }
-  }
-
+  // O host não utiliza SUPABASE_EMAIL/SUPABASE_PASSWORD em texto puro;
+  // a sincronização autenticada ocorre exclusivamente via Edge Function (host-sync) com host_secret.
   lastSyncStatus.authenticated = false;
-  return {
-    ok: false,
-    error: `Falha no login do Supabase Auth: ${signInErr?.message || "credenciais inválidas"}`,
-  };
+  lastSyncStatus.authMode = "host_secret_edge";
+  return { ok: true, mode: "host_secret_edge" };
 }
 
 function getGameIdentifier(game) {
@@ -153,12 +98,12 @@ async function testConnection() {
       }
       if (error.code === "42501" || error.message?.toLowerCase().includes("permission denied") || error.message?.toLowerCase().includes("row-level security")) {
         lastSyncStatus.connected = false;
-        lastSyncStatus.lastError = "Acesso negado pela política RLS (configure SUPABASE_EMAIL e SUPABASE_PASSWORD).";
+        lastSyncStatus.lastError = "Acesso negado pela política RLS (vincule o PC via código de 6 dígitos para usar host_secret).";
         return {
           connected: false,
           configured: true,
           needAuth: true,
-          error: "Política RLS exige login: informe SUPABASE_EMAIL e SUPABASE_PASSWORD nas configurações.",
+          error: "Política RLS ativa: vincule o PC via código de 6 dígitos para sincronizar via host-sync.",
         };
       }
       lastSyncStatus.connected = false;
@@ -448,8 +393,7 @@ async function pullPlaytimeFromSupabase() {
 function getSyncStatus() {
   return {
     ...lastSyncStatus,
-    hasAuthCredentials: Boolean(process.env.SUPABASE_EMAIL && process.env.SUPABASE_PASSWORD),
-    email: process.env.SUPABASE_EMAIL || "",
+    authMode: "host_secret_edge",
   };
 }
 

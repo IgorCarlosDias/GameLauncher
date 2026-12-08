@@ -7,13 +7,30 @@ android {
         applicationId "com.gamelauncher.remote"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 13000
-        versionName "1.30.0"
+        versionCode 13001
+        versionName "1.30.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    flavorDimensions "distribution"
+    productFlavors {
+        sideload {
+            dimension "distribution"
+            isDefault = true
+            buildConfigField "String", "DISTRIBUTION_CHANNEL", '"sideload"'
+            buildConfigField "boolean", "ENABLE_SELF_UPDATE", "true"
+        }
+        play {
+            dimension "distribution"
+            buildConfigField "String", "DISTRIBUTION_CHANNEL", '"play"'
+            buildConfigField "boolean", "ENABLE_SELF_UPDATE", "false"
         }
     }
     signingConfigs {

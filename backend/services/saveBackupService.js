@@ -222,9 +222,48 @@ function validateSavePath(candidatePath) {
     };
   }
 
-  const winDir = path.resolve(process.env.WINDIR || "C:\\Windows").toLowerCase();
-  if (resolved.toLowerCase().startsWith(winDir + path.sep)) {
-    return { valid: false, message: "Caminhos dentro da pasta Windows não são permitidos." };
+  const resolvedLower = resolved.toLowerCase();
+  const isInsideDir = (parent, child) => {
+    if (!parent) return false;
+    const p = path.resolve(parent).toLowerCase();
+    return child === p || child.startsWith(p + path.sep);
+  };
+
+  // Bloqueia subpastas críticas do Windows (Sistema, Program Files, Startup e diretório do próprio app)
+  const forbiddenSubtrees = [
+    process.env.WINDIR || "C:\\Windows",
+    process.env.ProgramFiles || "C:\\Program Files",
+    process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)",
+    envDirs.appData ? path.join(envDirs.appData, "Microsoft", "Windows", "Start Menu") : null,
+    process.env.PROGRAMDATA ? path.join(process.env.PROGRAMDATA, "Microsoft", "Windows", "Start Menu") : null,
+    path.resolve(__dirname, "..", ".."),
+  ].filter(Boolean);
+
+  for (const blocked of forbiddenSubtrees) {
+    if (isInsideDir(blocked, resolvedLower)) {
+      return {
+        valid: false,
+        message: "Diretório bloqueado por segurança (pasta do Windows, Program Files ou Inicialização).",
+      };
+    }
+  }
+
+  // Restringe a pastas de saves conhecidas (Documents, AppData, Saved Games, Public Docs ou tmp em testes)
+  const allowedRoots = [
+    envDirs.appData,
+    envDirs.localAppData,
+    envDirs.localLowAppData,
+    envDirs.savedGames,
+    envDirs.publicDocs,
+    ...envDirs.documentsDirs,
+    os.tmpdir(),
+  ].filter(Boolean);
+
+  if (!allowedRoots.some((root) => isInsideDir(root, resolvedLower))) {
+    return {
+      valid: false,
+      message: "A pasta de save deve estar dentro de Documentos, AppData ou Saved Games do usuário.",
+    };
   }
 
   return { valid: true, resolved };

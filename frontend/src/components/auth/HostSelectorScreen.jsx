@@ -29,6 +29,7 @@ import {
   syncCloudLinkedHosts,
   syncLanDiscoveryHosts,
   updateLinkedHostStatus,
+  upsertLinkedHost,
 } from "../../lib/linkedHosts";
 import {
   claimPairingCode,
@@ -68,7 +69,6 @@ async function probeSingleHost(host) {
             hostname: data.hostname || host.hostname,
             macAddress: data.wol?.mac || host.macAddress || "",
             broadcastIp: data.wol?.broadcastIp || host.broadcastIp || "",
-            localSecret: data.localToken || host.localSecret || "",
             appVersion: data.version || host.appVersion || "",
           };
         }
@@ -160,7 +160,6 @@ export default function HostSelectorScreen({
               hostname: probe.hostname || host.hostname,
               macAddress: probe.macAddress || host.macAddress,
               broadcastIp: probe.broadcastIp || host.broadcastIp,
-              localSecret: probe.localSecret || host.localSecret,
               appVersion: probe.appVersion || host.appVersion,
             }
           );
@@ -265,7 +264,6 @@ export default function HostSelectorScreen({
         macAddress: srv.wol?.mac || "",
         broadcastIp: srv.wol?.broadcastIp || "",
         wolPort: srv.wol?.port || 9,
-        localSecret: srv.localToken || "",
         appVersion: srv.version || "",
         lastStatus: "online",
         lastSeenAt: nowIso,
@@ -398,7 +396,22 @@ export default function HostSelectorScreen({
     setClaiming(true);
     setMessage("");
     try {
-      await claimPairingCode(pairingCode);
+      const claimed = await claimPairingCode(pairingCode);
+      if (claimed?.host_id) {
+        upsertLinkedHost(profileKey, {
+          id: claimed.host_id,
+          hostname: claimed.hostname,
+          lanIp: claimed.lan_ip,
+          tailscaleIp: claimed.tailscale_ip,
+          port: String(claimed.port || DEFAULT_API_PORT),
+          macAddress: claimed.mac_address,
+          broadcastIp: claimed.broadcast_ip,
+          deviceToken: claimed.device_token || "",
+          lastStatus: "online",
+          lastSeenAt: new Date().toISOString(),
+          source: "cloud",
+        });
+      }
       setPairingCode("");
       await loadLinkedHosts();
       setFeedbackTone("success");

@@ -136,9 +136,9 @@ export function normalizeLinkedHost(raw = {}, fallback = {}) {
     lanIp ||
     tailscaleIp ||
     "PC Vinculado";
-  const localSecret =
-    cleanStr(raw.localSecret ?? raw.local_secret ?? raw.localToken) ||
-    cleanStr(fallback.localSecret);
+  const deviceToken =
+    cleanStr(raw.deviceToken ?? raw.device_token) ||
+    cleanStr(fallback.deviceToken);
   const appVersion =
     cleanStr(raw.appVersion ?? raw.app_version ?? raw.version) ||
     cleanStr(fallback.appVersion);
@@ -173,7 +173,7 @@ export function normalizeLinkedHost(raw = {}, fallback = {}) {
     port,
     protocol,
     wolPort,
-    localSecret,
+    deviceToken,
     appVersion,
     lastStatus,
     lastSeenAt,
@@ -293,7 +293,6 @@ export function syncCloudLinkedHosts(profileKey = "local", cloudHosts = [], isOn
       broadcastIp: ch.broadcast_ip,
       port: ch.port || DEFAULT_API_PORT,
       macAddress: ch.mac_address,
-      localSecret: ch.local_secret,
       appVersion: ch.app_version,
       lastSeenAt: ch.last_seen_at,
       lastStatus: online ? "online" : "offline",
@@ -334,7 +333,6 @@ export function syncLanDiscoveryHosts(profileKey = "local", lanServers = []) {
       macAddress: srv.wol?.mac || "",
       broadcastIp: srv.wol?.broadcastIp || "",
       wolPort: srv.wol?.port || 9,
-      localSecret: srv.localToken || "",
       appVersion: srv.version || "",
       lastStatus: "online",
       lastSeenAt: nowIso,
@@ -455,8 +453,8 @@ export function selectLinkedHost(profileKey = "local", host) {
     });
   }
 
-  if (normalized.localSecret) {
-    setApiToken(normalized.localSecret, { remember: true });
+  if (normalized.deviceToken) {
+    setApiToken(normalized.deviceToken, { remember: true });
   }
 
   if (normalized.macAddress) {

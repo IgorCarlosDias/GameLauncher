@@ -22,12 +22,16 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 /**
- * Plugin nativo Capacitor para download autenticado, verificação SHA-256
- * e instalação nativa de atualizações do APK do GameLauncher via FileProvider.
+ * Flavor sideload: Plugin nativo Capacitor para download via HTTPS oficial do GitHub Releases,
+ * verificação obrigatória de checksum SHA-256 e instalação nativa do APK via FileProvider.
  */
 @CapacitorPlugin(name = "AppUpdater")
 public class AppUpdaterPlugin extends Plugin {
@@ -38,10 +42,32 @@ public class AppUpdaterPlugin extends Plugin {
     private static final int MAX_REDIRECTS = 5;
     private static final int BUFFER_SIZE = 16384;
     private static final long PROGRESS_THROTTLE_MS = 110L;
+    private static final Pattern SHA256_HEX_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
+
+    private static final Set<String> ALLOWED_GITHUB_HOSTS = new HashSet<>(
+        Arrays.asList(
+            "github.com",
+            "api.github.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com"
+        )
+    );
 
     private final AtomicBoolean isDownloading = new AtomicBoolean(false);
     private final AtomicBoolean cancelRequested = new AtomicBoolean(false);
     private volatile File pendingApkFile = null;
+
+    private static boolean isAllowedOfficialGithubHttpsUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
+        try {
+            URL url = new URL(rawUrl.trim());
+            if (!"https".equalsIgnoreCase(url.getProtocol())) return false;
+            String host = url.getHost() != null ? url.getHost().toLowerCase(Locale.ROOT) : "";
+            return ALLOWED_GITHUB_HOSTS.contains(host);
+        } catch (Exception ex) {
+            return false;
+        }
+    }
 
     @PluginMethod
     public void getAppInfo(final PluginCall call) {
@@ -61,6 +87,8 @@ public class AppUpdaterPlugin extends Plugin {
             res.put("versionCode", versionCode);
             res.put("packageName", context.getPackageName());
             res.put("canInstallPackages", canRequestInstall(context));
+            res.put("distributionChannel", "sideload");
+            res.put("selfUpdateSupported", true);
             res.put("sdkInt", Build.VERSION.SDK_INT);
             call.resolve(res);
         } catch (Exception ex) {
@@ -108,12 +136,27 @@ public class AppUpdaterPlugin extends Plugin {
     @PluginMethod
     public void downloadAndInstall(final PluginCall call) {
         final String rawUrl = call.getString("url", "");
-        final String token = call.getString("token", "");
         final String rawFileName = call.getString("fileName", "GameLauncher-update.apk");
         final String expectedSha256 = call.getString("expectedSha256", "");
+        final String normalizedExpectedSha = expectedSha256 != null
+            ? expectedSha256.trim().toLowerCase(Locale.ROOT)
+            : "";
 
-        if (rawUrl == null || (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://"))) {
-            call.reject("URL de download do APK inválida.");
+        // Hardening (A5): exige download exclusivamente via HTTPS oficial do GitHub
+        if (!isAllowedOfficialGithubHttpsUrl(rawUrl)) {
+            call.reject(
+                "URL bloqueada por segurança: o download de atualização deve usar exclusivamente HTTPS oficial do GitHub (github.com / objects.githubusercontent.com).",
+                "UNTRUSTED_UPDATE_URL"
+            );
+            return;
+        }
+
+        // Hardening (A5): exige checksum SHA-256 válido obrigatório antes de instalar
+        if (!SHA256_HEX_PATTERN.matcher(normalizedExpectedSha).matches()) {
+            call.reject(
+                "Checksum SHA-256 obrigatório ausente ou inválido. Instalação bloqueada por segurança.",
+                "MISSING_SHA256"
+            );
             return;
         }
 
@@ -148,8 +191,7 @@ public class AppUpdaterPlugin extends Plugin {
 
                     emitProgress("downloading", 0, 0L, -1L);
 
-                    HttpURLConnection conn = openConnectionFollowingRedirects(rawUrl, token);
-                    String headerSha256 = "";
+                    HttpURLConnection conn = openGithubHttpsFollowingRedirects(rawUrl);
                     long totalBytes = -1L;
                     long downloadedBytes = 0L;
                     MessageDigest sha256Digest = MessageDigest.getInstance("SHA-256");
@@ -157,15 +199,10 @@ public class AppUpdaterPlugin extends Plugin {
                     try {
                         int status = conn.getResponseCode();
                         if (status != HttpURLConnection.HTTP_OK) {
-                            throw new IOException("Servidor respondeu HTTP " + status + " ao baixar o APK.");
+                            throw new IOException("GitHub respondeu HTTP " + status + " ao baixar o APK.");
                         }
 
                         totalBytes = conn.getContentLengthLong();
-                        String respSha = conn.getHeaderField("X-Apk-Sha256");
-                        if (respSha != null) {
-                            headerSha256 = respSha.trim().toLowerCase(Locale.ROOT);
-                        }
-
                         byte[] buffer = new byte[BUFFER_SIZE];
                         long lastNotifyAt = 0L;
                         int lastPercent = -1;
@@ -206,12 +243,10 @@ public class AppUpdaterPlugin extends Plugin {
                     emitProgress("verifying", 100, downloadedBytes, totalBytes > 0 ? totalBytes : downloadedBytes);
 
                     String actualSha = bytesToHex(sha256Digest.digest());
-                    String shaToVerify = (expectedSha256 != null && !expectedSha256.trim().isEmpty())
-                        ? expectedSha256.trim().toLowerCase(Locale.ROOT)
-                        : headerSha256;
-
-                    if (!shaToVerify.isEmpty() && !actualSha.equalsIgnoreCase(shaToVerify)) {
-                        throw new IOException("Falha na verificação de integridade SHA-256 do APK baixado.");
+                    if (!actualSha.equalsIgnoreCase(normalizedExpectedSha)) {
+                        throw new IOException(
+                            "Falha na verificação obrigatória SHA-256 do APK baixado (integridade comprometida)."
+                        );
                     }
 
                     if (finalApkFile.exists()) {
@@ -354,29 +389,20 @@ public class AppUpdaterPlugin extends Plugin {
         notifyListeners("downloadProgress", payload);
     }
 
-    private static HttpURLConnection openConnectionFollowingRedirects(String initialUrl, String token) throws IOException {
-        URL originalUrl = new URL(initialUrl);
-        URL currentUrl = originalUrl;
+    private static HttpURLConnection openGithubHttpsFollowingRedirects(String initialUrl) throws IOException {
+        URL currentUrl = new URL(initialUrl);
 
         for (int redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
+            if (!isAllowedOfficialGithubHttpsUrl(currentUrl.toString())) {
+                throw new IOException("Redirecionamento bloqueado: domínio fora do GitHub HTTPS oficial.");
+            }
+
             HttpURLConnection conn = (HttpURLConnection) currentUrl.openConnection();
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestMethod("GET");
             conn.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream, */*");
-
-            // Envia credenciais Bearer apenas para a mesma origem original
-            boolean sameOrigin =
-                currentUrl.getProtocol().equalsIgnoreCase(originalUrl.getProtocol()) &&
-                currentUrl.getHost().equalsIgnoreCase(originalUrl.getHost()) &&
-                effectivePort(currentUrl) == effectivePort(originalUrl);
-
-            if (sameOrigin && token != null && !token.trim().isEmpty()) {
-                String cleanToken = token.trim();
-                conn.setRequestProperty("Authorization", "Bearer " + cleanToken);
-                conn.setRequestProperty("x-api-token", cleanToken);
-            }
 
             int status = conn.getResponseCode();
             if (
@@ -397,12 +423,6 @@ public class AppUpdaterPlugin extends Plugin {
             return conn;
         }
         throw new IOException("Excesso de redirecionamentos ao baixar o APK.");
-    }
-
-    private static int effectivePort(URL url) {
-        int port = url.getPort();
-        if (port != -1) return port;
-        return "https".equalsIgnoreCase(url.getProtocol()) ? 443 : 80;
     }
 
     private static void launchInstallerIntent(Context context, File apkFile) {

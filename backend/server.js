@@ -9,7 +9,7 @@ const rateLimit = require("express-rate-limit");
 const fs = require("fs");
 const os = require("os");
 const crypto = require("crypto");
-const { exec, execFile } = require("child_process");
+const { execFile } = require("child_process");
 const axios = require("axios");
 
 // Otimização de Performance para Jogos (Windows NT Kernel):
@@ -31,7 +31,15 @@ const { createHostPairingManager } = require("./services/hostPairingService");
 const { wsManager } = require("./services/wsManager");
 const { dbRun, dbGet, dbAll, initDatabase } = require("./database");
 const security = require("./lib/security");
-const { verifyTokenTimingSafe, extractRequestToken } = security;
+const {
+  verifyTokenTimingSafe,
+  extractRequestToken,
+  isLoopbackIp,
+  isAllowedSupabaseUrl,
+  isValidWolBroadcastIp,
+  getSelectiveBindAddresses,
+  maskIpForLog,
+} = security;
 const {
   normalizeMacAddress,
   computeSubnetBroadcast,
@@ -57,6 +65,7 @@ const {
   formatPowerDurationPt,
 } = require("./lib/powerTimer");
 const {
+  isBlockedUploadExtension,
   getDefaultUploadFolder,
   resolveUploadFolder,
   sanitizeUploadFilename,
@@ -168,33 +177,76 @@ process.env.API_TOKEN = API_TOKEN;
 // Wrappers que vinculam as regras de rede (backend/lib/security.js) ao SERVER_IP atual (mutável via /settings)
 const getAllowedSubnetPrefix = () => security.getAllowedSubnetPrefix(SERVER_IP);
 const isAllowedClientIp = (rawIp) => security.isAllowedClientIp(rawIp, SERVER_IP);
-const isAllowedOrigin = (origin) => security.isAllowedOrigin(origin, SERVER_IP);
+const isAllowedOrigin = (origin, allowEmpty = false) =>
+  security.isAllowedOrigin(origin, SERVER_IP, {
+    frontendPort: FRONTEND_PORT,
+    apiPort: PORT,
+    allowEmptyOrigin: allowEmpty,
+  });
 
+// Rate limiter dedicado para falhas de autenticação (401) com backoff progressivo por IP
+const AUTH_FAIL_WINDOW_MS = 60 * 1000;
+const AUTH_FAIL_MAX = 10;
+const authFailureTracker = new Map();
 
-// 1. Filtro de Sub-rede (bloqueia qualquer IP fora de 192.168.0.0/24 e localhost)
+function getAuthFailurePenalty(rawIp) {
+  const key = String(rawIp || "").replace(/^::ffff:/i, "").trim() || "unknown";
+  const now = Date.now();
+  const entry = authFailureTracker.get(key);
+  if (!entry) return { blocked: false, retryAfterSec: 0 };
+  if (entry.blockedUntil > now) {
+    return { blocked: true, retryAfterSec: Math.ceil((entry.blockedUntil - now) / 1000) };
+  }
+  if (now - entry.windowStart > AUTH_FAIL_WINDOW_MS) {
+    authFailureTracker.delete(key);
+  }
+  return { blocked: false, retryAfterSec: 0 };
+}
+
+function recordAuthFailure(rawIp) {
+  const key = String(rawIp || "").replace(/^::ffff:/i, "").trim() || "unknown";
+  const now = Date.now();
+  let entry = authFailureTracker.get(key);
+  if (!entry || now - entry.windowStart > AUTH_FAIL_WINDOW_MS) {
+    entry = { count: 0, windowStart: now, blockedUntil: 0 };
+  }
+  entry.count += 1;
+  if (entry.count >= AUTH_FAIL_MAX) {
+    const excess = entry.count - AUTH_FAIL_MAX;
+    const backoffMs = Math.min(15 * 60 * 1000, 60 * 1000 * Math.pow(2, Math.min(excess, 4)));
+    entry.blockedUntil = now + backoffMs;
+  }
+  authFailureTracker.set(key, entry);
+  return entry;
+}
+
+function clearAuthFailures(rawIp) {
+  const key = String(rawIp || "").replace(/^::ffff:/i, "").trim();
+  if (key) authFailureTracker.delete(key);
+}
+
+// 1. Filtro de Sub-rede (calculado dinamicamente pela máscara real das interfaces LAN + Tailscale)
 app.use((req, res, next) => {
   const clientIp = req.socket?.remoteAddress || req.ip || "";
   if (!isAllowedClientIp(clientIp)) {
-    console.warn(`[Segurança] Acesso bloqueado de IP fora da sub-rede autorizada: ${clientIp}`);
+    console.warn(`[Segurança] Acesso bloqueado de IP fora da sub-rede autorizada: ${maskIpForLog(clientIp)}`);
     return res.status(403).json({
       success: false,
-      message: "Acesso negado: dispositivo fora da sub-rede local autorizada (192.168.0.0/24) ou da rede Tailscale.",
+      message: "Acesso negado: dispositivo fora da sub-rede local autorizada ou da rede Tailscale.",
     });
   }
   next();
 });
 
-// 2. CORS restrito exclusivamente ao endereço do Frontend
-
-
+// 2. CORS com allowlist exata de origens
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Requisições sem header Origin (ex: imagens estáticas ou chamadas diretas locais)
-      // passam pelo CORS mas são barradas pelo requireApiToken nas rotas protegidas
+      // Requisições sem header Origin (ex: imagens estáticas ou chamadas nativas/loopback)
+      // passam pelo CORS mas continuam exigindo Bearer token nas rotas protegidas
       if (!origin) return callback(null, true);
 
-      if (isAllowedOrigin(origin)) {
+      if (isAllowedOrigin(origin, false)) {
         return callback(null, true);
       }
       console.warn(`[Segurança] Origem CORS bloqueada: ${origin}`);
@@ -205,7 +257,8 @@ app.use(
   })
 );
 
-app.use(express.json({ limit: "10mb" }));
+// Limite reduzido de JSON para 256 KB (uploads utilizam stream direto sem express.json)
+app.use(express.json({ limit: "256kb" }));
 
 // Rate limiters para proteção contra abuso e conformidade com CodeQL
 const apiLimiter = rateLimit({
@@ -225,12 +278,11 @@ const systemActionLimiter = rateLimit({
 
 app.use(apiLimiter);
 
-// 3. Autenticação por Bearer Token (AUTH_TOKEN / API_TOKEN) para todos os endpoints REST
-
+// 3. Autenticação por Bearer Token (API_TOKEN ou device_token revogável; nunca aceita host_secret nem ?token=)
 app.use((req, res, next) => {
   if (req.method === "OPTIONS") return next();
 
-  // Permite ping básico de disponibilidade (GET /), descoberta local (GET /discover) e arquivos estáticos de capa (/covers/*)
+  // Permite ping básico de disponibilidade (GET /), descoberta pública sem segredos (GET /discover) e capas (/covers/*)
   if (
     (req.method === "GET" || req.method === "HEAD") &&
     (req.path === "/" || req.path === "/discover" || req.path.startsWith("/covers/"))
@@ -238,21 +290,29 @@ app.use((req, res, next) => {
     return next();
   }
 
-  // Endpoints de pareamento do host acessados localmente pela bandeja (loopback)
+  // Endpoints de pareamento e revogação acessados exclusivamente via loopback pelo GameLauncher.exe
   const remoteIp = String(req.socket?.remoteAddress || "");
-  const isLoopbackReq =
-    remoteIp === "127.0.0.1" || remoteIp === "::1" || remoteIp === "::ffff:127.0.0.1";
-  if (isLoopbackReq && req.path.startsWith("/host/pairing/")) {
+  if (isLoopbackIp(remoteIp) && req.path.startsWith("/host/pairing/")) {
     return next();
   }
 
-  const candidateToken = extractRequestToken(req);
-  const hostSecret = hostPairingManager ? hostPairingManager.getLocalSecret() : "";
-  const validApiToken = verifyTokenTimingSafe(candidateToken, API_TOKEN);
-  const validHostSecret = Boolean(hostSecret) && verifyTokenTimingSafe(candidateToken, hostSecret);
+  const penalty = getAuthFailurePenalty(remoteIp);
+  if (penalty.blocked) {
+    res.setHeader("Retry-After", String(penalty.retryAfterSec));
+    return res.status(429).json({
+      success: false,
+      code: "AUTH_RATE_LIMITED",
+      message: `Muitas tentativas de autenticação inválidas. Tente novamente em ${penalty.retryAfterSec}s.`,
+    });
+  }
 
-  if (!validApiToken && !validHostSecret) {
-    console.warn(`[Segurança] 401 Unauthorized em ${req.method} ${req.path} (IP: ${req.socket?.remoteAddress})`);
+  const candidateToken = extractRequestToken(req);
+  const validApiToken = verifyTokenTimingSafe(candidateToken, API_TOKEN);
+  const validDeviceToken = hostPairingManager ? hostPairingManager.verifyDeviceToken(candidateToken) : false;
+
+  if (!validApiToken && !validDeviceToken) {
+    recordAuthFailure(remoteIp);
+    console.warn(`[Segurança] 401 Unauthorized em ${req.method} ${req.path} (IP: ${maskIpForLog(remoteIp)})`);
     res.setHeader("WWW-Authenticate", 'Bearer realm="GameLauncher"');
     return res.status(401).json({
       success: false,
@@ -261,6 +321,7 @@ app.use((req, res, next) => {
     });
   }
 
+  clearAuthFailures(remoteIp);
   next();
 });
 
@@ -323,7 +384,28 @@ app.post("/host/pairing/start", async (req, res) => {
 
 app.post("/host/pairing/unlink", (req, res) => {
   hostPairingManager.unlinkHost();
-  res.json({ success: true, message: "PC desvinculado com sucesso." });
+  res.json({ success: true, message: "PC desvinculado e segredos rotacionados com sucesso." });
+});
+
+app.get("/host/pairing/devices", (req, res) => {
+  res.json({ success: true, devices: hostPairingManager.listDevices() });
+});
+
+app.delete("/host/pairing/devices/:id", (req, res) => {
+  const result = hostPairingManager.revokeDevice(req.params.id);
+  if (!result.success) {
+    return res.status(404).json({ success: false, message: "Dispositivo não encontrado." });
+  }
+  res.json({ success: true, message: "Dispositivo revogado com sucesso." });
+});
+
+app.post("/host/pairing/devices/revoke-all", (req, res) => {
+  const result = hostPairingManager.revokeAllDevices();
+  res.json({
+    success: true,
+    revokedCount: result.revokedCount,
+    message: "Todos os dispositivos pareados foram revogados.",
+  });
 });
 
 app.get("/discover", (req, res) => {
@@ -334,12 +416,12 @@ app.get("/discover", (req, res) => {
       return "1.0.0";
     }
   })();
+  // Segurança (C1): nunca expor tokens ou segredos em /discover
   res.json(
     buildDiscoveryPayload({
       port: PORT,
       version: pkgVersion,
       requiresAuth: Boolean(API_TOKEN),
-      localToken: API_TOKEN || hostPairingManager.getLocalSecret(),
       wol: getHostWolInfo(),
       serverIp: SERVER_IP,
     })
@@ -650,8 +732,9 @@ function getSteamInstallPath() {
   }
 
   return new Promise((resolve) => {
-    exec(
-      'reg query "HKCU\\Software\\Valve\\Steam" /v SteamPath',
+    execFile(
+      "reg.exe",
+      ["query", "HKCU\\Software\\Valve\\Steam", "/v", "SteamPath"],
       { encoding: "utf8", windowsHide: true },
       (err, stdout) => {
         if (!err && stdout) {
@@ -1215,14 +1298,6 @@ function persistEnvFiles({
       ? supabaseKey
       : process.env.SUPABASE_KEY || ""
   );
-  const cleanSupabaseEmail = sanitizeEnvValue(
-    supabaseEmail !== undefined ? supabaseEmail : process.env.SUPABASE_EMAIL || ""
-  );
-  const cleanSupabasePassword = sanitizeEnvValue(
-    supabasePassword !== undefined && String(supabasePassword).trim() !== ""
-      ? supabasePassword
-      : process.env.SUPABASE_PASSWORD || ""
-  );
   const cleanApiToken = sanitizeEnvValue(
     apiToken !== undefined && String(apiToken).trim() !== ""
       ? apiToken
@@ -1257,16 +1332,13 @@ function persistEnvFiles({
     `STEAM_API_KEY=${cleanSteamApiKey}`,
     `STEAM_USER_ID=${cleanSteamUserId}`,
     "",
-    "# Supabase Cloud Sync",
+    "# Supabase Cloud Sync (host autentica exclusivamente via host_secret / Edge Function)",
     `SUPABASE_URL=${cleanSupabaseUrl}`,
     `SUPABASE_KEY=${cleanSupabaseKey}`,
-    `SUPABASE_EMAIL=${cleanSupabaseEmail}`,
-    `SUPABASE_PASSWORD=${cleanSupabasePassword}`,
     "",
     "# Seguranca da API (Token Bearer exigido em todas as rotas e WebSocket)",
     `AUTH_TOKEN=${cleanApiToken}`,
     `API_TOKEN=${cleanApiToken}`,
-    `VITE_API_TOKEN=${cleanApiToken}`,
     "",
   ].join("\n");
 
@@ -1281,8 +1353,6 @@ function persistEnvFiles({
     `GAME_FOLDER=${cleanFolder}`,
     `SUPABASE_URL=${cleanSupabaseUrl}`,
     `SUPABASE_KEY=${cleanSupabaseKey}`,
-    `SUPABASE_EMAIL=${cleanSupabaseEmail}`,
-    `SUPABASE_PASSWORD=${cleanSupabasePassword}`,
     `AUTH_TOKEN=${cleanApiToken}`,
     `API_TOKEN=${cleanApiToken}`,
     "",
@@ -1293,7 +1363,6 @@ function persistEnvFiles({
     `VITE_PORT=${cleanFrontendPort}`,
     `VITE_API_PORT=${cleanPort}`,
     `VITE_API_URL=${apiUrl}`,
-    `VITE_API_TOKEN=${cleanApiToken}`,
     "",
   ].join("\n");
 
@@ -1313,8 +1382,8 @@ function persistEnvFiles({
   process.env.STEAM_USER_ID = cleanSteamUserId;
   process.env.SUPABASE_URL = cleanSupabaseUrl;
   process.env.SUPABASE_KEY = cleanSupabaseKey;
-  process.env.SUPABASE_EMAIL = cleanSupabaseEmail;
-  process.env.SUPABASE_PASSWORD = cleanSupabasePassword;
+  delete process.env.SUPABASE_EMAIL;
+  delete process.env.SUPABASE_PASSWORD;
   process.env.AUTH_TOKEN = cleanApiToken;
   process.env.API_TOKEN = cleanApiToken;
 
@@ -2332,8 +2401,9 @@ async function listRunningProcesses() {
 
   // 2. Fallback seguro caso o syscontrol não esteja disponível
   return new Promise((resolve) => {
-    exec(
-      "tasklist /FO CSV /NH",
+    execFile(
+      "tasklist.exe",
+      ["/FO", "CSV", "/NH"],
       { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, windowsHide: true },
       (err, stdout) => {
         if (err || !stdout) return resolve(null);
@@ -2365,8 +2435,9 @@ async function getSteamRunningAppId() {
   } catch {}
 
   return new Promise((resolve) => {
-    exec(
-      'reg query "HKCU\\Software\\Valve\\Steam" /v RunningAppID',
+    execFile(
+      "reg.exe",
+      ["query", "HKCU\\Software\\Valve\\Steam", "/v", "RunningAppID"],
       { encoding: "utf8", windowsHide: true },
       (err, stdout) => {
         if (err || !stdout) return resolve(null);
@@ -2395,8 +2466,14 @@ async function getProcessStartTime(pid) {
   } catch {}
 
   return new Promise((resolve) => {
-    exec(
-      `powershell -NoProfile -NonInteractive -Command "(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')"`,
+    execFile(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`,
+      ],
       { encoding: "utf8", timeout: 6000, windowsHide: true },
       (err, stdout) => {
         if (err || !stdout) return resolve(null);
@@ -2773,10 +2850,10 @@ app.get("/settings", async (req, res) => {
     const steamUserId = (process.env.STEAM_USER_ID || "").trim();
     const detectedSteam = detectLocalSteamUser();
     const supabaseKey = (process.env.SUPABASE_KEY || "").trim();
-    const supabasePassword = (process.env.SUPABASE_PASSWORD || "").trim();
 
     const wolInfo = getHostWolInfo();
 
+    // Segurança (C3): nunca retorna segredos/chaves/senhas em texto puro em GET /settings
     res.json({
       success: true,
       env: {
@@ -2788,21 +2865,14 @@ app.get("/settings", async (req, res) => {
         frontendUrl: `http://${SERVER_IP || "127.0.0.1"}:${FRONTEND_PORT || 8060}`,
         gameFolder: GAME_FOLDER || "",
         hasSteamGridDbKey: Boolean(steamGridDbKey),
-        steamGridDbKey: steamGridDbKey,
         steamGridDbKeyHint: maskSecretHint(steamGridDbKey),
         hasSteamApiKey: Boolean(steamApiKey),
-        steamApiKey: steamApiKey,
         steamApiKeyHint: maskSecretHint(steamApiKey),
         steamUserId: steamUserId || detectedSteam.steamId64 || "",
         supabaseUrl: process.env.SUPABASE_URL || "",
         hasSupabaseKey: Boolean(supabaseKey),
-        supabaseKey: supabaseKey,
         supabaseKeyHint: maskSecretHint(supabaseKey),
-        supabaseEmail: (process.env.SUPABASE_EMAIL || "").trim(),
-        hasSupabasePassword: Boolean(supabasePassword),
-        supabasePassword: supabasePassword,
         hasApiToken: Boolean(API_TOKEN),
-        apiToken: API_TOKEN,
         apiTokenHint: maskSecretHint(API_TOKEN),
       },
       steam: {
@@ -2814,8 +2884,6 @@ app.get("/settings", async (req, res) => {
       supabase: {
         url: process.env.SUPABASE_URL || "",
         hasKey: Boolean(supabaseKey),
-        email: (process.env.SUPABASE_EMAIL || "").trim(),
-        hasPassword: Boolean(supabasePassword),
         status: typeof supabaseSync?.getSyncStatus === "function" ? supabaseSync.getSyncStatus() : null,
       },
       automation: {
@@ -3008,7 +3076,41 @@ app.put("/settings", async (req, res) => {
     const body = req.body || {};
     const envInput = body.env && typeof body.env === "object" ? body.env : body;
     const autoInput =
-      body.automation && typeof body.automation === "object" ? body.automation : body;
+      body.automation && typeof body.automation === "object" ? { ...body.automation } : { ...body };
+
+    const remoteIp = String(req.socket?.remoteAddress || "");
+    const fromLoopback = isLoopbackIp(remoteIp);
+
+    const hostOnlyEnvKeys = [
+      "serverIp",
+      "targetMac",
+      "port",
+      "frontendPort",
+      "gameFolder",
+      "steamGridDbKey",
+      "steamApiKey",
+      "supabaseUrl",
+      "supabaseKey",
+      "apiToken",
+    ];
+    const wantsHostEnvChange = hostOnlyEnvKeys.some((k) => envInput[k] !== undefined);
+    const wantsUploadFolderChange = autoInput.uploadFolder !== undefined;
+
+    if (!fromLoopback && (wantsHostEnvChange || wantsUploadFolderChange)) {
+      return res.status(403).json({
+        success: false,
+        code: "LOOPBACK_ONLY_SETTING",
+        message:
+          "Configurações sensíveis do host (pastas, portas, IP, chaves e URLs) só podem ser alteradas localmente pelo GameLauncher.exe no PC.",
+      });
+    }
+
+    if (envInput.supabaseUrl !== undefined && !isAllowedSupabaseUrl(envInput.supabaseUrl)) {
+      return res.status(400).json({
+        success: false,
+        message: "URL do Supabase inválida. Utilize HTTPS de um projeto *.supabase.co autorizado.",
+      });
+    }
 
     const prevIp = SERVER_IP;
     const prevPort = String(PORT);
@@ -3016,31 +3118,41 @@ app.put("/settings", async (req, res) => {
     const prevFolder = GAME_FOLDER;
     const prevKey = (process.env.STEAMGRIDDB_KEY || "").trim();
 
-    const savedEnv = persistEnvFiles({
-      serverIp: envInput.serverIp !== undefined ? envInput.serverIp : SERVER_IP,
-      targetMac: envInput.targetMac,
-      port: envInput.port !== undefined ? envInput.port : PORT,
-      frontendPort:
-        envInput.frontendPort !== undefined ? envInput.frontendPort : FRONTEND_PORT,
-      gameFolder: envInput.gameFolder !== undefined ? envInput.gameFolder : GAME_FOLDER,
-      steamGridDbKey: envInput.steamGridDbKey,
-      steamApiKey: envInput.steamApiKey,
-      steamUserId: envInput.steamUserId,
-      supabaseUrl:
-        envInput.supabaseUrl !== undefined
-          ? envInput.supabaseUrl
-          : process.env.SUPABASE_URL || "",
-      supabaseKey: envInput.supabaseKey,
-      supabaseEmail:
-        envInput.supabaseEmail !== undefined
-          ? envInput.supabaseEmail
-          : process.env.SUPABASE_EMAIL || "",
-      supabasePassword: envInput.supabasePassword,
-      apiToken: envInput.apiToken,
-    });
+    let savedEnv = {
+      serverIp: SERVER_IP || "127.0.0.1",
+      port: Number(PORT) || 3060,
+      frontendPort: Number(FRONTEND_PORT) || 8060,
+      gameFolder: GAME_FOLDER || "",
+    };
+    let newKeyVal = prevKey;
 
-    const newKeyVal = savedEnv._internalKeyChanged || "";
-    delete savedEnv._internalKeyChanged;
+    if (fromLoopback && (wantsHostEnvChange || envInput.steamUserId !== undefined)) {
+      const persisted = persistEnvFiles({
+        serverIp: envInput.serverIp !== undefined ? envInput.serverIp : SERVER_IP,
+        targetMac: envInput.targetMac,
+        port: envInput.port !== undefined ? envInput.port : PORT,
+        frontendPort:
+          envInput.frontendPort !== undefined ? envInput.frontendPort : FRONTEND_PORT,
+        gameFolder: envInput.gameFolder !== undefined ? envInput.gameFolder : GAME_FOLDER,
+        steamGridDbKey: envInput.steamGridDbKey,
+        steamApiKey: envInput.steamApiKey,
+        steamUserId: envInput.steamUserId,
+        supabaseUrl:
+          envInput.supabaseUrl !== undefined
+            ? envInput.supabaseUrl
+            : process.env.SUPABASE_URL || "",
+        supabaseKey: envInput.supabaseKey,
+        apiToken: envInput.apiToken,
+      });
+      newKeyVal = persisted._internalKeyChanged || "";
+      delete persisted._internalKeyChanged;
+      savedEnv = persisted;
+    }
+
+    // Impede alteração remota da pasta de upload
+    if (!fromLoopback) {
+      delete autoInput.uploadFolder;
+    }
 
     const savedAutomation = await saveAutomationSettings(autoInput);
 
@@ -4014,8 +4126,37 @@ app.post("/system/close-game", systemActionLimiter, async (req, res) => {
     }
   }
 
+  const PROTECTED_SYSTEM_EXES = new Set([
+    "explorer.exe",
+    "svchost.exe",
+    "csrss.exe",
+    "winlogon.exe",
+    "lsass.exe",
+    "services.exe",
+    "smss.exe",
+    "dwm.exe",
+    "msmpeng.exe",
+    "node.exe",
+    "gamelauncher.exe",
+  ]);
+  const knownGameExes = new Set();
+  for (const item of games) {
+    if (item.resolvedExe) knownGameExes.add(String(item.resolvedExe).toLowerCase());
+    if (Array.isArray(item.candidateExes)) {
+      for (const c of item.candidateExes) {
+        if (c) knownGameExes.add(String(c).toLowerCase());
+      }
+    }
+  }
+
   for (const im of imTargets) {
-    if (typeof im === "string" && /^[^"\\/:*?<>|\r\n]+\.exe$/i.test(im)) {
+    const lowerIm = typeof im === "string" ? im.trim().toLowerCase() : "";
+    if (
+      typeof im === "string" &&
+      /^[^"\\/:*?<>|\r\n]+\.exe$/i.test(im) &&
+      !PROTECTED_SYSTEM_EXES.has(lowerIm) &&
+      (knownGameExes.has(lowerIm) || (current && String(current.exeName || "").toLowerCase() === lowerIm))
+    ) {
       await runSysControl("killname", im);
       execFile("taskkill.exe", ["/F", "/IM", im, "/T"], { windowsHide: true }, () => {});
     }
@@ -4688,6 +4829,13 @@ app.post("/system/files/upload", async (req, res) => {
 
     const rawName = req.query.filename || req.headers["x-file-name"] || "arquivo.bin";
     const safeFilename = sanitizeUploadFilename(rawName);
+    if (isBlockedUploadExtension(safeFilename)) {
+      return res.status(400).json({
+        success: false,
+        code: "BLOCKED_FILE_EXTENSION",
+        message: "Tipo de arquivo executável ou script bloqueado por segurança.",
+      });
+    }
     const tempName = `.gl-upload-${crypto.randomUUID()}.part`;
     const tempPath = path.join(destDir, tempName);
 
@@ -4860,7 +5008,15 @@ app.post("/system/wake", systemActionLimiter, (req, res) => {
 
     client.bind(() => {
       client.setBroadcast(true);
-      const broadcastIp = req.body?.broadcastIp || process.env.WOL_BROADCAST || wolInfo.broadcastIp || "255.255.255.255";
+      const requestedBroadcast = req.body?.broadcastIp ? String(req.body.broadcastIp).trim() : "";
+      if (requestedBroadcast && !isValidWolBroadcastIp(requestedBroadcast)) {
+        client.close();
+        return res.status(400).json({
+          success: false,
+          message: "Endereço broadcastIp inválido. Informe um IPv4 privado ou 255.255.255.255.",
+        });
+      }
+      const broadcastIp = requestedBroadcast || process.env.WOL_BROADCAST || wolInfo.broadcastIp || "255.255.255.255";
       client.send(packet, 0, packet.length, 9, broadcastIp, (err) => {
         client.close();
         if (err) {
@@ -4950,8 +5106,11 @@ wsManager.configure({
   sysControlBin: SYSCONTROL_BIN,
   runSysControl,
   isAllowedClientIp,
-  isAllowedOrigin,
-  verifyToken: (token) => verifyTokenTimingSafe(token, API_TOKEN),
+  isAllowedOrigin: (origin) => isAllowedOrigin(origin, false),
+  verifyToken: (token) =>
+    verifyTokenTimingSafe(token, API_TOKEN) ||
+    (hostPairingManager ? hostPairingManager.verifyDeviceToken(token) : false),
+  onAuthFailure: (ip) => recordAuthFailure(ip),
   getHostStatusPayload: () => {
     const wol = getHostWolInfo();
     return {
@@ -5010,10 +5169,25 @@ wsManager.configure({
   },
 });
 
+const bindAddresses = getSelectiveBindAddresses(SERVER_IP);
+const primaryBindHost = bindAddresses[0] || "127.0.0.1";
+const extraBindHosts = bindAddresses.slice(1);
+
 wsManager.attachServer(server);
 
-server.listen(PORT, "0.0.0.0", () => {
+server.listen(PORT, primaryBindHost, () => {
   console.clear();
+
+  for (const extraHost of extraBindHosts) {
+    const extraServer = http.createServer(app);
+    wsManager.attachServer(extraServer);
+    extraServer.on("error", (err) => {
+      if (err.code !== "EADDRINUSE") {
+        console.warn(`[API] Aviso ao escutar em ${extraHost}:${PORT}: ${err.message}`);
+      }
+    });
+    extraServer.listen(PORT, extraHost);
+  }
 
   startDiscoveryResponder(() => {
     const pkgVersion = (() => {
@@ -5035,7 +5209,7 @@ server.listen(PORT, "0.0.0.0", () => {
   // Se o PC já estiver vinculado via Supabase (host-identity.json), inicia heartbeat automático
   hostPairingManager.startHeartbeatLoop();
 
-  // Em modo instalado (sem Vite dev server), serve frontend/dist na porta FRONTEND_PORT (8060)
+  // Em modo instalado (sem Vite dev server), serve frontend/dist na porta FRONTEND_PORT (8060) com bind seletivo
   const frontendDistDir = path.resolve(__dirname, "../frontend/dist");
   const frontendIndexHtml = path.join(frontendDistDir, "index.html");
   const fePortNum = Number(FRONTEND_PORT) || 8060;
@@ -5045,21 +5219,28 @@ server.listen(PORT, "0.0.0.0", () => {
     feApp.use((_req, res) => {
       res.sendFile(frontendIndexHtml);
     });
-    const feServer = http.createServer(feApp);
-    feServer.on("error", (err) => {
-      if (err.code !== "EADDRINUSE") {
-        console.warn(`[Frontend] Aviso ao servir frontend/dist na porta ${fePortNum}: ${err.message}`);
-      }
-    });
-    feServer.listen(fePortNum, "0.0.0.0", () => {
-      console.log(`[Frontend] Servindo interface web em http://${SERVER_IP}:${fePortNum}`);
-    });
+    for (const feHost of bindAddresses) {
+      const feServer = http.createServer(feApp);
+      feServer.on("error", (err) => {
+        if (err.code !== "EADDRINUSE") {
+          console.warn(`[Frontend] Aviso ao servir frontend/dist em ${feHost}:${fePortNum}: ${err.message}`);
+        }
+      });
+      feServer.listen(fePortNum, feHost, () => {
+        if (feHost === SERVER_IP || feHost === primaryBindHost) {
+          console.log(`[Frontend] Servindo interface web em http://${feHost}:${fePortNum}`);
+        }
+      });
+    }
   }
 
   console.log(`
 =================================
        GameLauncher Server
 =================================
+
+Bind seletivo (sem 0.0.0.0):
+${bindAddresses.join(", ")}
 
 API (Backend):
 http://${SERVER_IP}:${PORT}

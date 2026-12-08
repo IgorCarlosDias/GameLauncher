@@ -11,6 +11,14 @@ on:
         options:
           - release
           - debug
+      distribution_channel:
+        description: "Canal de distribuição (sideload = GitHub auto-update, play = Google Play Store)"
+        required: true
+        default: "sideload"
+        type: choice
+        options:
+          - sideload
+          - play
   push:
     branches: [ main, dev ]
     paths:
@@ -39,7 +47,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: ☕ Setup Java JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -50,6 +58,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_DISTRIBUTION_CHANNEL: ${{ inputs.distribution_channel || 'sideload' }}
         run: |
           npm ci
           npm run lint
@@ -80,23 +89,34 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x ./gradlew
-          if [ "${{ inputs.build_type }}" = "debug" ]; then
-            ./gradlew assembleDebug --no-daemon
+          CHANNEL="${{ inputs.distribution_channel || 'sideload' }}"
+          if [ "$CHANNEL" = "play" ]; then
+            FLAVOR_CAP="Play"
           else
-            ./gradlew assembleRelease --no-daemon
+            FLAVOR_CAP="Sideload"
+          fi
+          if [ "${{ inputs.build_type }}" = "debug" ]; then
+            ./gradlew "assemble${FLAVOR_CAP}Debug" --no-daemon
+          else
+            ./gradlew "assemble${FLAVOR_CAP}Release" --no-daemon
           fi
 
       - name: 📦 Prepare APK & SHA-256 Artifact
         id: apk_meta
         run: |
           VERSION="v$(node -p "require('./package.json').version")"
+          CHANNEL="${{ inputs.distribution_channel || 'sideload' }}"
           mkdir -p dist-apk
           if [ "${{ inputs.build_type }}" = "debug" ]; then
-            SRC="frontend/android/app/build/outputs/apk/debug/app-debug.apk"
-            NAME="GameLauncher-${VERSION}-android-debug.apk"
+            SRC="frontend/android/app/build/outputs/apk/${CHANNEL}/debug/app-${CHANNEL}-debug.apk"
+            NAME="GameLauncher-${VERSION}-android-${CHANNEL}-debug.apk"
           else
-            SRC="frontend/android/app/build/outputs/apk/release/app-release.apk"
-            NAME="GameLauncher-${VERSION}-android.apk"
+            SRC="frontend/android/app/build/outputs/apk/${CHANNEL}/release/app-${CHANNEL}-release.apk"
+            if [ "$CHANNEL" = "sideload" ]; then
+              NAME="GameLauncher-${VERSION}-android.apk"
+            else
+              NAME="GameLauncher-${VERSION}-android-play.apk"
+            fi
           fi
           cp "$SRC" "dist-apk/$NAME"
           (cd dist-apk && sha256sum "$NAME" > "${NAME}.sha256")
@@ -104,7 +124,7 @@ jobs:
           ls -lh dist-apk/
 
       - name: 📤 Upload Android APK Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: ${{ steps.apk_meta.outputs.APK_NAME }}
           path: |

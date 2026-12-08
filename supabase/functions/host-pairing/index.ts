@@ -50,9 +50,10 @@ Deno.serve(async (req) => {
   // 1. PC Host solicita um código temporário de 6 dígitos
   if (action === "create") {
     const hostname = String(payload.hostname || "").trim();
-    const localSecret = String(payload.local_secret || "").trim();
-    if (!hostname || !localSecret) {
-      return jsonResponse({ error: "hostname e local_secret são obrigatórios" }, 400);
+    const hostSecret = String(payload.host_secret || payload.local_secret || "").trim();
+    const pairingDeviceToken = String(payload.pairing_device_token || "").trim();
+    if (!hostname || !hostSecret) {
+      return jsonResponse({ error: "hostname e host_secret são obrigatórios" }, 400);
     }
 
     // Limpa códigos expirados antigos
@@ -75,7 +76,9 @@ Deno.serve(async (req) => {
         port: Number(payload.port) || 3060,
         mac_address: String(payload.mac_address || ""),
         broadcast_ip: String(payload.broadcast_ip || ""),
-        local_secret: localSecret,
+        local_secret: hostSecret,
+        host_secret: hostSecret,
+        pairing_device_token: pairingDeviceToken || null,
         os_version: String(payload.os_version || "Windows"),
         app_version: String(payload.app_version || ""),
         expires_at: expiresAt,
@@ -124,12 +127,12 @@ Deno.serve(async (req) => {
     });
   }
 
-  // 3. Heartbeat periódico do PC Host (atualiza IP, MAC, versão e last_seen_at)
+  // 3. Heartbeat periódico do PC Host (autenticado exclusivamente via host_secret)
   if (action === "heartbeat") {
     const hostId = String(payload.host_id || "").trim();
-    const localSecret = String(payload.local_secret || "").trim();
-    if (!hostId || !localSecret) {
-      return jsonResponse({ error: "host_id e local_secret são obrigatórios" }, 400);
+    const hostSecret = String(payload.host_secret || payload.local_secret || "").trim();
+    if (!hostId || !hostSecret) {
+      return jsonResponse({ error: "host_id e host_secret são obrigatórios" }, 400);
     }
 
     const { data, error } = await admin
@@ -145,7 +148,7 @@ Deno.serve(async (req) => {
         updated_at: new Date().toISOString(),
       })
       .eq("id", hostId)
-      .eq("local_secret", localSecret)
+      .or(`host_secret.eq.${hostSecret},local_secret.eq.${hostSecret}`)
       .select("id, hostname, last_seen_at")
       .maybeSingle();
 

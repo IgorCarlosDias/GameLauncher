@@ -83,6 +83,9 @@ function extractApkAssetFromGithubRelease(rawRelease) {
 
   const shaAsset = assets.find((a) => String(a?.name || "") === `${apkAsset.name}.sha256`);
 
+  const browserDownloadUrl = String(apkAsset.browser_download_url || apkAsset.url || "").trim();
+  const shaBrowserDownloadUrl = String(shaAsset?.browser_download_url || shaAsset?.url || "").trim();
+
   return {
     version,
     versionCode: versionToCode(version),
@@ -93,6 +96,8 @@ function extractApkAssetFromGithubRelease(rawRelease) {
     releaseTitle: String(rawRelease.name || `GameLauncher v${version}`).trim(),
     releaseNotes: sanitizeReleaseNotes(rawRelease.body || ""),
     releaseUrl: String(rawRelease.html_url || rawRelease.url || "").trim(),
+    githubDownloadUrl: browserDownloadUrl.startsWith("https://github.com/") ? browserDownloadUrl : "",
+    githubShaDownloadUrl: shaBrowserDownloadUrl.startsWith("https://github.com/") ? shaBrowserDownloadUrl : "",
     githubAssetApiUrl: String(apkAsset.url || "").trim(),
     githubShaApiUrl: String(shaAsset?.url || "").trim(),
     sha256: null,
@@ -228,6 +233,17 @@ async function checkForApkUpdate({ currentVersion = "", force = false } = {}) {
       sha256 = null;
     }
   }
+  if (!sha256 && githubRelease?.githubShaDownloadUrl) {
+    try {
+      const shaResp = await axios.get(githubRelease.githubShaDownloadUrl, {
+        timeout: 8000,
+        responseType: "text",
+      });
+      sha256 = parseSha256Content(String(shaResp.data || ""));
+    } catch {
+      sha256 = null;
+    }
+  }
 
   let releaseNotes = best.releaseNotes || "";
   if (!releaseNotes) {
@@ -235,6 +251,11 @@ async function checkForApkUpdate({ currentVersion = "", force = false } = {}) {
   }
 
   const updateAvailable = isNewerVersion(best.version, normalizedCurrent);
+  const githubRepo = getConfiguredGithubRepo();
+  const canonicalGithubDownloadUrl =
+    best.githubDownloadUrl ||
+    githubRelease?.githubDownloadUrl ||
+    `https://github.com/${githubRepo}/releases/download/v${best.version}/${best.fileName}`;
 
   return {
     success: true,
@@ -251,6 +272,7 @@ async function checkForApkUpdate({ currentVersion = "", force = false } = {}) {
     releaseTitle: best.releaseTitle || `GameLauncher v${best.version}`,
     releaseNotes,
     releaseUrl: best.releaseUrl || "",
+    githubDownloadUrl: canonicalGithubDownloadUrl,
     downloadPath: `/system/app-update/download?version=${encodeURIComponent(best.version)}`,
     checkedAt,
   };

@@ -72,7 +72,7 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
         ...host,
         source: host.source || "cloud",
       });
-      onAuthenticated?.({ token: selected?.localSecret || host.local_secret || "" });
+      onAuthenticated?.({ token: selected?.deviceToken || "" });
     },
     [onAuthenticated, session]
   );
@@ -92,13 +92,12 @@ export default function AuthModal({ open, canDismiss = false, onClose, onAuthent
         macAddress: srv.wol?.mac || "",
         broadcastIp: srv.wol?.broadcastIp || "",
         wolPort: srv.wol?.port || 9,
-        localSecret: srv.localToken || "",
         appVersion: srv.version || "",
         lastStatus: "online",
         lastSeenAt: new Date().toISOString(),
         source: "lan",
       });
-      onAuthenticated?.({ token: srv.localToken || "" });
+      onAuthenticated?.({ token: "" });
     },
     [onAuthenticated, session]
   );

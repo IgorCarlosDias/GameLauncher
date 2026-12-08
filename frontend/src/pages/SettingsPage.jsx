@@ -971,7 +971,7 @@ export default function SettingsPage({
                     </div>
                   </div>
 
-                  {appUpdate && (
+                  {appUpdate && appUpdate.selfUpdateEnabled && (
                     <div className="settings-group">
                       <span className="settings-group__label">
                         Atualizações do Aplicativo (APK)

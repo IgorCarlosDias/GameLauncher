@@ -3,6 +3,8 @@ import { App as CapApp } from "@capacitor/app";
 import { errorMessage, isNativeApp, systemApi } from "../api";
 import {
   BUNDLED_APP_VERSION,
+  DISTRIBUTION_CHANNEL,
+  IS_PLAY_CHANNEL,
   cancelNativeApkDownload,
   checkNativeInstallPermission,
   cleanupNativeApkCache,
@@ -35,7 +37,9 @@ export function useAppUpdate({ pcOnline, authModalOpen = false, toast } = {}) {
   const [installedVersion, setInstalledVersion] = useState(
     () => normalizeVersion(BUNDLED_APP_VERSION) || "0.0.0"
   );
-  const [autoCheckEnabled, setAutoCheckEnabledState] = useState(() => isAutoUpdateEnabled());
+  const [distributionChannel, setDistributionChannel] = useState(DISTRIBUTION_CHANNEL);
+  const [selfUpdateEnabled, setSelfUpdateEnabled] = useState(!IS_PLAY_CHANNEL);
+  const [autoCheckEnabled, setAutoCheckEnabledState] = useState(() => !IS_PLAY_CHANNEL && isAutoUpdateEnabled());
   const [status, setStatus] = useState("idle"); // idle | checking | available | up_to_date | downloading | verifying | permission_required | installing | error
   const [updateInfo, setUpdateInfo] = useState(null);
   const [progress, setProgress] = useState({
@@ -62,7 +66,7 @@ export function useAppUpdate({ pcOnline, authModalOpen = false, toast } = {}) {
     authModalOpenRef.current = authModalOpen;
   }, [installedVersion, status, toast, authModalOpen]);
 
-  // Lê versão real instalada no Android na inicialização
+  // Lê versão real instalada e canal de distribuição (sideload vs play) na inicialização
   useEffect(() => {
     let active = true;
     getInstalledAppInfo().then((info) => {
@@ -70,6 +74,12 @@ export function useAppUpdate({ pcOnline, authModalOpen = false, toast } = {}) {
       if (info?.versionName) {
         setInstalledVersion(info.versionName);
         installedVersionRef.current = info.versionName;
+      }
+      if (info?.distributionChannel) {
+        setDistributionChannel(info.distributionChannel);
+      }
+      if (typeof info?.selfUpdateSupported === "boolean") {
+        setSelfUpdateEnabled(info.selfUpdateSupported);
       }
     });
     return () => {
@@ -111,6 +121,7 @@ export function useAppUpdate({ pcOnline, authModalOpen = false, toast } = {}) {
 
   const checkForUpdates = useCallback(
     async ({ force = false, silent = false, openIfAvailable = false } = {}) => {
+      if (!selfUpdateEnabled || IS_PLAY_CHANNEL) return null;
       if (checkingRef.current) return null;
       if (statusRef.current === "downloading" || statusRef.current === "verifying") {
         return null;
@@ -189,7 +200,7 @@ export function useAppUpdate({ pcOnline, authModalOpen = false, toast } = {}) {
         checkingRef.current = false;
       }
     },
-    [native]
+    [native, selfUpdateEnabled]
   );
 
   // Checagem automática silenciosa quando o PC fica online (com atraso para não atrasar abertura)
@@ -294,6 +305,7 @@ export function useAppUpdate({ pcOnline, authModalOpen = false, toast } = {}) {
 
     try {
       const res = await startNativeApkUpdate({
+        githubDownloadUrl: updateInfo.githubDownloadUrl || "",
         downloadPath: updateInfo.downloadPath,
         fileName: updateInfo.fileName || `GameLauncher-v${updateInfo.latestVersion}-android.apk`,
         sha256: updateInfo.sha256 || "",
@@ -388,11 +400,13 @@ export function useAppUpdate({ pcOnline, authModalOpen = false, toast } = {}) {
     }
   }, []);
 
-  const hasUpdate = Boolean(updateInfo?.updateAvailable);
+  const hasUpdate = selfUpdateEnabled && Boolean(updateInfo?.updateAvailable);
   const isBusy = status === "checking" || status === "downloading" || status === "verifying";
 
   return {
     isNative: native,
+    distributionChannel,
+    selfUpdateEnabled,
     installedVersion,
     autoCheckEnabled,
     status,

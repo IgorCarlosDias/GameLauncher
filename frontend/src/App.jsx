@@ -561,7 +561,7 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
       </Sheet>
 
       {/* Modal de Atualização Automática do APK */}
-      <UpdateSheet appUpdate={appUpdate} />
+      {appUpdate.selfUpdateEnabled && <UpdateSheet appUpdate={appUpdate} />}
 
       <SideMenuDrawer
         open={sideMenuOpen}

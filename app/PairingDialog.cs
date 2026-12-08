@@ -17,11 +17,12 @@ namespace GameLauncher
 
         private CodeDisplayBox codeBox;
         private Label lblTitle, lblSubtitle, lblMeta, lblError;
-        private FlatButton btnCopy, btnGenerate, btnUnlink, btnClose;
+        private FlatButton btnCopy, btnGenerate, btnUnlink, btnRevokeAll, btnClose;
 
         private string currentRawCode = "";
         private string currentFormattedCode = "";
         private DateTime expiresAtUtc = DateTime.MinValue;
+        private int pairedDevicesCount;
         private bool isPaired;
         private bool busy;
 
@@ -40,7 +41,7 @@ namespace GameLauncher
             BackColor = Theme.Bg;
             ForeColor = Theme.Text;
             Text = "Vincular Celular";
-            ClientSize = new Size(Theme.Px(440), Theme.Px(390));
+            ClientSize = new Size(Theme.Px(440), Theme.Px(430));
 
             var titleBar = new TitleBar
             {
@@ -175,9 +176,17 @@ namespace GameLauncher
             };
             btnUnlink.Click += async (s, e) => await UnlinkAsync();
 
+            btnRevokeAll = new FlatButton("Revogar Dispositivos", ButtonKind.DangerOutline)
+            {
+                Bounds = Theme.Area(24, 384, 190, 32),
+                Font = Theme.SmallBold,
+                Visible = false
+            };
+            btnRevokeAll.Click += async (s, e) => await RevokeAllDevicesAsync();
+
             btnClose = new FlatButton("Fechar", ButtonKind.Utility)
             {
-                Bounds = Theme.Area(226, 344, 190, 32),
+                Bounds = Theme.Area(226, 384, 190, 32),
                 Font = Theme.SmallBold
             };
             btnClose.Click += delegate { Close(); };
@@ -185,7 +194,7 @@ namespace GameLauncher
             Controls.AddRange(new Control[]
             {
                 lblTitle, lblSubtitle, codeBox, lblMeta, lblError,
-                btnCopy, btnGenerate, btnUnlink, btnClose
+                btnCopy, btnGenerate, btnUnlink, btnRevokeAll, btnClose
             });
         }
 
@@ -212,6 +221,8 @@ namespace GameLauncher
                 string formattedCode = ParseString(json, "formattedCode");
                 string expiresAt = ParseString(json, "expiresAt");
                 string hostname = ParseString(json, "hostname");
+                pairedDevicesCount = ParseInt(json, "pairedDevicesCount");
+                btnRevokeAll.Visible = pairedDevicesCount > 0;
                 if (string.IsNullOrEmpty(hostname)) hostname = Environment.MachineName;
 
                 if (paired)
@@ -261,6 +272,8 @@ namespace GameLauncher
                 string formatted = ParseString(json, "formattedCode");
                 string expiresAt = ParseString(json, "expiresAt");
                 string hostname = ParseString(json, "hostname");
+                pairedDevicesCount = ParseInt(json, "pairedDevicesCount");
+                btnRevokeAll.Visible = pairedDevicesCount > 0;
                 if (string.IsNullOrEmpty(hostname)) hostname = Environment.MachineName;
 
                 if (string.IsNullOrEmpty(code))
@@ -380,10 +393,11 @@ namespace GameLauncher
                 ? "Seu celular agora está conectado a este computador."
                 : "Este computador já está pareado. Você pode gerar um novo código ou desvincular.";
             codeBox.SetState("VINCULADO", true, false);
-            lblMeta.Text = "PC: " + hostname;
+            lblMeta.Text = "PC: " + hostname + (pairedDevicesCount > 0 ? string.Format(" · {0} dispositivo(s) autorizado(s)", pairedDevicesCount) : "");
             lblError.Text = "";
             btnCopy.Enabled = false;
             btnUnlink.Visible = true;
+            btnRevokeAll.Visible = pairedDevicesCount > 0;
         }
 
         private void ShowError(string title, string detail)
@@ -427,11 +441,40 @@ namespace GameLauncher
             catch { }
         }
 
+        private async Task RevokeAllDevicesAsync()
+        {
+            if (busy) return;
+            DialogResult confirm = MessageBox.Show(
+                this,
+                "Deseja revogar o acesso de TODOS os celulares pareados com este PC? Eles precisarão parear novamente.",
+                "Revogar Dispositivos",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning);
+            if (confirm != DialogResult.Yes) return;
+
+            SetBusy(true);
+            try
+            {
+                await HttpPostAsync(BaseUrl + "/host/pairing/devices/revoke-all", "{}");
+                pairedDevicesCount = 0;
+                PairedChanged = true;
+                btnRevokeAll.Visible = false;
+                lblMeta.Text = "PC: " + Environment.MachineName + " · Todos os dispositivos revogados";
+                lblError.Text = "";
+            }
+            catch (Exception ex)
+            {
+                lblError.Text = "Erro ao revogar dispositivos: " + ExtractFriendlyError(ex);
+            }
+            SetBusy(false);
+        }
+
         private void SetBusy(bool value)
         {
             busy = value;
             btnGenerate.Enabled = !value;
             btnUnlink.Enabled = !value;
+            btnRevokeAll.Enabled = !value;
             if (value) btnCopy.Enabled = false;
         }
 
@@ -478,6 +521,14 @@ namespace GameLauncher
             if (string.IsNullOrEmpty(json)) return false;
             Match m = Regex.Match(json, "\"" + Regex.Escape(key) + "\"\\s*:\\s*(true|false)", RegexOptions.IgnoreCase);
             return m.Success && m.Groups[1].Value.Equals("true", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static int ParseInt(string json, string key)
+        {
+            if (string.IsNullOrEmpty(json)) return 0;
+            Match m = Regex.Match(json, "\"" + Regex.Escape(key) + "\"\\s*:\\s*(\\d+)");
+            int val;
+            return m.Success && int.TryParse(m.Groups[1].Value, out val) ? val : 0;
         }
 
         private static string ExtractFriendlyError(Exception ex)

@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
 import {
   buildWsUrl,
+  getApiToken,
   hasAuthToken,
   hasServerHost,
   isNativeApp,
+  notifyUnauthorized,
   onAuthTokenChange,
   onServerConfigChange,
 } from "../api";
@@ -23,7 +25,7 @@ const STALE_CONNECTION_MS = 10000;
 const PROBE_TIMEOUT_MS = 2500;
 
 /**
- * Gerenciador Singleton de WebSocket com Autenticação via Query Token (`/ws?token=...`),
+ * Gerenciador Singleton de WebSocket com Autenticação via mensagem inicial (`{ type: "AUTH", token }`),
  * Reconexão Automática (Backoff Exponencial) e multiplexação de eventos.
  */
 class WebSocketClientManager {
@@ -200,17 +202,18 @@ class WebSocketClientManager {
       if (this.ws !== socket) return;
       this.retryAttempt = 0;
       this.lastReceivedAt = Date.now();
-      this.setState(WS_STATE.CONNECTED);
-      this.startClientHeartbeat();
+      const token = getApiToken();
+      try {
+        socket.send(JSON.stringify({ type: "AUTH", token }));
+      } catch {
+        this.dropSocket({ reconnect: true });
+      }
     };
 
     socket.onmessage = (event) => {
       if (this.ws !== socket) return;
       this.lastReceivedAt = Date.now();
       this.clearProbeTimer();
-      if (this.state !== WS_STATE.CONNECTED) {
-        this.setState(WS_STATE.CONNECTED);
-      }
 
       let data;
       try {
@@ -222,6 +225,23 @@ class WebSocketClientManager {
       if (!data || typeof data !== "object") return;
       const type = String(data.type || "").toUpperCase();
       if (!type) return;
+
+      if (type === "AUTH_ERROR") {
+        notifyUnauthorized("ws_401");
+        this.dropSocket({ reconnect: false });
+        return;
+      }
+
+      if (type === "AUTH_OK") {
+        this.setState(WS_STATE.CONNECTED);
+        this.startClientHeartbeat();
+        return;
+      }
+
+      if (this.state !== WS_STATE.CONNECTED) {
+        this.setState(WS_STATE.CONNECTED);
+        this.startClientHeartbeat();
+      }
 
       // Eventos transitivos/notificações (terminados em _EVENT) e heartbeats (HEARTBEAT/PONG)
       // não devem ser persistidos como snapshot para evitar replay enganoso enquanto offline.
@@ -236,12 +256,16 @@ class WebSocketClientManager {
       // O evento onclose sempre dispara na sequência de um erro de rede
     };
 
-    socket.onclose = () => {
+    socket.onclose = (ev) => {
       if (this.ws !== socket) return;
       this.ws = null;
       this.clearProbeTimer();
       this.stopClientHeartbeat();
       this.setState(WS_STATE.DISCONNECTED);
+      if (ev?.code === 4001) {
+        notifyUnauthorized("ws_401");
+        return;
+      }
       if (hasAuthToken() && hasServerHost()) {
         this.scheduleReconnect();
       }

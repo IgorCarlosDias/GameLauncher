@@ -1,11 +1,14 @@
 const crypto = require("crypto");
 const { spawn } = require("child_process");
+const { maskIpForLog } = require("../lib/security");
 
 const WS_MAGIC_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const HEARTBEAT_INTERVAL_MS = 5000;
 const CLIENT_STALE_TIMEOUT_MS = 18000;
+const AUTH_TIMEOUT_MS = 3000;
 const ECHO_SUPPRESSION_WINDOW_MS = 650;
-const MAX_FRAME_PAYLOAD_BYTES = 64 * 1024;
+const MAX_FRAME_PAYLOAD_BYTES = 32 * 1024;
+const WS_MAX_MESSAGES_PER_SEC = 120;
 
 /**
  * Codifica uma string ou Buffer em um frame RFC 6455 (Server -> Client, sem máscara).
@@ -112,12 +115,13 @@ class ConnectionManager {
     this.clients = new Map();
     this.heartbeatTimer = null;
 
-    // Dependências injetadas pelo server.js
+    // Dependências injetadas pelo server.js (FAIL-CLOSED por padrão)
     this.sysControlBin = null;
     this.runSysControl = null;
-    this.isAllowedClientIp = () => true;
-    this.isAllowedOrigin = () => true;
-    this.verifyToken = () => true;
+    this.isAllowedClientIp = () => false;
+    this.isAllowedOrigin = () => false;
+    this.verifyToken = () => false;
+    this.onAuthFailure = null;
     this.getHostStatusPayload = () => ({ status: "online" });
     this.getActiveGamesPayload = () => ({ activeGames: [], activeGame: null });
     this.getSystemStatsPayload = () => null;
@@ -159,6 +163,7 @@ class ConnectionManager {
     this.isAllowedClientIp = options.isAllowedClientIp || this.isAllowedClientIp;
     this.isAllowedOrigin = options.isAllowedOrigin || this.isAllowedOrigin;
     this.verifyToken = options.verifyToken || this.verifyToken;
+    this.onAuthFailure = options.onAuthFailure || this.onAuthFailure;
     this.getHostStatusPayload = options.getHostStatusPayload || this.getHostStatusPayload;
     this.getActiveGamesPayload = options.getActiveGamesPayload || this.getActiveGamesPayload;
     this.getSystemStatsPayload = options.getSystemStatsPayload || this.getSystemStatsPayload;
@@ -186,35 +191,57 @@ class ConnectionManager {
 
         const clientIp = req.socket?.remoteAddress || "";
         if (!this.isAllowedClientIp(clientIp)) {
-          console.warn(`[WS Segurança] Conexão recusada de IP não autorizado: ${clientIp}`);
+          console.warn(`[WS Segurança] Conexão recusada de IP não autorizado: ${maskIpForLog(clientIp)}`);
           socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
           socket.destroy();
           return;
         }
 
         const origin = req.headers.origin;
-        if (origin && !this.isAllowedOrigin(origin)) {
-          console.warn(`[WS Segurança] Origem bloqueada no /ws: ${origin}`);
+        const userAgent = String(req.headers["user-agent"] || "");
+        const looksLikeBrowser = /Mozilla\//i.test(userAgent);
+        if (origin) {
+          if (!this.isAllowedOrigin(origin)) {
+            console.warn(`[WS Segurança] Origem bloqueada no /ws: ${origin}`);
+            socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+            socket.destroy();
+            return;
+          }
+        } else if (looksLikeBrowser) {
+          console.warn(`[WS Segurança] Origin ausente rejeitado no /ws (IP: ${maskIpForLog(clientIp)})`);
           socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
           socket.destroy();
           return;
         }
 
-        const queryToken = (parsedUrl.searchParams.get("token") || "").trim();
+        // Segurança (A2): nunca aceitar ?token= na query string.
+        // Aceita autenticação por cabeçalho HTTP no upgrade OU pela mensagem inicial { type: "AUTH", token } (timeout 3s).
+        if (parsedUrl.searchParams.has("token")) {
+          console.warn(`[WS Segurança] Query ?token= rejeitada no /ws (IP: ${maskIpForLog(clientIp)})`);
+          socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+          socket.destroy();
+          return;
+        }
+
         const authHeader = String(req.headers.authorization || "");
         const bearerToken = /^Bearer\s+/i.test(authHeader)
           ? authHeader.replace(/^Bearer\s+/i, "").trim()
           : "";
         const headerToken = String(req.headers["x-api-token"] || "").trim();
-        const candidateToken = queryToken || bearerToken || headerToken;
+        const headerCandidate = bearerToken || headerToken;
+        let preAuthenticated = false;
 
-        if (!this.verifyToken(candidateToken)) {
-          console.warn(`[WS Segurança] Handshake /ws rejeitado (401 Unauthorized) de IP: ${clientIp}`);
-          socket.write(
-            "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer realm=\"GameLauncher\"\r\nConnection: close\r\n\r\n"
-          );
-          socket.destroy();
-          return;
+        if (headerCandidate) {
+          if (!this.verifyToken(headerCandidate)) {
+            this.onAuthFailure?.(clientIp);
+            console.warn(`[WS Segurança] Handshake /ws rejeitado (401 Unauthorized) de IP: ${maskIpForLog(clientIp)}`);
+            socket.write(
+              "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer realm=\"GameLauncher\"\r\nConnection: close\r\n\r\n"
+            );
+            socket.destroy();
+            return;
+          }
+          preAuthenticated = true;
         }
 
         const wsKey = req.headers["sec-websocket-key"];
@@ -241,7 +268,7 @@ class ConnectionManager {
         socket.setNoDelay(true);
         socket.setKeepAlive(true, 10000);
 
-        this.connect(socket, req, head);
+        this.connect(socket, req, head, { authenticated: preAuthenticated });
       } catch (err) {
         console.error("[WS] Erro no handshake de upgrade:", err.message);
         try {
@@ -254,12 +281,16 @@ class ConnectionManager {
   /**
    * Registra uma nova conexão ativa no ConnectionManager.
    */
-  connect(socket, req, initialHead) {
+  connect(socket, req, initialHead, { authenticated = false } = {}) {
     const clientId = "ws_" + crypto.randomBytes(8).toString("hex");
     const client = {
       id: clientId,
       socket,
       ip: req.socket?.remoteAddress || "",
+      authenticated: Boolean(authenticated),
+      authTimer: null,
+      msgWindowStart: Date.now(),
+      msgCount: 0,
       connectedAt: Date.now(),
       lastSeenAt: Date.now(),
       buffer:
@@ -268,10 +299,24 @@ class ConnectionManager {
           : Buffer.alloc(0),
     };
 
+    if (!client.authenticated) {
+      client.authTimer = setTimeout(() => {
+        if (!client.authenticated && this.clients.has(clientId)) {
+          this.onAuthFailure?.(client.ip);
+          this.send(clientId, { type: "AUTH_ERROR", message: "Timeout de autenticação WebSocket." });
+          this.disconnect(clientId, "auth_timeout", 4001);
+        }
+      }, AUTH_TIMEOUT_MS);
+    }
+
     this.clients.set(clientId, client);
 
     socket.on("data", (chunk) => {
       client.lastSeenAt = Date.now();
+      if (client.buffer.length + chunk.length > MAX_FRAME_PAYLOAD_BYTES * 2) {
+        this.disconnect(clientId, "buffer_overflow", 1009);
+        return;
+      }
       client.buffer =
         client.buffer.length > 0 ? Buffer.concat([client.buffer, chunk]) : chunk;
 
@@ -279,11 +324,12 @@ class ConnectionManager {
       client.buffer = remaining;
 
       if (error) {
-        this.disconnect(clientId, error);
+        this.disconnect(clientId, error, 1009);
         return;
       }
 
       for (const frame of frames) {
+        if (!this.clients.has(clientId)) break;
         this.handleFrame(client, frame);
       }
     });
@@ -300,21 +346,28 @@ class ConnectionManager {
       this.disconnect(clientId, "socket_error");
     });
 
-    // Envia estado inicial completo imediatamente ao conectar
-    this.sendInitialSnapshot(clientId);
+    if (client.authenticated) {
+      this.sendInitialSnapshot(clientId);
+    }
   }
 
   /**
    * Desconecta e remove um cliente de forma limpa sem lançar exceções.
    */
-  disconnect(clientId, _reason = "closed") {
+  disconnect(clientId, _reason = "closed", closeCode = 1000) {
     const client = this.clients.get(clientId);
     if (!client) return;
+    if (client.authTimer) {
+      clearTimeout(client.authTimer);
+      client.authTimer = null;
+    }
     this.clients.delete(clientId);
 
     try {
       if (client.socket && !client.socket.destroyed) {
-        client.socket.end(encodeWsFrame(0x8));
+        const closePayload = Buffer.allocUnsafe(2);
+        closePayload.writeUInt16BE(closeCode, 0);
+        client.socket.end(encodeWsFrame(0x8, closePayload));
         client.socket.destroy();
       }
     } catch {}
@@ -357,6 +410,7 @@ class ConnectionManager {
     }
 
     for (const [clientId, client] of this.clients.entries()) {
+      if (!client.authenticated) continue;
       if (excludeClientId && clientId === excludeClientId) continue;
       if (!client.socket || client.socket.destroyed || !client.socket.writable) {
         this.clients.delete(clientId);
@@ -479,6 +533,18 @@ class ConnectionManager {
    * Trata comandos JSON enviados pelo front-end móvel via WebSocket.
    */
   async handleClientMessage(client, rawText) {
+    // Rate limit por segundo no WebSocket
+    const now = Date.now();
+    if (now - client.msgWindowStart >= 1000) {
+      client.msgWindowStart = now;
+      client.msgCount = 0;
+    }
+    client.msgCount += 1;
+    if (client.msgCount > WS_MAX_MESSAGES_PER_SEC) {
+      this.disconnect(client.id, "rate_limited", 1008);
+      return;
+    }
+
     let msg;
     try {
       msg = JSON.parse(rawText);
@@ -488,6 +554,36 @@ class ConnectionManager {
 
     if (!msg || typeof msg !== "object") return;
     const action = String(msg.action || msg.type || "").toUpperCase().trim();
+
+    if (!client.authenticated) {
+      if (action !== "AUTH") {
+        this.onAuthFailure?.(client.ip);
+        this.send(client.id, { type: "AUTH_ERROR", message: "Autenticação obrigatória via mensagem AUTH." });
+        this.disconnect(client.id, "unauthenticated", 4001);
+        return;
+      }
+      const token = typeof msg.token === "string" ? msg.token.trim() : "";
+      if (!this.verifyToken(token)) {
+        this.onAuthFailure?.(client.ip);
+        console.warn(`[WS Segurança] Mensagem AUTH inválida de IP: ${maskIpForLog(client.ip)}`);
+        this.send(client.id, { type: "AUTH_ERROR", message: "Token inválido." });
+        this.disconnect(client.id, "invalid_token", 4001);
+        return;
+      }
+      client.authenticated = true;
+      if (client.authTimer) {
+        clearTimeout(client.authTimer);
+        client.authTimer = null;
+      }
+      this.send(client.id, { type: "AUTH_OK" });
+      this.sendInitialSnapshot(client.id);
+      return;
+    }
+
+    if (action === "AUTH") {
+      this.send(client.id, { type: "AUTH_OK" });
+      return;
+    }
 
     switch (action) {
       case "PING":

@@ -1,4 +1,7 @@
 import axios from "axios";
+import { registerPlugin } from "@capacitor/core";
+
+const NativeSecureStorage = registerPlugin("SecureStorage");
 
 /**
  * Cliente HTTP único do app, gerenciador de Token Bearer (`gamelauncher_auth_token`)
@@ -225,70 +228,61 @@ export function clearServerConfig() {
   return refreshEndpoints();
 }
 
-export const ENV_DEFAULT_TOKEN = String(import.meta.env.VITE_API_TOKEN || "").trim();
-
 const WOL_RELAY_URL = import.meta.env.VITE_WOL_RELAY_URL || "";
 
-const STORAGE_CIPHER_PREFIX = "gl_enc_v1:";
-const CIPHER_KEY = "GameLauncherSecTokenKey";
-
 /**
- * Cifra simples para evitar armazenamento de credencial em texto puro no storage (CWE-312 / CodeQL).
+ * Armazenamento seguro de token:
+ * - No Android nativo (Capacitor): usa Android Keystore (AES-256-GCM) via SecureStoragePlugin
+ *   e remove qualquer legado do localStorage.
+ * - Na Web: usa exclusivamente sessionStorage (curta duração por sessão de navegador), sem XOR fixo.
  */
-function encryptToken(plain) {
-  if (!plain) return "";
-  try {
-    let cipher = "";
-    for (let i = 0; i < plain.length; i++) {
-      const code = plain.charCodeAt(i) ^ CIPHER_KEY.charCodeAt(i % CIPHER_KEY.length);
-      cipher += String.fromCharCode(code);
-    }
-    return STORAGE_CIPHER_PREFIX + btoa(encodeURIComponent(cipher));
-  } catch {
-    return "";
-  }
-}
-
-/**
- * Decifra o token armazenado, com compatibilidade reversa para tokens anteriores em texto puro.
- */
-function decryptToken(stored) {
-  if (!stored) return "";
-  if (!stored.startsWith(STORAGE_CIPHER_PREFIX)) {
-    return stored;
-  }
-  try {
-    const raw = decodeURIComponent(atob(stored.slice(STORAGE_CIPHER_PREFIX.length)));
-    let plain = "";
-    for (let i = 0; i < raw.length; i++) {
-      const code = raw.charCodeAt(i) ^ CIPHER_KEY.charCodeAt(i % CIPHER_KEY.length);
-      plain += String.fromCharCode(code);
-    }
-    return plain;
-  } catch {
-    return "";
-  }
-}
-
-function readStoredToken() {
+function readInitialWebToken() {
   if (typeof window === "undefined") return "";
   try {
-    const persisted = window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
-    if (persisted && persisted.trim()) return decryptToken(persisted.trim());
+    // Limpa eventual token legado gravado com XOR fraco no localStorage
+    const legacy = window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    if (legacy) {
+      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    }
     const session = window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
-    if (session && session.trim()) return decryptToken(session.trim());
+    return session && session.trim() ? session.trim() : "";
   } catch {
-    // Storage indisponível (modo restrito)
+    return "";
   }
-  return "";
 }
 
-let apiToken = readStoredToken();
+let apiToken = isNativeApp() ? "" : readInitialWebToken();
 
 /** @type {Set<(info: { reason: string }) => void>} */
 const unauthorizedListeners = new Set();
 /** @type {Set<(token: string) => void>} */
 const tokenChangeListeners = new Set();
+
+function emitTokenChange(token) {
+  for (const cb of tokenChangeListeners) {
+    try {
+      cb(token);
+    } catch {
+      // Silencioso
+    }
+  }
+}
+
+// Hidrata token do Android Keystore (SecureStoragePlugin) na inicialização nativa
+if (typeof window !== "undefined" && isNativeApp()) {
+  try {
+    window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+  } catch {}
+  NativeSecureStorage.get({ key: AUTH_TOKEN_STORAGE_KEY })
+    .then((res) => {
+      const stored = String(res?.value || "").trim();
+      if (stored && !apiToken) {
+        apiToken = stored;
+        emitTokenChange(stored);
+      }
+    })
+    .catch(() => {});
+}
 
 export function getApiToken() {
   return apiToken;
@@ -304,31 +298,25 @@ export function setApiToken(token, { remember = true } = {}) {
 
   if (typeof window !== "undefined") {
     try {
-      if (!clean) {
-        window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      if (isNativeApp()) {
+        if (!clean || !remember) {
+          NativeSecureStorage.remove({ key: AUTH_TOKEN_STORAGE_KEY }).catch(() => {});
+        } else {
+          NativeSecureStorage.set({ key: AUTH_TOKEN_STORAGE_KEY, value: clean }).catch(() => {});
+        }
+      } else if (!clean) {
         window.sessionStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
       } else {
-        const encrypted = encryptToken(clean);
-        if (remember) {
-          window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, encrypted);
-          window.sessionStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
-        } else {
-          window.sessionStorage.setItem(AUTH_TOKEN_STORAGE_KEY, encrypted);
-          window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
-        }
+        // Na Web, tokens permanecem curtos na sessão do navegador (sessionStorage)
+        window.sessionStorage.setItem(AUTH_TOKEN_STORAGE_KEY, clean);
       }
     } catch {
       // Ignora falha de escrita em storage privado
     }
   }
 
-  for (const cb of tokenChangeListeners) {
-    try {
-      cb(clean);
-    } catch {
-      // Silencioso
-    }
-  }
+  emitTokenChange(clean);
 }
 
 export function onUnauthorized(callback) {
@@ -352,9 +340,8 @@ export function notifyUnauthorized(reason = "unauthorized") {
 }
 
 export function buildWsUrl() {
-  if (!WS_URL) return "";
-  const token = getApiToken();
-  return token ? `${WS_URL}?token=${encodeURIComponent(token)}` : WS_URL;
+  // Segurança (A2): nunca envia token na query string; autenticação ocorre via mensagem inicial { type: "AUTH", token }.
+  return WS_URL || "";
 }
 
 /**

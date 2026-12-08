@@ -43,7 +43,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: ☕ Setup Java JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -51,6 +51,8 @@ jobs:
 
       - name: 📦 Frontend Install, Lint & Capacitor Sync
         working-directory: frontend
+        env:
+          VITE_DISTRIBUTION_CHANNEL: sideload
         run: |
           npm ci
           npm run lint
@@ -60,17 +62,17 @@ jobs:
         working-directory: frontend/android
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleSideloadRelease --no-daemon
 
       - name: 📦 Stage APK & Checksum
         run: |
           mkdir -p dist-apk
           APK_FILE="GameLauncher-${{ steps.meta.outputs.TAG_NAME }}-android.apk"
-          cp frontend/android/app/build/outputs/apk/release/app-release.apk "dist-apk/$APK_FILE"
+          cp frontend/android/app/build/outputs/apk/sideload/release/app-sideload-release.apk "dist-apk/$APK_FILE"
           (cd dist-apk && sha256sum "$APK_FILE" > "${APK_FILE}.sha256")
 
       - name: 📤 Upload APK Artifact for Release
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: android-release-apk
           path: |

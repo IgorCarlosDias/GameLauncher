@@ -2,23 +2,37 @@ const { test, describe } = require("node:test");
 const assert = require("node:assert/strict");
 const {
   isTailscaleIp,
+  isValidWolBroadcastIp,
+  isAllowedSupabaseUrl,
   getAllowedSubnetPrefix,
+  getSelectiveBindAddresses,
   isAllowedClientIp,
   isAllowedOrigin,
   verifyTokenTimingSafe,
   extractRequestToken,
 } = require("../lib/security");
+const { buildDiscoveryPayload } = require("../services/discoveryService");
 
-describe("getAllowedSubnetPrefix", () => {
-  test("deriva o prefixo /24 do SERVER_IP", () => {
+const MOCK_NETS = {
+  Ethernet: [{ family: "IPv4", internal: false, address: "10.0.0.5", netmask: "255.255.255.0" }],
+  Tailscale: [{ family: "IPv4", internal: false, address: "100.80.1.5", netmask: "255.192.0.0" }],
+};
+
+describe("getAllowedSubnetPrefix & getSelectiveBindAddresses", () => {
+  test("deriva o prefixo /24 do SERVER_IP e retorna vazio para loopback/inválido", () => {
     assert.equal(getAllowedSubnetPrefix("10.0.5.20"), "10.0.5.");
     assert.equal(getAllowedSubnetPrefix(" 192.168.1.50 "), "192.168.1.");
+    assert.equal(getAllowedSubnetPrefix("127.0.0.1"), "");
+    assert.equal(getAllowedSubnetPrefix("not-an-ip"), "");
+    assert.equal(getAllowedSubnetPrefix(undefined), "");
   });
 
-  test("usa fallback 192.168.0. para loopback, vazio ou IP inválido", () => {
-    assert.equal(getAllowedSubnetPrefix("127.0.0.1"), "192.168.0.");
-    assert.equal(getAllowedSubnetPrefix("not-an-ip"), "192.168.0.");
-    assert.equal(getAllowedSubnetPrefix(undefined), "192.168.0.");
+  test("bind seletivo nunca retorna 0.0.0.0", () => {
+    const binds = getSelectiveBindAddresses("10.0.0.5", MOCK_NETS);
+    assert.ok(binds.includes("127.0.0.1"));
+    assert.ok(binds.includes("10.0.0.5"));
+    assert.ok(binds.includes("100.80.1.5"));
+    assert.ok(!binds.includes("0.0.0.0"));
   });
 });
 
@@ -36,59 +50,79 @@ describe("isAllowedClientIp", () => {
   const SERVER = "10.0.0.5";
 
   test("libera loopback (inclusive IPv4 mapeado em IPv6)", () => {
-    assert.equal(isAllowedClientIp("127.0.0.1", SERVER), true);
-    assert.equal(isAllowedClientIp("::1", SERVER), true);
-    assert.equal(isAllowedClientIp("::ffff:127.0.0.1", SERVER), true);
+    assert.equal(isAllowedClientIp("127.0.0.1", SERVER, { networkInterfaces: MOCK_NETS }), true);
+    assert.equal(isAllowedClientIp("::1", SERVER, { networkInterfaces: MOCK_NETS }), true);
+    assert.equal(isAllowedClientIp("::ffff:127.0.0.1", SERVER, { networkInterfaces: MOCK_NETS }), true);
   });
 
-  test("libera IPs da sub-rede do servidor e Tailscale", () => {
-    assert.equal(isAllowedClientIp("10.0.0.99", SERVER), true);
-    assert.equal(isAllowedClientIp("::ffff:10.0.0.99", SERVER), true);
-    assert.equal(isAllowedClientIp("100.100.1.1", SERVER), true);
+  test("libera IPs da sub-rede real (via netmask) e Tailscale com interface/ACL", () => {
+    assert.equal(isAllowedClientIp("10.0.0.99", SERVER, { networkInterfaces: MOCK_NETS }), true);
+    assert.equal(isAllowedClientIp("::ffff:10.0.0.99", SERVER, { networkInterfaces: MOCK_NETS }), true);
+    assert.equal(isAllowedClientIp("100.100.1.1", SERVER, { networkInterfaces: MOCK_NETS }), true);
+    // ACL explícita de Tailscale restringe apenas aos IPs listados
+    assert.equal(
+      isAllowedClientIp("100.100.1.1", SERVER, {
+        networkInterfaces: MOCK_NETS,
+        allowedTailscaleIps: "100.100.1.1",
+      }),
+      true
+    );
+    assert.equal(
+      isAllowedClientIp("100.100.1.2", SERVER, {
+        networkInterfaces: MOCK_NETS,
+        allowedTailscaleIps: "100.100.1.1",
+      }),
+      false
+    );
   });
 
   test("bloqueia IPs externos, de outras sub-redes e vazios", () => {
-    assert.equal(isAllowedClientIp("8.8.8.8", SERVER), false);
-    assert.equal(isAllowedClientIp("10.0.1.5", SERVER), false);
-    assert.equal(isAllowedClientIp("", SERVER), false);
-    assert.equal(isAllowedClientIp(null, SERVER), false);
-  });
-
-  test("não confunde sub-redes com prefixo numérico parecido", () => {
-    assert.equal(isAllowedClientIp("11.0.0.5", SERVER), false);
-    assert.equal(isAllowedClientIp("110.0.0.5", SERVER), false);
+    assert.equal(isAllowedClientIp("8.8.8.8", SERVER, { networkInterfaces: MOCK_NETS }), false);
+    assert.equal(isAllowedClientIp("10.0.1.5", SERVER, { networkInterfaces: MOCK_NETS }), false);
+    assert.equal(isAllowedClientIp("192.168.0.50", SERVER, { networkInterfaces: MOCK_NETS }), false);
+    assert.equal(isAllowedClientIp("", SERVER, { networkInterfaces: MOCK_NETS }), false);
+    assert.equal(isAllowedClientIp(null, SERVER, { networkInterfaces: MOCK_NETS }), false);
   });
 });
 
-describe("isAllowedOrigin", () => {
+describe("isAllowedOrigin (allowlist exata)", () => {
   const SERVER = "192.168.1.10";
+  const OPTS = {
+    networkInterfaces: {
+      Ethernet: [{ family: "IPv4", internal: false, address: SERVER, netmask: "255.255.255.0" }],
+    },
+    frontendPort: "8060",
+    apiPort: "3060",
+    magicDnsHost: "meu-pc.tail1234.ts.net",
+  };
 
-  test("aceita requisições sem Origin", () => {
-    assert.equal(isAllowedOrigin(undefined, SERVER), true);
-    assert.equal(isAllowedOrigin("", SERVER), true);
+  test("rejeita Origin vazio por padrão e aceita somente quando allowEmptyOrigin=true", () => {
+    assert.equal(isAllowedOrigin(undefined, SERVER, OPTS), false);
+    assert.equal(isAllowedOrigin("", SERVER, OPTS), false);
+    assert.equal(isAllowedOrigin("", SERVER, { ...OPTS, allowEmptyOrigin: true }), true);
   });
 
-  test("aceita localhost (incluindo origens WebView Capacitor Android), IP do servidor, sub-rede e Tailscale", () => {
-    assert.equal(isAllowedOrigin("http://localhost:5173", SERVER), true);
-    assert.equal(isAllowedOrigin("http://localhost", SERVER), true);
-    assert.equal(isAllowedOrigin("https://localhost", SERVER), true);
-    assert.equal(isAllowedOrigin("capacitor://localhost", SERVER), true);
-    assert.equal(isAllowedOrigin("http://192.168.1.10:8060", SERVER), true);
-    assert.equal(isAllowedOrigin("http://192.168.1.77:9999", SERVER), true);
-    assert.equal(isAllowedOrigin("http://100.80.1.2:8060", SERVER), true);
-    assert.equal(isAllowedOrigin("https://meu-pc.tail1234.ts.net", SERVER), true);
+  test("aceita apenas origens da allowlist exata (Capacitor, localhost, IP do servidor e MagicDNS próprio)", () => {
+    assert.equal(isAllowedOrigin("http://localhost", SERVER, OPTS), true);
+    assert.equal(isAllowedOrigin("https://localhost", SERVER, OPTS), true);
+    assert.equal(isAllowedOrigin("capacitor://localhost", SERVER, OPTS), true);
+    assert.equal(isAllowedOrigin("http://192.168.1.10:8060", SERVER, OPTS), true);
+    assert.equal(isAllowedOrigin("https://meu-pc.tail1234.ts.net", SERVER, OPTS), true);
   });
 
-  test("rejeita origens externas e malformadas", () => {
-    assert.equal(isAllowedOrigin("https://evil.com", SERVER), false);
-    assert.equal(isAllowedOrigin("http://10.0.0.1:8060", SERVER), false);
-    assert.equal(isAllowedOrigin("not a url", SERVER), false);
+  test("rejeita outros IPs da LAN, outros *.ts.net, origens externas e malformadas", () => {
+    assert.equal(isAllowedOrigin("http://192.168.1.77:9999", SERVER, OPTS), false);
+    assert.equal(isAllowedOrigin("https://outro-pc.tail9999.ts.net", SERVER, OPTS), false);
+    assert.equal(isAllowedOrigin("https://evil.com", SERVER, OPTS), false);
+    assert.equal(isAllowedOrigin("not a url", SERVER, OPTS), false);
   });
 });
 
-describe("verifyTokenTimingSafe", () => {
-  test("sem token esperado configurado, libera", () => {
-    assert.equal(verifyTokenTimingSafe("qualquer", ""), true);
+describe("verifyTokenTimingSafe (FAIL-CLOSED)", () => {
+  test("rejeita sempre que o segredo esperado estiver vazio/ausente", () => {
+    assert.equal(verifyTokenTimingSafe("qualquer", ""), false);
+    assert.equal(verifyTokenTimingSafe("", ""), false);
+    assert.equal(verifyTokenTimingSafe("qualquer", undefined), false);
   });
 
   test("compara tokens ignorando espaços nas bordas", () => {
@@ -105,20 +139,31 @@ describe("verifyTokenTimingSafe", () => {
   });
 });
 
-describe("extractRequestToken", () => {
-  test("prioriza Authorization: Bearer (case-insensitive)", () => {
+describe("extractRequestToken (sem query string ?token=)", () => {
+  test("prioriza Authorization: Bearer e aceita x-api-token", () => {
     const req = { headers: { authorization: "bearer   tok1 ", "x-api-token": "tok2" }, query: { token: "tok3" } };
     assert.equal(extractRequestToken(req), "tok1");
-  });
-
-  test("cai para x-api-token e depois query ?token=", () => {
     assert.equal(extractRequestToken({ headers: { "x-api-token": " tok2 " }, query: { token: "tok3" } }), "tok2");
-    assert.equal(extractRequestToken({ headers: {}, query: { token: "tok3" } }), "tok3");
   });
 
-  test("ignora Authorization sem esquema Bearer e retorna vazio sem token", () => {
-    assert.equal(extractRequestToken({ headers: { authorization: "Basic abc" } }), "");
-    assert.equal(extractRequestToken({ headers: {} }), "");
-    assert.equal(extractRequestToken({}), "");
+  test("nunca extrai token da query string ?token=", () => {
+    assert.equal(extractRequestToken({ headers: {}, query: { token: "tok3" } }), "");
+  });
+});
+
+describe("Validações auxiliares e /discover público", () => {
+  test("buildDiscoveryPayload nunca inclui localToken", () => {
+    const payload = buildDiscoveryPayload({ port: 3060, version: "1.30.0", requiresAuth: true });
+    assert.equal("localToken" in payload, false);
+    assert.equal(payload.service, "gamelauncher");
+    assert.equal(payload.requiresAuth, true);
+  });
+
+  test("valida broadcastIp privado/broadcast e URLs Supabase HTTPS", () => {
+    assert.equal(isValidWolBroadcastIp("192.168.0.255"), true);
+    assert.equal(isValidWolBroadcastIp("255.255.255.255"), true);
+    assert.equal(isValidWolBroadcastIp("8.8.8.8"), false);
+    assert.equal(isAllowedSupabaseUrl("https://abc.supabase.co"), true);
+    assert.equal(isAllowedSupabaseUrl("http://evil.com"), false);
   });
 });

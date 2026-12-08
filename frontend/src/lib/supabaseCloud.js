@@ -347,10 +347,11 @@ export async function signOutCloud() {
 
 export async function listLinkedHosts() {
   if (!supabase) return [];
+  // Nunca solicita local_secret/host_secret: segredos do host permanecem privados no servidor
   const { data, error } = await supabase
     .from("hosts")
     .select(
-      "id, hostname, lan_ip, tailscale_ip, port, mac_address, broadcast_ip, local_secret, app_version, last_seen_at"
+      "id, hostname, lan_ip, tailscale_ip, port, mac_address, broadcast_ip, app_version, last_seen_at"
     )
     .order("last_seen_at", { ascending: false });
   if (error) throw error;

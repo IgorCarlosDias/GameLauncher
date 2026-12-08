@@ -1,5 +1,5 @@
 import { registerPlugin } from "@capacitor/core";
-import { apiFetch, getApiToken, getServerConfig, isNativeApp } from "../api";
+import { apiFetch, getServerConfig, isNativeApp } from "../api";
 
 export const AUTO_UPDATE_ENABLED_KEY = "gamelauncher_auto_update_enabled";
 export const DISMISSED_UPDATE_VERSION_KEY = "gamelauncher_update_dismissed_version";
@@ -7,7 +7,28 @@ export const LAST_UPDATE_CHECK_KEY = "gamelauncher_update_last_check_at";
 
 const NativeAppUpdater = registerPlugin("AppUpdater");
 
+export const DISTRIBUTION_CHANNEL =
+  String(import.meta.env.VITE_DISTRIBUTION_CHANNEL || "sideload").trim().toLowerCase() === "play"
+    ? "play"
+    : "sideload";
+export const IS_PLAY_CHANNEL = DISTRIBUTION_CHANNEL === "play";
 export const BUNDLED_APP_VERSION = String(import.meta.env.VITE_APP_VERSION || "0.0.0").replace(/^v/i, "");
+
+const ALLOWED_GITHUB_HOSTS = new Set([
+  "github.com",
+  "api.github.com",
+  "objects.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+]);
+
+export function isOfficialGithubHttpsUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || "").trim());
+    return parsed.protocol === "https:" && ALLOWED_GITHUB_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
 
 export function normalizeVersion(raw) {
   const match = String(raw || "")
@@ -106,7 +127,9 @@ export async function getInstalledAppInfo() {
   const fallback = {
     versionName: normalizeVersion(BUNDLED_APP_VERSION) || "0.0.0",
     versionCode: 0,
-    canInstallPackages: true,
+    canInstallPackages: !IS_PLAY_CHANNEL,
+    distributionChannel: DISTRIBUTION_CHANNEL,
+    selfUpdateSupported: !IS_PLAY_CHANNEL,
     isNative: isNativeApp(),
   };
 
@@ -117,10 +140,18 @@ export async function getInstalledAppInfo() {
   try {
     const info = await NativeAppUpdater.getAppInfo();
     const nativeVersion = normalizeVersion(info?.versionName);
+    const nativeChannel =
+      String(info?.distributionChannel || DISTRIBUTION_CHANNEL).toLowerCase() === "play"
+        ? "play"
+        : "sideload";
+    const selfUpdateSupported =
+      !IS_PLAY_CHANNEL && nativeChannel !== "play" && info?.selfUpdateSupported !== false;
     return {
       versionName: nativeVersion || fallback.versionName,
       versionCode: Number(info?.versionCode) || 0,
-      canInstallPackages: info?.canInstallPackages !== false,
+      canInstallPackages: selfUpdateSupported && info?.canInstallPackages !== false,
+      distributionChannel: IS_PLAY_CHANNEL ? "play" : nativeChannel,
+      selfUpdateSupported,
       sdkInt: Number(info?.sdkInt) || 0,
       isNative: true,
     };
@@ -137,17 +168,26 @@ export function buildApkDownloadUrl(downloadPath) {
   return `${apiBase.replace(/\/+$/, "")}${cleanPath.startsWith("/") ? cleanPath : `/${cleanPath}`}`;
 }
 
-export async function startNativeApkUpdate({ downloadPath, fileName, sha256 = "" }) {
-  const url = buildApkDownloadUrl(downloadPath);
-  if (!url) {
-    throw new Error("Endereço do servidor não configurado.");
+export async function startNativeApkUpdate({ githubDownloadUrl = "", downloadPath = "", fileName, sha256 = "" }) {
+  if (IS_PLAY_CHANNEL) {
+    throw new Error("Atualizações externas via GitHub estão desabilitadas na build Google Play.");
   }
-  const token = getApiToken();
+  const url = String(githubDownloadUrl || "").trim() || buildApkDownloadUrl(downloadPath);
+  if (!isOfficialGithubHttpsUrl(url)) {
+    throw new Error(
+      "URL de atualização bloqueada: apenas downloads HTTPS oficiais do GitHub (github.com / objects.githubusercontent.com) são permitidos."
+    );
+  }
+  const cleanSha = String(sha256 || "").trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(cleanSha)) {
+    throw new Error(
+      "Checksum SHA-256 obrigatório não encontrado para esta release. Instalação bloqueada por segurança."
+    );
+  }
   return NativeAppUpdater.downloadAndInstall({
     url,
-    token: token || "",
     fileName: fileName || "GameLauncher-update.apk",
-    expectedSha256: sha256 || "",
+    expectedSha256: cleanSha,
   });
 }
 

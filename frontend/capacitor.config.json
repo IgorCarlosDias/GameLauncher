@@ -4,8 +4,14 @@
   "webDir": "dist",
   "backgroundColor": "#000000",
   "server": {
-    "androidScheme": "http",
-    "cleartext": true
+    "androidScheme": "https",
+    "cleartext": false,
+    "allowNavigation": [
+      "*.supabase.co",
+      "*.ts.net",
+      "localhost",
+      "127.0.0.1"
+    ]
   },
   "plugins": {
     "StatusBar": {
