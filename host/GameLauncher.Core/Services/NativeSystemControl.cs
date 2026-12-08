@@ -761,9 +761,41 @@ public sealed class NativeSystemControl : IDisposable
             mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, 0);
     }
 
-    public void TypeUnicodeText(string text)
+    public string? LastInputError { get; private set; }
+
+    public static bool IsProcessElevated()
     {
-        if (string.IsNullOrEmpty(text)) return;
+        try
+        {
+            using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+            var principal = new System.Security.Principal.WindowsPrincipal(identity);
+            return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private bool SendInputsChecked(INPUT[] inputs)
+    {
+        if (inputs.Length == 0) return true;
+        LastInputError = null;
+        uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+        if (sent == 0)
+        {
+            int err = Marshal.GetLastWin32Error();
+            LastInputError = err == 5
+                ? "Entrada bloqueada pelo Windows (tela protegida UAC / Bloqueio ou UIPI)."
+                : $"Falha ao injetar entrada no Windows (código Win32: {err}).";
+            return false;
+        }
+        return true;
+    }
+
+    public bool TypeUnicodeText(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return true;
         var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
         var inputs = new List<INPUT>(normalized.Length * 2);
         foreach (char c in normalized)
@@ -785,8 +817,7 @@ public sealed class NativeSystemControl : IDisposable
                 u = new INPUTUNION { ki = new KEYBDINPUT { wVk = 0, wScan = c, dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP } }
             });
         }
-        if (inputs.Count > 0)
-            SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>());
+        return SendInputsChecked(inputs.ToArray());
     }
 
     public bool ExecuteKeyAction(string keyName, string mode = "press")

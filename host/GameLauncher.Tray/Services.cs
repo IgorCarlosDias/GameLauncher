@@ -30,6 +30,7 @@ namespace GameLauncher
     internal sealed class ServerController
     {
         public const string WindowsServiceName = "GameLauncherService";
+        private const string AutoStartTaskName = "GameLauncher Tray Agent";
         private const string RunRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunRegValue = "GameLauncherTray";
 
@@ -207,6 +208,18 @@ namespace GameLauncher
         {
             try
             {
+                using var p = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "schtasks.exe",
+                    Arguments = $"/Query /TN \"{AutoStartTaskName}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                });
+                p?.WaitForExit(3000);
+                if (p != null && p.ExitCode == 0) return true;
+
                 using var hkcu = Registry.CurrentUser.OpenSubKey(RunRegPath, false);
                 if (!string.IsNullOrWhiteSpace(hkcu?.GetValue(RunRegValue) as string))
                     return true;
@@ -223,23 +236,24 @@ namespace GameLauncher
         {
             try
             {
-                using var key = Registry.CurrentUser.OpenSubKey(RunRegPath, true)
-                                ?? Registry.CurrentUser.CreateSubKey(RunRegPath);
-                if (enable)
-                {
-                    key.SetValue(RunRegValue, $"\"{Application.ExecutablePath}\" --hidden");
-                    var (installed, _) = QueryWindowsService();
-                    if (installed) RunElevated("sc.exe", $"config {WindowsServiceName} start= auto");
-                }
-                else
-                {
-                    key.DeleteValue(RunRegValue, false);
-                }
-                return true;
+                using var hkcu = Registry.CurrentUser.OpenSubKey(RunRegPath, true);
+                hkcu?.DeleteValue(RunRegValue, false);
             }
-            catch
+            catch { }
+
+            if (enable)
             {
-                return false;
+                string exe = Application.ExecutablePath;
+                string cmd = $"/c reg delete \"HKLM\\{RunRegPath}\" /v {RunRegValue} /f >nul 2>&1 & " +
+                             $"schtasks /Create /TN \"{AutoStartTaskName}\" /TR \"\\\"{exe}\\\" --hidden\" /SC ONLOGON /RL HIGHEST /F & " +
+                             $"sc.exe config {WindowsServiceName} start= auto >nul 2>&1";
+                return RunElevated("cmd.exe", cmd);
+            }
+            else
+            {
+                string cmd = $"/c reg delete \"HKLM\\{RunRegPath}\" /v {RunRegValue} /f >nul 2>&1 & " +
+                             $"schtasks /Delete /TN \"{AutoStartTaskName}\" /F >nul 2>&1";
+                return RunElevated("cmd.exe", cmd);
             }
         }
 

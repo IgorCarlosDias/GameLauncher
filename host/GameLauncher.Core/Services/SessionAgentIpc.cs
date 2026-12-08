@@ -148,10 +148,15 @@ public sealed class SessionAgentPipeServer : IDisposable
                     _sys.MouseScroll(req.X);
                     return new SessionIpcResponse { Ok = true };
                 case "key":
-                    return new SessionIpcResponse { Ok = _sys.ExecuteKeyAction(req.Arg1 ?? "", req.Arg2 ?? "press") };
+                {
+                    bool ok = _sys.ExecuteKeyAction(req.Arg1 ?? "", req.Arg2 ?? "press");
+                    return new SessionIpcResponse { Ok = ok, Error = ok ? null : (_sys.LastInputError ?? "Tecla não suportada ou bloqueada.") };
+                }
                 case "type_text":
-                    _sys.TypeUnicodeText(req.Arg1 ?? "");
-                    return new SessionIpcResponse { Ok = true };
+                {
+                    bool ok = _sys.TypeUnicodeText(req.Arg1 ?? "");
+                    return new SessionIpcResponse { Ok = ok, Error = ok ? null : _sys.LastInputError };
+                }
                 case "launch":
                     return new SessionIpcResponse { Ok = _sys.Launch(req.Arg1 ?? "", req.Arg2, req.Arg3) };
                 case "kill_foreground":

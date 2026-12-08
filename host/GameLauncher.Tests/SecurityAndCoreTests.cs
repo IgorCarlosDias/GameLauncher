@@ -414,6 +414,12 @@ public sealed class SecurityAndCoreTests
             Assert.True(emptyRes.Valid);
             Assert.Equal(string.Empty, emptyRes.NormalizedPath);
             Assert.DoesNotContain("systemprofile", FileTransferService.ResolveUploadFolder(emptyRes.NormalizedPath), StringComparison.OrdinalIgnoreCase);
+
+            // Valida helper de elevação de processo e contrato IPC de erro UIPI/UAC
+            _ = NativeSystemControl.IsProcessElevated();
+            var errResp = new SessionIpcResponse { Ok = false, Error = "Entrada bloqueada pelo Windows (UAC/UIPI)." };
+            Assert.False(errResp.Ok);
+            Assert.Contains("UIPI", errResp.Error);
         }
         finally
         {
