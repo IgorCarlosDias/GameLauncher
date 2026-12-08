@@ -400,36 +400,48 @@ public sealed class NativeSystemControl : IDisposable
 
     public VolumeState AdjustVolumeRelative(int deltaPct)
     {
-        try
+        for (int attempt = 0; attempt < 2; attempt++)
         {
-            var cur = GetVolume();
-            int next = Math.Clamp(cur.Volume + deltaPct, 0, 100);
-            var vol = GetAudioEndpointVolume();
-            var ctx = SelfEventContext;
-            vol.SetMasterVolumeLevelScalar(next / 100f, ref ctx);
-            if (deltaPct > 0) vol.SetMute(false, ref ctx);
-            return GetVolume();
+            try
+            {
+                var cur = GetVolume();
+                int next = Math.Clamp(cur.Volume + deltaPct, 0, 100);
+                var vol = GetAudioEndpointVolume();
+                var ctx = SelfEventContext;
+                vol.SetMasterVolumeLevelScalar(next / 100f, ref ctx);
+                if (deltaPct > 0) vol.SetMute(false, ref ctx);
+                return new VolumeState(next, deltaPct > 0 ? false : cur.Muted);
+            }
+            catch
+            {
+                InvalidateAudioCache();
+            }
         }
-        catch
-        {
-            return new VolumeState(50, false);
-        }
+        return new VolumeState(50, false);
     }
 
     public VolumeState ToggleMute()
     {
-        try
+        for (int attempt = 0; attempt < 2; attempt++)
         {
-            var vol = GetAudioEndpointVolume();
-            vol.GetMute(out bool muted);
-            var ctx = SelfEventContext;
-            vol.SetMute(!muted, ref ctx);
-            return GetVolume();
+            try
+            {
+                var vol = GetAudioEndpointVolume();
+                vol.GetMute(out bool muted);
+                var ctx = SelfEventContext;
+                bool nextMuted = !muted;
+                vol.SetMute(nextMuted, ref ctx);
+                vol.GetMasterVolumeLevelScalar(out float level);
+                return new VolumeState(Math.Clamp((int)Math.Round(level * 100f), 0, 100), nextMuted);
+            }
+            catch
+            {
+                InvalidateAudioCache();
+            }
         }
-        catch
-        {
-            return new VolumeState(50, false);
-        }
+        // Fallback via tecla de hardware VK_VOLUME_MUTE se COM falhar
+        PressKey(0xAD, true);
+        return GetVolume();
     }
 
     public List<AudioDeviceInfo> ListAudioDevices()
@@ -477,6 +489,7 @@ public sealed class NativeSystemControl : IDisposable
             policy.SetDefaultEndpoint(deviceId, ERole.eConsole);
             policy.SetDefaultEndpoint(deviceId, ERole.eMultimedia);
             policy.SetDefaultEndpoint(deviceId, ERole.eCommunications);
+            InvalidateAudioCache();
             return true;
         }
         catch
