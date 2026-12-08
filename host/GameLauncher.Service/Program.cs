@@ -708,7 +708,7 @@ app.MapGet("/system/files/config", (HostConfigService cfg) =>
     });
 });
 
-app.MapPost("/system/files/upload", async (HttpRequest req, HostConfigService cfg) =>
+app.MapPost("/system/files/upload", async (HttpRequest req, HostConfigService cfg, SystemCommandDispatcher sys) =>
 {
     cfg.ReloadFromDisk();
     var rawName = req.Headers["x-file-name"].ToString();
@@ -745,6 +745,8 @@ app.MapPost("/system/files/upload", async (HttpRequest req, HostConfigService cf
         await req.Body.CopyToAsync(fs);
         written = fs.Length;
     }
+
+    _ = sys.NotifyFileReceivedAsync(fileName, destDir);
 
     return Results.Ok(new
     {

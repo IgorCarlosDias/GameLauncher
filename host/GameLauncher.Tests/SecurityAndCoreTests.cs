@@ -429,4 +429,37 @@ public sealed class SecurityAndCoreTests
             try { Directory.Delete(tmpData, true); } catch { }
         }
     }
+
+    [Fact]
+    public async Task NotifyFileReceivedAsync_RaisesLocalEventAndSerializesIpcRequest()
+    {
+        var req = new SessionIpcRequest
+        {
+            Cmd = "notify_file_received",
+            Arg1 = "save.zip",
+            Arg2 = @"C:\Users\igorc\Downloads\GameLauncher",
+        };
+        var json = System.Text.Json.JsonSerializer.Serialize(req);
+        var roundtrip = System.Text.Json.JsonSerializer.Deserialize<SessionIpcRequest>(json);
+        Assert.NotNull(roundtrip);
+        Assert.Equal("notify_file_received", roundtrip!.Cmd);
+        Assert.Equal("save.zip", roundtrip.Arg1);
+        Assert.Equal(@"C:\Users\igorc\Downloads\GameLauncher", roundtrip.Arg2);
+
+        if (System.Diagnostics.Process.GetCurrentProcess().SessionId != 0)
+        {
+            using var dispatcher = new SystemCommandDispatcher(new NativeSystemControl());
+            string? capturedFile = null;
+            string? capturedDir = null;
+            dispatcher.LocalFileReceived += (f, d) =>
+            {
+                capturedFile = f;
+                capturedDir = d;
+            };
+
+            await dispatcher.NotifyFileReceivedAsync("rom.iso", @"C:\Games\Uploads");
+            Assert.Equal("rom.iso", capturedFile);
+            Assert.Equal(@"C:\Games\Uploads", capturedDir);
+        }
+    }
 }

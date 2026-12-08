@@ -24,9 +24,11 @@ namespace GameLauncher
         private FlatButton btnCopy, btnGenerate, btnUnlink, btnRevokeAll, btnClose;
 
         private string currentRawCode = "";
+        private string currentHostname = Environment.MachineName;
         private DateTime expiresAtUtc = DateTime.MinValue;
         private int pairedDevicesCount;
         private bool isPaired;
+        private bool showingPairedCode;
         private bool wasPairedAtCodeStart;
         private int devicesCountAtCodeStart;
         private string pairedAtAtCodeStart = "";
@@ -115,6 +117,7 @@ namespace GameLauncher
             lblTitle = new Label { Text = "Conectando ao serviço...", Font = Theme.Title, ForeColor = Theme.Text, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleCenter, Bounds = Theme.Area(24, 56, 392, 26) };
             lblSubtitle = new Label { Text = "Digite este código no aplicativo GameLauncher no seu celular.", Font = Theme.Small, ForeColor = Theme.Muted, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleCenter, Bounds = Theme.Area(24, 86, 392, 34) };
             codeBox = new CodeDisplayBox { Bounds = Theme.Area(36, 130, 368, 92) };
+            codeBox.Click += async (s, e) => await TogglePairedCodeAsync();
             lblMeta = new Label { Text = "PC: " + Environment.MachineName, Font = Theme.Small, ForeColor = Theme.TextSoft, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleCenter, Bounds = Theme.Area(24, 232, 392, 22) };
             lblError = new Label { Text = "", Font = Theme.Small, ForeColor = Theme.DangerText, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleCenter, Bounds = Theme.Area(24, 256, 392, 32) };
 
@@ -161,10 +164,18 @@ namespace GameLauncher
                 lastKnownPairedAt = GetStr(r, "pairedAt");
                 btnRevokeAll.Visible = pairedDevicesCount > 0;
                 if (string.IsNullOrEmpty(hostname)) hostname = Environment.MachineName;
+                currentHostname = hostname;
 
                 if (paired)
                 {
                     isPaired = true;
+                    if (!string.IsNullOrEmpty(activeCode))
+                    {
+                        currentRawCode = activeCode;
+                        expiresAtUtc = DateTime.TryParse(expiresAt, null, System.Globalization.DateTimeStyles.RoundtripKind, out var parsed)
+                            ? parsed.ToUniversalTime()
+                            : DateTime.UtcNow.AddMinutes(10);
+                    }
                     ShowPairedState(hostname);
                 }
                 else if (!string.IsNullOrEmpty(activeCode))
@@ -474,19 +485,71 @@ namespace GameLauncher
 
         private void ShowPairedState(string hostname, bool justPaired = false)
         {
-            currentRawCode = "";
+            showingPairedCode = false;
+            currentHostname = hostname;
             pollTimer.Stop();
             countdownTimer.Stop();
             lblTitle.Text = justPaired ? "PC vinculado com sucesso!" : "PC já está vinculado";
             lblSubtitle.Text = justPaired
                 ? "Seu celular agora está conectado a este computador."
-                : "Este computador já está pareado. Você pode gerar novo código ou desvincular.";
-            codeBox.SetState("VINCULADO", true, false);
+                : "Este computador já está pareado. Você pode mostrar o código ou desvincular.";
+            codeBox.SetState("VINCULADO", true, false, interactive: true, hint: "Clique para mostrar o código");
             lblMeta.Text = "PC: " + hostname + (pairedDevicesCount > 0 ? $" · {pairedDevicesCount} dispositivo(s) autorizado(s)" : "");
             lblError.Text = "";
-            btnCopy.Enabled = false;
+            btnCopy.Text = "Copiar Código";
+            btnCopy.Enabled = !string.IsNullOrEmpty(currentRawCode);
             btnUnlink.Visible = true;
             btnRevokeAll.Visible = pairedDevicesCount > 0;
+        }
+
+        private async Task TogglePairedCodeAsync()
+        {
+            if (busy || !isPaired) return;
+
+            if (showingPairedCode)
+            {
+                ShowPairedState(currentHostname);
+                return;
+            }
+
+            if (string.IsNullOrEmpty(currentRawCode) || expiresAtUtc <= DateTime.UtcNow)
+            {
+                await FetchCodeWithoutUnlinkingAsync();
+                if (string.IsNullOrEmpty(currentRawCode)) return;
+            }
+
+            showingPairedCode = true;
+            codeBox.SetState(FormatCode(currentRawCode), false, false, interactive: true, hint: "Clique para ocultar");
+            btnCopy.Enabled = true;
+            UpdateCountdownLabel();
+            countdownTimer.Start();
+            pollTimer.Start();
+        }
+
+        private async Task FetchCodeWithoutUnlinkingAsync()
+        {
+            if (!server.Probe().Backend) return;
+            SetBusy(true);
+            try
+            {
+                using var resp = await Http.PostAsync(BaseUrl + "/host/pairing/start", new StringContent("{}", Encoding.UTF8, "application/json"));
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+                var r = doc.RootElement;
+                var code = GetStr(r, "code");
+                var exp = GetStr(r, "expiresAt");
+                if (!string.IsNullOrEmpty(code))
+                {
+                    currentRawCode = code;
+                    expiresAtUtc = DateTime.TryParse(exp, null, System.Globalization.DateTimeStyles.RoundtripKind, out var parsed)
+                        ? parsed.ToUniversalTime()
+                        : DateTime.UtcNow.AddMinutes(10);
+                }
+            }
+            catch (Exception ex)
+            {
+                lblError.Text = "Erro ao recuperar código: " + ex.Message;
+            }
+            SetBusy(false);
         }
 
         private void ShowError(string title, string detail)
@@ -517,7 +580,7 @@ namespace GameLauncher
             try
             {
                 Clipboard.SetText(currentRawCode);
-                btnCopy.Text = "Copiado!";
+                btnCopy.Text = "Código copiado!";
                 await Task.Delay(1800);
                 if (!IsDisposed) btnCopy.Text = "Copiar Código";
             }
@@ -546,13 +609,31 @@ namespace GameLauncher
 
         private sealed class CodeDisplayBox : Control
         {
-            private static readonly Font CodeFont = new Font("Consolas", 34f, FontStyle.Bold, GraphicsUnit.Pixel);
+            private static readonly Font CodeFont = new Font("Consolas", 32f, FontStyle.Bold, GraphicsUnit.Pixel);
             private static readonly Font BadgeFont = new Font("Segoe UI Semibold", 20f, FontStyle.Regular, GraphicsUnit.Pixel);
+            private static readonly Font HintFont = new Font("Segoe UI", 11f, FontStyle.Regular, GraphicsUnit.Pixel);
             private string displayText = "··· - ···";
-            private bool pairedStyle, errorStyle;
+            private string hintText = "";
+            private bool pairedStyle, errorStyle, isInteractive, hovered;
 
-            public CodeDisplayBox() { DoubleBuffered = true; BackColor = Theme.Bg; }
-            public void SetState(string text, bool isPaired, bool isError) { displayText = text ?? ""; pairedStyle = isPaired; errorStyle = isError; Invalidate(); }
+            public CodeDisplayBox()
+            {
+                DoubleBuffered = true;
+                BackColor = Theme.Bg;
+                MouseEnter += delegate { if (isInteractive) { hovered = true; Invalidate(); } };
+                MouseLeave += delegate { if (hovered) { hovered = false; Invalidate(); } };
+            }
+
+            public void SetState(string text, bool isPaired, bool isError, bool interactive = false, string hint = "")
+            {
+                displayText = text ?? "";
+                pairedStyle = isPaired;
+                errorStyle = isError;
+                isInteractive = interactive;
+                hintText = hint ?? "";
+                Cursor = isInteractive ? Cursors.Hand : Cursors.Default;
+                Invalidate();
+            }
 
             protected override void OnPaint(PaintEventArgs e)
             {
@@ -562,12 +643,22 @@ namespace GameLauncher
                 g.ScaleTransform(Theme.Scale, Theme.Scale);
 
                 float w = Width / Theme.Scale, h = Height / Theme.Scale;
-                Color fill = pairedStyle ? Theme.Alpha(Theme.Accent, 24) : Theme.Inset;
-                Color border = pairedStyle ? Theme.Alpha(Theme.Accent, 110) : (errorStyle ? Theme.Alpha(Theme.Danger, 100) : Theme.BorderStrong);
+                Color fill = pairedStyle
+                    ? Theme.Alpha(Theme.Accent, hovered ? 38 : 24)
+                    : (hovered && isInteractive ? Theme.Hover : Theme.Inset);
+                Color border = pairedStyle
+                    ? Theme.Alpha(Theme.Accent, hovered ? 165 : 110)
+                    : (errorStyle ? Theme.Alpha(Theme.Danger, 100) : (hovered && isInteractive ? Theme.Accent : Theme.BorderStrong));
                 Color textCol = errorStyle ? Theme.DangerText : Theme.AccentText;
 
                 Theme.FillRound(g, new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 12f, fill, border);
-                Theme.Draw(g, displayText, (pairedStyle || errorStyle) ? BadgeFont : CodeFont, textCol, new RectangleF(8, 0, w - 16, h), StringAlignment.Center);
+                float textHeight = string.IsNullOrEmpty(hintText) ? h : h - 18f;
+                Theme.Draw(g, displayText, (pairedStyle || errorStyle) ? BadgeFont : CodeFont, textCol, new RectangleF(8, 2, w - 16, textHeight), StringAlignment.Center);
+
+                if (!string.IsNullOrEmpty(hintText))
+                {
+                    Theme.Draw(g, hintText, HintFont, hovered ? Theme.TextSoft : Theme.Muted, new RectangleF(8, h - 24f, w - 16, 18f), StringAlignment.Center);
+                }
             }
         }
     }

@@ -56,6 +56,7 @@ namespace GameLauncher
 
         private bool busy, wasOnline, autoStart, trayHintShown, hiddenStartDone;
         private DateTime autoStartCheckedAt = DateTime.MinValue;
+        private string lastReceivedFolder = "";
 
         public MainForm(bool startHidden, bool openSettings)
         {
@@ -67,10 +68,40 @@ namespace GameLauncher
                 if (IsHandleCreated && !IsDisposed)
                     BeginInvoke((Action)(() => Log(msg, LogLevel.Info)));
             });
+            sessionAgent.FileReceived += (fileName, destDir) =>
+            {
+                if (IsDisposed) return;
+                void Notify()
+                {
+                    lastReceivedFolder = destDir ?? "";
+                    Log($"Arquivo recebido: '{fileName}' em {destDir}", LogLevel.Ok);
+                    tray?.ShowBalloonTip(
+                        6000,
+                        "Arquivo recebido — GameLauncher",
+                        $"O GameLauncher enviou '{fileName}' para {destDir}",
+                        ToolTipIcon.Info);
+                }
+                if (IsHandleCreated) BeginInvoke((Action)Notify);
+            };
             sessionAgent.Start();
 
             BuildWindow();
             BuildTray();
+
+            if (tray != null)
+            {
+                tray.BalloonTipClicked += delegate
+                {
+                    if (!string.IsNullOrWhiteSpace(lastReceivedFolder) && Directory.Exists(lastReceivedFolder))
+                    {
+                        try
+                        {
+                            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{lastReceivedFolder}\"") { UseShellExecute = true });
+                        }
+                        catch { }
+                    }
+                };
+            }
 
             poll.Interval = PollVisibleMs;
             poll.Tick += delegate { RefreshStatus(); };

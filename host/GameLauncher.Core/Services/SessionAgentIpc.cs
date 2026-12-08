@@ -53,6 +53,8 @@ public sealed class SessionAgentPipeServer : IDisposable
     private readonly Action<string>? _log;
     private CancellationTokenSource? _cts;
 
+    public event Action<string, string>? FileReceived;
+
     public SessionAgentPipeServer(NativeSystemControl sys, Action<string>? log = null)
     {
         _sys = sys;
@@ -186,6 +188,9 @@ public sealed class SessionAgentPipeServer : IDisposable
                     return new SessionIpcResponse { Ok = true, JsonPayload = JsonSerializer.Serialize(_sys.SetDisplayMode(req.Arg1 ?? "toggle")) };
                 case "steam_running_appid":
                     return new SessionIpcResponse { Ok = true, JsonPayload = NativeSystemControl.GetSteamRunningAppId() ?? string.Empty };
+                case "notify_file_received":
+                    FileReceived?.Invoke(req.Arg1 ?? "arquivo", req.Arg2 ?? string.Empty);
+                    return new SessionIpcResponse { Ok = true };
                 default:
                     return new SessionIpcResponse { Ok = false, Error = "Unknown cmd" };
             }
@@ -242,6 +247,7 @@ public sealed class SystemCommandDispatcher : IDisposable
     private readonly SemaphoreSlim _pipeLock = new(1, 1);
 
     public event Action<int, bool, string, bool>? VolumeChanged;
+    public event Action<string, string>? LocalFileReceived;
 
     public SystemCommandDispatcher(NativeSystemControl local)
     {
@@ -460,6 +466,21 @@ public sealed class SystemCommandDispatcher : IDisposable
                 return JsonSerializer.Deserialize<DisplayState>(r.JsonPayload) ?? new DisplayState(target, target);
         }
         return Local.SetDisplayMode(target);
+    }
+
+    public async Task NotifyFileReceivedAsync(string fileName, string destDir)
+    {
+        if (_isSessionZero)
+        {
+            await TrySendToSessionAgentAsync(new SessionIpcRequest
+            {
+                Cmd = "notify_file_received",
+                Arg1 = fileName,
+                Arg2 = destDir
+            }, 600);
+            return;
+        }
+        LocalFileReceived?.Invoke(fileName, destDir);
     }
 
     public async Task<string?> GetSteamRunningAppIdAsync()
