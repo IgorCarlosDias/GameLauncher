@@ -15,8 +15,20 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { coverUrl } from "../api";
+import { useImageCache } from "../hooks/useImageCache";
 import { formatPlayTimeDetailed, formatPlayTime, formatDateTime } from "../lib/format";
+
+function RankingThumb({ game }) {
+  const { src, onError } = useImageCache(game?.cover, [game?.steamCdnCover, game?.localCover]);
+  if (!src) {
+    return (
+      <div className="stats-thumb-fallback">
+        <Gamepad2 size={16} aria-hidden="true" />
+      </div>
+    );
+  }
+  return <img src={src} alt="" onError={onError} loading="lazy" decoding="async" />;
+}
 import Segmented from "../components/ui/Segmented";
 import LiveDuration from "../components/ui/LiveDuration";
 import { haptic } from "../lib/haptics";
@@ -72,7 +84,7 @@ export default function StatsPage({ times, games, activeSession, onOpenGame }) {
       (acc, s) => acc + Math.max(0, Number(s.duration_seconds ?? s.durationSeconds) || 0),
       0
     );
-    const couchTimeSeconds = Math.max(Number(summary?.couchTimeSeconds) || 0, sessionsSeconds);
+    const couchTimeSeconds = Math.max(Number(summary?.couchTimeSeconds) || 0, sessionsSeconds) || gamesPlayTimeSeconds;
     const totalSessionsRecorded = Math.max(Number(summary?.totalSessionsRecorded) || 0, (sessions || []).length);
     const totalPlayCount = Math.max(Number(summary?.totalPlayCount) || 0, totalSessionsRecorded);
 
@@ -154,13 +166,7 @@ export default function StatsPage({ times, games, activeSession, onOpenGame }) {
           tabIndex={0}
         >
           <div className="stats-live-thumb">
-            {coverUrl(activeSession.cover) ? (
-              <img src={coverUrl(activeSession.cover)} alt="" />
-            ) : (
-              <div className="stats-thumb-fallback">
-                <Gamepad2 size={18} aria-hidden="true" />
-              </div>
-            )}
+            <RankingThumb game={activeSession} />
           </div>
           <div className="stats-live-info">
             <div className="stats-live-pill">
@@ -285,7 +291,6 @@ export default function StatsPage({ times, games, activeSession, onOpenGame }) {
             <div className="stats-games-ranking">
               {filteredSortedGames.map((game) => {
                 const actualRank = sortedGames.findIndex((g) => g.id === game.id);
-                const cover = coverUrl(game.cover);
                 const percent = Math.min(100, Math.max(4, Math.round((game.playTime / maxPlayTime) * 100)));
                 const isCurrent = activeSession?.id === game.id;
 
@@ -307,13 +312,7 @@ export default function StatsPage({ times, games, activeSession, onOpenGame }) {
                       {getRankBadge(actualRank)}
                     </div>
                     <div className="stats-rank-thumb">
-                      {cover ? (
-                        <img src={cover} alt="" loading="lazy" />
-                      ) : (
-                        <div className="stats-thumb-fallback">
-                          <Gamepad2 size={16} aria-hidden="true" />
-                        </div>
-                      )}
+                      <RankingThumb game={game} />
                     </div>
                     <div className="stats-rank-info">
                       <div className="stats-rank-title-row">
