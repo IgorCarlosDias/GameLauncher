@@ -143,7 +143,7 @@ export default function SaveManagerSheet({
     } catch (err) {
       const data = err?.response?.data;
       if (data?.setupSql) setSetupSql(data.setupSql);
-      toast.show(errorMessage(err, "Erro ao enviar save para o Supabase"), "error");
+      toast.show(errorMessage(err, "Erro ao enviar save para a Nuvem"), "error");
     } finally {
       setBusyAction("");
     }
@@ -207,7 +207,7 @@ export default function SaveManagerSheet({
     try {
       await navigator.clipboard.writeText(sqlText);
       setCopiedSql(true);
-      toast.show("Script SQL copiado! Cole no SQL Editor do Supabase e clique em Run.", "success");
+      toast.show("Script SQL copiado! Cole no SQL Editor da Nuvem e clique em Run.", "success");
       setTimeout(() => setCopiedSql(false), 3000);
     } catch {
       toast.show("Não foi possível copiar automaticamente. Veja backend/supabase_game_saves.sql", "warning");
@@ -261,8 +261,8 @@ export default function SaveManagerSheet({
                   <AlertTriangle size={18} />
                   <strong>
                     {storageStatus.needSetupSql
-                      ? "Configuração inicial do Bucket no Supabase"
-                      : "Supabase Cloud pendente"}
+                      ? "Configuração inicial do Bucket na Nuvem"
+                      : "Serviço Cloud pendente"}
                   </strong>
                 </div>
                 <p>{storageStatus.error}</p>
@@ -291,7 +291,7 @@ export default function SaveManagerSheet({
                           onOpenSupabaseSettings();
                         }}
                       >
-                        <Settings size={15} /> Abrir Configurações Supabase
+                        <Settings size={15} /> Abrir Configurações Cloud
                       </button>
                     )
                   )}

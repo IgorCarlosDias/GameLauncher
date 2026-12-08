@@ -346,8 +346,24 @@ app.MapGet("/times", async (DatabaseService db) =>
 {
     var games = await db.GetAllGamesAsync();
     var sessions = await db.GetSessionsAsync(100);
+    long gamesPlayTimeSeconds = games.Sum(g => Math.Max(0, g.PlayTime));
+    long couchTimeSeconds = sessions.Sum(s => Math.Max(0, s.Duration));
+    int playedGamesCount = games.Count(g => g.PlayTime > 0);
+    long totalPlayCount = games.Sum(g => Math.Max(0, g.PlayCount));
+
     return Results.Ok(new
     {
+        summary = new
+        {
+            couchTimeSeconds,
+            couchTimeFormatted = GameLibraryService.FormatDurationText(couchTimeSeconds),
+            gamesPlayTimeSeconds,
+            gamesPlayTimeFormatted = GameLibraryService.FormatDurationText(gamesPlayTimeSeconds),
+            totalGames = games.Count,
+            playedGamesCount,
+            totalSessionsRecorded = sessions.Count,
+            totalPlayCount = Math.Max(totalPlayCount, sessions.Count)
+        },
         games = games.Select(g => new
         {
             id = g.Id,

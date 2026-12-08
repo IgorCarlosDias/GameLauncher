@@ -86,7 +86,7 @@ export default function GameActionsSheet({
                 hint={
                   current.lastSaveBackupAt
                     ? `Último backup: ${formatDateTime(current.lastSaveBackupAt)}`
-                    : "Backup e restauração no Supabase"
+                    : "Backup e restauração na Nuvem"
                 }
                 onClick={act(onSaves)}
               />

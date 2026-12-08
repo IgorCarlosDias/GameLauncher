@@ -159,7 +159,7 @@ export default function EditGameSheet({ game, saving, onClose, onSave, onAchieve
 
           {isLocalGame && (
             <div className="field">
-              <span className="field__label">Pasta de save (Cloud Save Supabase)</span>
+              <span className="field__label">Pasta de save (Cloud Save na Nuvem)</span>
               <div className="field__row">
                 <input
                   className="field__input"

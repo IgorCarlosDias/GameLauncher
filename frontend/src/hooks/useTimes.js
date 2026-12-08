@@ -104,7 +104,7 @@ export function useTimes({ toast, onGamesChanged }) {
         toast.show(res?.message || "Falha ao enviar para a nuvem", "error");
       }
     } catch (err) {
-      toast.show(errorMessage(err, "Erro ao conectar com o Supabase"), "error");
+      toast.show(errorMessage(err, "Erro ao conectar com o serviço Cloud"), "error");
     } finally {
       setBusy(null);
     }

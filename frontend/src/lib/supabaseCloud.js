@@ -200,7 +200,7 @@ export async function signInWithGoogle() {
 
 export function signInWithSteam() {
   if (!SUPABASE_URL) {
-    throw new Error("Supabase Cloud não configurado (defina VITE_SUPABASE_URL).");
+    throw new Error("Serviço Cloud não configurado.");
   }
   const redirect = encodeURIComponent(getAuthRedirectUrl());
   const url = `${SUPABASE_URL}/functions/v1/auth-steam?action=start&redirect_to=${redirect}`;
@@ -216,7 +216,7 @@ export async function refreshCloudUser() {
 
 export async function linkGoogleAccount({ keepHost = true } = {}) {
   if (!supabase) {
-    throw new Error("Supabase Cloud não configurado.");
+    throw new Error("Serviço Cloud não configurado.");
   }
 
   const session = await getCloudSession();
@@ -265,7 +265,7 @@ export async function linkGoogleAccount({ keepHost = true } = {}) {
 
   if (!data?.url) {
     clearOAuthReturnIntent();
-    throw new Error("O Supabase não retornou a URL de autorização do Google.");
+    throw new Error("O serviço Cloud não retornou a URL de autorização do Google.");
   }
 
   openExternalAuthUrl(data.url);
@@ -274,7 +274,7 @@ export async function linkGoogleAccount({ keepHost = true } = {}) {
 
 export async function linkSteamAccount({ keepHost = true } = {}) {
   if (!SUPABASE_URL) {
-    throw new Error("Supabase Cloud não configurado.");
+    throw new Error("Serviço Cloud não configurado.");
   }
   const session = await getCloudSession();
   const redirect = encodeURIComponent(getAuthRedirectUrl());
@@ -293,7 +293,7 @@ export async function linkSteamAccount({ keepHost = true } = {}) {
 
 export async function signUpWithEmail({ name, email, password }) {
   if (!supabase) {
-    throw new Error("Supabase Cloud não configurado.");
+    throw new Error("Serviço Cloud não configurado.");
   }
   const cleanName = String(name || "").trim();
   const cleanEmail = String(email || "").trim();
@@ -320,7 +320,7 @@ export async function signUpWithEmail({ name, email, password }) {
 
 export async function signInWithEmail({ email, password }) {
   if (!supabase) {
-    throw new Error("Supabase Cloud não configurado.");
+    throw new Error("Serviço Cloud não configurado.");
   }
   const cleanEmail = String(email || "").trim();
   if (!cleanEmail || !password) {
@@ -360,7 +360,7 @@ export async function listLinkedHosts() {
 
 export async function claimPairingCode(code) {
   if (!supabase) {
-    throw new Error("Supabase Cloud não configurado.");
+    throw new Error("Serviço Cloud não configurado.");
   }
   const clean = String(code || "").replace(/\D/g, "");
   if (clean.length !== 6) {
@@ -375,7 +375,7 @@ export async function claimPairingCode(code) {
 
 export async function deleteCloudAccount() {
   if (!supabase) {
-    throw new Error("Supabase Cloud não configurado.");
+    throw new Error("Serviço Cloud não configurado.");
   }
   const { error } = await supabase.rpc("delete_my_account");
   if (error) throw error;
@@ -396,7 +396,7 @@ export async function getUserProfile() {
 
 async function callSteamProxy(body) {
   if (!supabase || !SUPABASE_URL) {
-    throw new Error("Supabase Cloud não configurado.");
+    throw new Error("Serviço Cloud não configurado.");
   }
   const session = await getCloudSession();
   if (!session?.access_token) {

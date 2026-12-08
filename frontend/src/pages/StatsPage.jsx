@@ -65,6 +65,31 @@ export default function StatsPage({ times, games, activeSession, onOpenGame }) {
       .sort((a, b) => (b.playTime || 0) - (a.playTime || 0));
   }, [games]);
 
+  // Agregação reativa unificada (biblioteca Steam/PC + sessões registradas)
+  const metrics = useMemo(() => {
+    const gamesPlayTimeSeconds = sortedGames.reduce((acc, g) => acc + Math.max(0, Number(g.playTime) || 0), 0);
+    const sessionsSeconds = (sessions || []).reduce(
+      (acc, s) => acc + Math.max(0, Number(s.duration_seconds ?? s.durationSeconds) || 0),
+      0
+    );
+    const couchTimeSeconds = Math.max(Number(summary?.couchTimeSeconds) || 0, sessionsSeconds);
+    const totalSessionsRecorded = Math.max(Number(summary?.totalSessionsRecorded) || 0, (sessions || []).length);
+    const totalPlayCount = Math.max(Number(summary?.totalPlayCount) || 0, totalSessionsRecorded);
+
+    return {
+      couchTimeSeconds,
+      couchTimeFormatted: formatPlayTimeDetailed(couchTimeSeconds),
+      gamesPlayTimeSeconds: Math.max(Number(summary?.gamesPlayTimeSeconds) || 0, gamesPlayTimeSeconds),
+      gamesPlayTimeFormatted: formatPlayTimeDetailed(
+        Math.max(Number(summary?.gamesPlayTimeSeconds) || 0, gamesPlayTimeSeconds)
+      ),
+      playedGamesCount: sortedGames.length,
+      totalGames: games.length,
+      totalSessionsRecorded,
+      totalPlayCount,
+    };
+  }, [sortedGames, games.length, sessions, summary]);
+
   const maxPlayTime = sortedGames[0]?.playTime || 1;
 
   // Filtro de busca na lista de ranking
@@ -161,10 +186,10 @@ export default function StatsPage({ times, games, activeSession, onOpenGame }) {
           <div className="metric-box-content">
             <span className="metric-box-label">Tempo Total no Sofá</span>
             <strong className="metric-box-number">
-              {summary?.couchTimeFormatted || formatPlayTimeDetailed(summary?.couchTimeSeconds)}
+              {metrics.couchTimeFormatted}
             </strong>
             <span className="metric-box-sub">
-              {formatCouchSubtitle(summary?.couchTimeSeconds)}
+              {formatCouchSubtitle(metrics.couchTimeSeconds)}
             </span>
           </div>
         </div>
@@ -176,10 +201,10 @@ export default function StatsPage({ times, games, activeSession, onOpenGame }) {
           <div className="metric-box-content">
             <span className="metric-box-label">Tempo em Jogos</span>
             <strong className="metric-box-number">
-              {summary?.gamesPlayTimeFormatted || formatPlayTimeDetailed(summary?.gamesPlayTimeSeconds)}
+              {metrics.gamesPlayTimeFormatted}
             </strong>
             <span className="metric-box-sub">
-              {summary?.playedGamesCount ?? sortedGames.length} de {summary?.totalGames ?? games.length} títulos
+              {metrics.playedGamesCount} de {metrics.totalGames} títulos
             </span>
           </div>
         </div>
@@ -191,10 +216,10 @@ export default function StatsPage({ times, games, activeSession, onOpenGame }) {
           <div className="metric-box-content">
             <span className="metric-box-label">Sessões Concluídas</span>
             <strong className="metric-box-number">
-              {summary?.totalSessionsRecorded ?? sessions.length}
+              {metrics.totalSessionsRecorded}
             </strong>
             <span className="metric-box-sub">
-              {summary?.totalPlayCount ?? 0} partidas iniciadas
+              {metrics.totalPlayCount} partidas iniciadas
             </span>
           </div>
         </div>
