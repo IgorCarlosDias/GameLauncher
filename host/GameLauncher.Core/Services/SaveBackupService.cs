@@ -173,6 +173,14 @@ public sealed class SaveBackupService
         }
 
         var zipInfo = new FileInfo(zipPath);
+        var quotaSummary = await GetStorageQuotaSummaryAsync();
+        var (allowed, quotaErr) = ValidateCloudQuota(zipInfo.Length, quotaSummary.UsedBytes);
+        if (!allowed)
+        {
+            try { File.Delete(zipPath); } catch { }
+            return new { success = false, message = quotaErr ?? "Cota de armazenamento de saves excedida." };
+        }
+
         string hash;
         await using (var rs = File.OpenRead(zipPath))
             hash = Convert.ToHexString(await SHA256.HashDataAsync(rs)).ToLowerInvariant();
