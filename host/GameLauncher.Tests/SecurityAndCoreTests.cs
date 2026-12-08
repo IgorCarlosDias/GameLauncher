@@ -390,6 +390,12 @@ public sealed class SecurityAndCoreTests
             var cfg = new HostConfigService(new HostPaths(tmpRoot, tmpData));
             Assert.False(cfg.EnableCloudSaves);
             Assert.True(SaveBackupService.ValidateCloudQuota(1024, 0).Allowed);
+
+            var customUpload = Path.Combine(tmpData, "MeusRecebidos");
+            var resolvedCustom = FileTransferService.ResolveUploadFolder(customUpload);
+            Assert.Equal(Path.GetFullPath(customUpload), resolvedCustom);
+            Assert.True(Directory.Exists(resolvedCustom));
+            Assert.DoesNotContain("systemprofile", FileTransferService.GetDefaultUploadFolder(), StringComparison.OrdinalIgnoreCase);
         }
         finally
         {

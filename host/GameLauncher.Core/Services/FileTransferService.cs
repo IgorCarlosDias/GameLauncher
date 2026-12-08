@@ -38,8 +38,18 @@ public static partial class FileTransferService
     public static string GetDefaultUploadFolder()
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (string.IsNullOrWhiteSpace(home)) home = @"C:\Users\Public";
-        return Path.Combine(home, "Downloads", "GameLauncher");
+        if (!string.IsNullOrWhiteSpace(home) &&
+            !home.Contains("systemprofile", StringComparison.OrdinalIgnoreCase) &&
+            !home.Contains(@"\Windows\System32", StringComparison.OrdinalIgnoreCase))
+        {
+            return Path.Combine(home, "Downloads", "GameLauncher");
+        }
+
+        // Quando rodando como Windows Service (LocalSystem em Session 0),
+        // evita C:\Windows\System32\config\systemprofile usando %ProgramData%\GameLauncher\Downloads.
+        var progData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        if (string.IsNullOrWhiteSpace(progData)) progData = @"C:\ProgramData";
+        return Path.Combine(progData, "GameLauncher", "Downloads");
     }
 
     public static string ResolveUploadFolder(string? configuredPath = null)
@@ -48,7 +58,15 @@ public static partial class FileTransferService
             ? configuredPath.Trim()
             : (Environment.GetEnvironmentVariable("UPLOAD_FOLDER") ?? string.Empty).Trim();
 
-        return string.IsNullOrEmpty(candidate) ? GetDefaultUploadFolder() : Path.GetFullPath(candidate);
+        var resolved = string.IsNullOrEmpty(candidate)
+            ? GetDefaultUploadFolder()
+            : Path.GetFullPath(candidate);
+
+        if (resolved.Contains("systemprofile", StringComparison.OrdinalIgnoreCase))
+            resolved = GetDefaultUploadFolder();
+
+        try { Directory.CreateDirectory(resolved); } catch { }
+        return resolved;
     }
 
     public static string SanitizeUploadFilename(string? rawName)
