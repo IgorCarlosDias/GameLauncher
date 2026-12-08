@@ -53,11 +53,16 @@ export function useImageCache(fileOrUrl) {
     return { src: null, failed: false, onError: handleError };
   }
 
-  // Se o cache em memória já possui a imagem (ex: pré-carregada em background), retorna em 0ms
+  // Se o cache em memória já possui a imagem (ex: pré-carregada em background), retorna em 0ms.
+  // Para URLs http:// (LAN/Tailscale) dentro de WebView https://localhost, aguarda o blob: URL
+  // gerado por getOrFetchCover() para evitar onError prematuro de Mixed Content em <img>.
   const memoryHit = getCachedCoverSync(targetUrl);
   const isCurrentUrl = entry.url === targetUrl;
   const failed = isCurrentUrl ? entry.failed : isCoverFailed(targetUrl);
-  const src = failed ? null : memoryHit || (isCurrentUrl ? entry.src : null) || targetUrl;
+  const isInsecureHttp = /^http:\/\//i.test(targetUrl);
+  const src = failed
+    ? null
+    : memoryHit || (isCurrentUrl ? entry.src : null) || (isInsecureHttp ? null : targetUrl);
 
   return {
     src,
