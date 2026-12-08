@@ -197,11 +197,11 @@ export function getOrFetchCover(fileOrUrl) {
         return objUrl;
       }
 
-      // 2. Não existe no cache: efetua download via rede
-      const response = await apiFetch(url, {
-        method: "GET",
-        skipAuthPrompt: true,
-      });
+      // 2. Não existe no cache: efetua download via rede (sem headers customizados em /covers/ para evitar preflight CORS)
+      const isPublicCover = /\/covers\//i.test(url);
+      const response = isPublicCover
+        ? await fetch(url, { method: "GET", mode: "cors" })
+        : await apiFetch(url, { method: "GET", skipAuthPrompt: true });
 
       if (!response.ok) {
         if (response.status === 404) {

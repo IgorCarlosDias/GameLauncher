@@ -33,9 +33,9 @@ export function useImageCache(fileOrUrl) {
       if (cancelled) return;
       if (resolvedBlobUrl) {
         setEntry({ url: targetUrl, src: resolvedBlobUrl, failed: false });
-      } else {
-        setEntry({ url: targetUrl, src: null, failed: true });
       }
+      // Se o cache/fetch em background falhar, mantém fallback direto para <img src={targetUrl}>;
+      // somente o onError do próprio <img> marca failed: true.
     });
 
     return () => {
