@@ -3,6 +3,8 @@ import { isNativeApp } from "../api";
 
 const SUPABASE_URL = String(import.meta.env.VITE_SUPABASE_URL || "").trim().replace(/\/+$/, "");
 const SUPABASE_ANON_KEY = String(import.meta.env.VITE_SUPABASE_ANON_KEY || "").trim();
+const OAUTH_INTENT_KEY = "gl_oauth_return_intent";
+const OAUTH_INTENT_TTL_MS = 10 * 60 * 1000;
 
 export const isCloudAuthConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -26,17 +28,174 @@ export function getAuthRedirectUrl() {
   return "http://localhost:8060";
 }
 
+export function saveOAuthReturnIntent(intent) {
+  try {
+    window.localStorage.setItem(
+      OAUTH_INTENT_KEY,
+      JSON.stringify({ ...intent, ts: Date.now() })
+    );
+  } catch {
+    // Silencioso
+  }
+}
+
+export function peekOAuthReturnIntent() {
+  try {
+    const raw = window.localStorage.getItem(OAUTH_INTENT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.ts || Date.now() - parsed.ts > OAUTH_INTENT_TTL_MS) {
+      window.localStorage.removeItem(OAUTH_INTENT_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function consumeOAuthReturnIntent() {
+  const intent = peekOAuthReturnIntent();
+  try {
+    window.localStorage.removeItem(OAUTH_INTENT_KEY);
+  } catch {
+    // Silencioso
+  }
+  return intent;
+}
+
+export function clearOAuthReturnIntent() {
+  try {
+    window.localStorage.removeItem(OAUTH_INTENT_KEY);
+  } catch {
+    // Silencioso
+  }
+}
+
+export function formatOAuthErrorMessage(rawCodeOrMsg, rawDescription = "") {
+  const combined = `${rawCodeOrMsg || ""} ${rawDescription || ""}`.toLowerCase();
+  if (combined.includes("manual_linking_disabled") || combined.includes("manual linking is disabled")) {
+    return "A vinculação manual está desativada no Supabase. Ative 'Enable Manual Linking' em Authentication → Settings no painel do Supabase.";
+  }
+  if (combined.includes("identity_already_exists") || combined.includes("already linked")) {
+    return "Esta conta Google já está vinculada a outro perfil GameLauncher.";
+  }
+  if (combined.includes("access_denied")) {
+    return "Autorização cancelada na tela do Google.";
+  }
+  if (combined.includes("redirect_uri_mismatch")) {
+    return "URI de redirecionamento não autorizada no Google Cloud Console.";
+  }
+  const cleanDesc = String(rawDescription || "").replace(/\+/g, " ").trim();
+  const cleanMsg = String(rawCodeOrMsg || "").replace(/\+/g, " ").trim();
+  return cleanDesc || cleanMsg || "Falha ao concluir autenticação com o Google.";
+}
+
+export function parseOAuthCallbackParams(urlStr) {
+  if (!urlStr || typeof urlStr !== "string") return {};
+  const result = {};
+  const hashIdx = urlStr.indexOf("#");
+  const queryIdx = urlStr.indexOf("?");
+
+  const extract = (str) => {
+    if (!str) return;
+    const params = new URLSearchParams(str);
+    for (const key of [
+      "access_token",
+      "refresh_token",
+      "code",
+      "error",
+      "error_code",
+      "error_description",
+      "type",
+    ]) {
+      const val = params.get(key);
+      if (val) result[key] = val;
+    }
+  };
+
+  if (queryIdx >= 0) {
+    const queryEnd = hashIdx > queryIdx ? hashIdx : urlStr.length;
+    extract(urlStr.slice(queryIdx + 1, queryEnd));
+  }
+  if (hashIdx >= 0) {
+    extract(urlStr.slice(hashIdx + 1));
+  }
+
+  if (result.error || result.error_code || result.error_description) {
+    result.errorMessage = formatOAuthErrorMessage(
+      result.error_code || result.error,
+      result.error_description
+    );
+  }
+
+  return result;
+}
+
+export function getGoogleIdentity(user) {
+  if (!user) return null;
+  const identities = Array.isArray(user.identities) ? user.identities : [];
+  const found = identities.find((id) => id?.provider === "google");
+  if (found) {
+    return {
+      id: found.id,
+      provider: "google",
+      email: found.identity_data?.email || user.email || "",
+      name: found.identity_data?.full_name || found.identity_data?.name || "",
+      avatar: found.identity_data?.avatar_url || found.identity_data?.picture || "",
+    };
+  }
+  const appProviders = Array.isArray(user.app_metadata?.providers)
+    ? user.app_metadata.providers
+    : [];
+  if (user.app_metadata?.provider === "google" || appProviders.includes("google")) {
+    return {
+      id: user.id,
+      provider: "google",
+      email: user.email || "",
+      name: user.user_metadata?.full_name || user.user_metadata?.name || "",
+      avatar: user.user_metadata?.avatar_url || "",
+    };
+  }
+  return null;
+}
+
+function openExternalAuthUrl(url) {
+  if (!url) {
+    throw new Error("URL de autenticação não retornada pelo servidor.");
+  }
+  if (isNativeApp()) {
+    // Em Android Capacitor, window.open/_blank dispara o navegador do sistema (Chrome)
+    // evitando o bloqueio disallowed_useragent do Google em WebView embutida.
+    const opened = window.open(url, "_blank", "noopener,noreferrer");
+    if (!opened) {
+      window.location.assign(url);
+    }
+    return;
+  }
+  window.location.assign(url);
+}
+
 export async function signInWithGoogle() {
   if (!supabase) {
-    throw new Error("Supabase Cloud não configurado (defina VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY).");
+    throw new Error(
+      "Supabase Cloud não configurado (defina VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY)."
+    );
   }
-  const { error } = await supabase.auth.signInWithOAuth({
+  const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "google",
     options: {
       redirectTo: getAuthRedirectUrl(),
+      skipBrowserRedirect: true,
     },
   });
-  if (error) throw error;
+  if (error) {
+    throw new Error(formatOAuthErrorMessage(error.code || error.message, error.message));
+  }
+  if (!data?.url) {
+    throw new Error("Não foi possível iniciar o login com o Google.");
+  }
+  openExternalAuthUrl(data.url);
 }
 
 export function signInWithSteam() {
@@ -45,23 +204,75 @@ export function signInWithSteam() {
   }
   const redirect = encodeURIComponent(getAuthRedirectUrl());
   const url = `${SUPABASE_URL}/functions/v1/auth-steam?action=start&redirect_to=${redirect}`;
-  window.location.href = url;
+  openExternalAuthUrl(url);
 }
 
-export async function linkGoogleAccount() {
+export async function refreshCloudUser() {
+  if (!supabase) return null;
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data?.user) return null;
+  return data.user;
+}
+
+export async function linkGoogleAccount({ keepHost = true } = {}) {
   if (!supabase) {
     throw new Error("Supabase Cloud não configurado.");
   }
-  const { error } = await supabase.auth.linkIdentity({
+
+  const session = await getCloudSession();
+
+  // Se o usuário estiver em Modo Local (sem sessão Supabase), inicia login com Google
+  if (!session?.access_token) {
+    saveOAuthReturnIntent({
+      action: "signin_google",
+      returnTab: "account",
+      keepHost,
+    });
+    try {
+      await signInWithGoogle();
+      return { redirected: true, mode: "signin" };
+    } catch (err) {
+      clearOAuthReturnIntent();
+      throw err;
+    }
+  }
+
+  // Verifica no servidor se a conta Google já está vinculada a este perfil
+  const freshUser = (await refreshCloudUser()) || session.user;
+  const existingGoogle = getGoogleIdentity(freshUser);
+  if (existingGoogle) {
+    return { alreadyLinked: true, identity: existingGoogle };
+  }
+
+  saveOAuthReturnIntent({
+    action: "link_google",
+    returnTab: "account",
+    keepHost,
+  });
+
+  const { data, error } = await supabase.auth.linkIdentity({
     provider: "google",
     options: {
       redirectTo: getAuthRedirectUrl(),
+      skipBrowserRedirect: true,
     },
   });
-  if (error) throw error;
+
+  if (error) {
+    clearOAuthReturnIntent();
+    throw new Error(formatOAuthErrorMessage(error.code || error.message, error.message));
+  }
+
+  if (!data?.url) {
+    clearOAuthReturnIntent();
+    throw new Error("O Supabase não retornou a URL de autorização do Google.");
+  }
+
+  openExternalAuthUrl(data.url);
+  return { redirected: true, mode: "link" };
 }
 
-export async function linkSteamAccount() {
+export async function linkSteamAccount({ keepHost = true } = {}) {
   if (!SUPABASE_URL) {
     throw new Error("Supabase Cloud não configurado.");
   }
@@ -70,7 +281,14 @@ export async function linkSteamAccount() {
   const linkParam = session?.access_token
     ? `&link_token=${encodeURIComponent(session.access_token)}`
     : "";
-  window.location.href = `${SUPABASE_URL}/functions/v1/auth-steam?action=start&redirect_to=${redirect}${linkParam}`;
+  saveOAuthReturnIntent({
+    action: "link_steam",
+    returnTab: "steam",
+    keepHost,
+  });
+  openExternalAuthUrl(
+    `${SUPABASE_URL}/functions/v1/auth-steam?action=start&redirect_to=${redirect}${linkParam}`
+  );
 }
 
 export async function signUpWithEmail({ name, email, password }) {
@@ -131,7 +349,9 @@ export async function listLinkedHosts() {
   if (!supabase) return [];
   const { data, error } = await supabase
     .from("hosts")
-    .select("id, hostname, lan_ip, tailscale_ip, port, mac_address, broadcast_ip, local_secret, app_version, last_seen_at")
+    .select(
+      "id, hostname, lan_ip, tailscale_ip, port, mac_address, broadcast_ip, local_secret, app_version, last_seen_at"
+    )
     .order("last_seen_at", { ascending: false });
   if (error) throw error;
   return data || [];

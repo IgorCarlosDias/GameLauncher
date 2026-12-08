@@ -49,9 +49,17 @@ import {
 } from "./api";
 import { formatPlayTimeDetailed } from "./lib/format";
 import { haptic } from "./lib/haptics";
-import { getCloudSession, signOutCloud, supabase } from "./lib/supabaseCloud";
+import {
+  consumeOAuthReturnIntent,
+  getCloudSession,
+  getGoogleIdentity,
+  parseOAuthCallbackParams,
+  refreshCloudUser,
+  signOutCloud,
+  supabase,
+} from "./lib/supabaseCloud";
 
-function GameLauncherApp({ cloudSession, onSwitchHost, onLogout }) {
+function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLogout }) {
   const toast = useToast();
   const { page, settingsTab, navigate } = useRoute();
   const [apiBase, setApiBase] = useState(() => API_BASE);
@@ -310,6 +318,14 @@ function GameLauncherApp({ cloudSession, onSwitchHost, onLogout }) {
     setRemoteDrawerState(target);
   }, []);
 
+  const handleNavigate = useCallback(
+    (nextPage, tabOrOptions) => {
+      setRemoteDrawerState("collapsed");
+      navigate(nextPage, tabOrOptions);
+    },
+    [navigate]
+  );
+
   const handleDockPullMove = useCallback((pullPx) => {
     setDrawerPullOffset(pullPx);
   }, []);
@@ -368,7 +384,7 @@ function GameLauncherApp({ cloudSession, onSwitchHost, onLogout }) {
       {/* Sidebar Fixa à Esquerda (Desktop lg: >= 1024px) */}
       <AppSidebar
         page={page}
-        onNavigate={navigate}
+        onNavigate={handleNavigate}
         pc={pcStatus}
         audio={audio}
         hasRunningGame={activeGamesManager.activeGames.length > 0}
@@ -417,12 +433,12 @@ function GameLauncherApp({ cloudSession, onSwitchHost, onLogout }) {
                   onOpenMapping={() => openRemoteDrawer("expanded")}
                   onOpenCloudNetwork={() => {
                     if (pcStatus.online) {
-                      navigate("settings", { tab: "network" });
+                      handleNavigate("settings", { tab: "account" });
                     } else {
                       openConnectionModal();
                     }
                   }}
-                  onOpenPerformance={() => navigate("stats")}
+                  onOpenPerformance={() => handleNavigate("stats")}
                   onOpenSecurity={openConnectionModal}
                   onOpenKeyboard={() => setQuickKeyboardOpen(true)}
                   onSoftCloseGame={() => handleSoftCloseGame(activeGamesManager.activeGames[0])}
@@ -433,8 +449,8 @@ function GameLauncherApp({ cloudSession, onSwitchHost, onLogout }) {
                 haptic.tap();
                 setAchievementsGame(game);
               }}
-              onOpenStats={() => navigate("stats")}
-              onOpenSupabaseSettings={() => navigate("settings", { tab: "supabase" })}
+              onOpenStats={() => handleNavigate("stats")}
+              onOpenSupabaseSettings={() => handleNavigate("settings", { tab: "account" })}
               onSoftClose={handleSoftCloseGame}
             />
           )}
@@ -465,10 +481,12 @@ function GameLauncherApp({ cloudSession, onSwitchHost, onLogout }) {
           {page === "settings" && (
             <SettingsPage
               api={apiBase}
-              onBack={() => navigate("library")}
+              onBack={() => handleNavigate("library")}
               showToast={toast.show}
               triggerHaptic={haptic}
               initialTab={settingsTab}
+              cloudSession={cloudSession}
+              onRefreshCloudSession={onRefreshCloudSession}
               onReloadGames={() => library.load()}
               onOpenConnection={openConnectionModal}
               appUpdate={appUpdate}
@@ -500,8 +518,6 @@ function GameLauncherApp({ cloudSession, onSwitchHost, onLogout }) {
         onCloseGameSoft={() => handleSoftCloseGame(activeGamesManager.activeGames[0])}
         onOpenPower={openPowerModal}
         onOpenInputs={openInputsModal}
-        onOpenSettings={() => navigate("settings")}
-        appUpdate={appUpdate}
       />
 
       {/* Modal de Energia com confirmação (WoL / Suspender / Sleep / Reiniciar / Desligar) */}
@@ -551,7 +567,7 @@ function GameLauncherApp({ cloudSession, onSwitchHost, onLogout }) {
         activePage={page}
         activeSettingsTab={settingsTab || "account"}
         hasSelectedHost
-        onNavigate={(nextPage, subTab) => navigate(nextPage, subTab)}
+        onNavigate={handleNavigate}
         onSwitchHost={onSwitchHost}
         onLogout={onLogout}
       />
@@ -575,11 +591,24 @@ function GameLauncherApp({ cloudSession, onSwitchHost, onLogout }) {
   );
 }
 
+function OAuthFeedbackBridge({ feedback, onConsumed }) {
+  const toast = useToast();
+
+  useEffect(() => {
+    if (!feedback?.message) return;
+    toast.show(feedback.message, feedback.type || "info");
+    onConsumed?.();
+  }, [feedback, onConsumed, toast]);
+
+  return null;
+}
+
 export default function App() {
   const [cloudReady, setCloudReady] = useState(!supabase);
   const [cloudSession, setCloudSession] = useState(null);
   const [hostSelected, setHostSelected] = useState(false);
   const [selectorMenuOpen, setSelectorMenuOpen] = useState(false);
+  const [oauthFeedback, setOauthFeedback] = useState(null);
   const [localBypass, setLocalBypass] = useState(() => {
     try {
       return window.localStorage.getItem("gl_local_mode_bypass") === "1";
@@ -587,6 +616,90 @@ export default function App() {
       return false;
     }
   });
+
+  const clearOAuthFeedback = useCallback(() => {
+    setOauthFeedback(null);
+  }, []);
+
+  const refreshCloudSession = useCallback(async () => {
+    if (!supabase) return null;
+    try {
+      const [session, freshUser] = await Promise.all([getCloudSession(), refreshCloudUser()]);
+      if (session && freshUser) {
+        const merged = { ...session, user: freshUser };
+        setCloudSession(merged);
+        return merged;
+      }
+      setCloudSession(session || null);
+      return session || null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const finalizeOAuthIntent = useCallback(
+    async ({ errorMessage, sessionOverride } = {}) => {
+      const intent = consumeOAuthReturnIntent();
+
+      if (errorMessage) {
+        if (intent?.keepHost && hasServerHost()) {
+          window.location.hash = `#settings?tab=${intent.returnTab || "account"}`;
+          setHostSelected(true);
+        }
+        setOauthFeedback({
+          type: "error",
+          message: errorMessage,
+          key: Date.now(),
+        });
+        return;
+      }
+
+      if (!intent) return;
+
+      const freshUser = (await refreshCloudUser()) || sessionOverride?.user || null;
+      const baseSession = sessionOverride || (await getCloudSession());
+      if (baseSession) {
+        setCloudSession(freshUser ? { ...baseSession, user: freshUser } : baseSession);
+      }
+
+      if (intent.keepHost && hasServerHost()) {
+        window.location.hash = `#settings?tab=${intent.returnTab || "account"}`;
+        setHostSelected(true);
+      }
+
+      if (intent.action === "link_google") {
+        if (getGoogleIdentity(freshUser)) {
+          setOauthFeedback({
+            type: "success",
+            message: "Conta Google vinculada com sucesso!",
+            key: Date.now(),
+          });
+        } else {
+          setOauthFeedback({
+            type: "warning",
+            message:
+              "Retorno do Google concluído, mas a vinculação não foi confirmada. Verifique se 'Enable Manual Linking' está ativado no Supabase.",
+            key: Date.now(),
+          });
+        }
+      } else if (intent.action === "signin_google") {
+        if (baseSession) {
+          setOauthFeedback({
+            type: "success",
+            message: "Conta Google conectada com sucesso!",
+            key: Date.now(),
+          });
+        }
+      } else if (intent.action === "link_steam") {
+        setOauthFeedback({
+          type: "success",
+          message: "Conta Steam vinculada com sucesso!",
+          key: Date.now(),
+        });
+      }
+    },
+    []
+  );
 
   const handleLogout = useCallback(async () => {
     try {
@@ -604,39 +717,97 @@ export default function App() {
   useEffect(() => {
     if (!supabase) return undefined;
     let active = true;
-    getCloudSession()
-      .then((s) => {
-        if (active) {
-          setCloudSession(s);
-          setCloudReady(true);
-        }
-      })
-      .catch(() => {
-        if (active) setCloudReady(true);
-      });
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (active) setCloudSession(nextSession || null);
+    async function bootstrapAuth() {
+      const urlParams = parseOAuthCallbackParams(window.location.href);
+
+      try {
+        // Se houve retorno OAuth com erro na URL (?error=... ou #error=...), limpa URL e exibe erro
+        if (urlParams.errorMessage) {
+          window.history.replaceState(null, "", window.location.pathname);
+          if (active) {
+            await finalizeOAuthIntent({ errorMessage: urlParams.errorMessage });
+          }
+        } else if (urlParams.code) {
+          // Troca código PKCE por sessão (caso o Supabase retorne ?code=... no callback)
+          const { data, error } = await supabase.auth.exchangeCodeForSession(urlParams.code);
+          window.history.replaceState(null, "", window.location.pathname);
+          if (error && active) {
+            await finalizeOAuthIntent({ errorMessage: error.message });
+          } else if (active) {
+            const session = data?.session || (await getCloudSession());
+            setCloudSession(session);
+            await finalizeOAuthIntent({ sessionOverride: session });
+          }
+        } else {
+          const session = await getCloudSession();
+          const freshUser = session ? await refreshCloudUser() : null;
+          const mergedSession =
+            session && freshUser ? { ...session, user: freshUser } : session;
+          if (active) {
+            setCloudSession(mergedSession);
+            if (urlParams.access_token || urlParams.refresh_token) {
+              window.history.replaceState(null, "", window.location.pathname);
+            }
+            await finalizeOAuthIntent({ sessionOverride: mergedSession });
+          }
+        }
+      } catch (err) {
+        if (active) {
+          await finalizeOAuthIntent({
+            errorMessage: err?.message || "Erro ao processar retorno da autenticação.",
+          });
+        }
+      } finally {
+        if (active) setCloudReady(true);
+      }
+    }
+
+    bootstrapAuth();
+
+    const { data: sub } = supabase.auth.onAuthStateChange(async (event, nextSession) => {
+      if (!active) return;
+      if (nextSession && (event === "SIGNED_IN" || event === "USER_UPDATED")) {
+        const freshUser = await refreshCloudUser();
+        if (active) {
+          setCloudSession(freshUser ? { ...nextSession, user: freshUser } : nextSession);
+        }
+      } else {
+        setCloudSession(nextSession || null);
+      }
     });
 
-    // Captura retorno OAuth/Steam via Deep Link no Android (com.gamelauncher.remote://auth/callback#access_token=...)
+    // Captura retorno OAuth/Steam via Deep Link no Android (com.gamelauncher.remote://auth/callback...)
     let urlListenerPromise = null;
     if (isNativeApp()) {
       urlListenerPromise = CapApp.addListener("appUrlOpen", async ({ url }) => {
         if (!url || !url.includes("auth/callback")) return;
+        const params = parseOAuthCallbackParams(url);
+
+        if (params.errorMessage) {
+          await finalizeOAuthIntent({ errorMessage: params.errorMessage });
+          return;
+        }
+
         try {
-          const hashIdx = url.indexOf("#");
-          const queryIdx = url.indexOf("?");
-          const paramStr =
-            hashIdx >= 0 ? url.slice(hashIdx + 1) : queryIdx >= 0 ? url.slice(queryIdx + 1) : "";
-          const params = new URLSearchParams(paramStr);
-          const access_token = params.get("access_token");
-          const refresh_token = params.get("refresh_token");
-          if (access_token && refresh_token) {
-            await supabase.auth.setSession({ access_token, refresh_token });
+          let nextSession = null;
+          if (params.code) {
+            const { data, error } = await supabase.auth.exchangeCodeForSession(params.code);
+            if (error) throw error;
+            nextSession = data?.session || null;
+          } else if (params.access_token && params.refresh_token) {
+            const { data, error } = await supabase.auth.setSession({
+              access_token: params.access_token,
+              refresh_token: params.refresh_token,
+            });
+            if (error) throw error;
+            nextSession = data?.session || null;
           }
-        } catch {
-          // Silencioso
+          await finalizeOAuthIntent({ sessionOverride: nextSession });
+        } catch (err) {
+          await finalizeOAuthIntent({
+            errorMessage: err?.message || "Erro ao concluir retorno do login no aplicativo.",
+          });
         }
       });
     }
@@ -646,7 +817,7 @@ export default function App() {
       sub?.subscription?.unsubscribe();
       urlListenerPromise?.then((h) => h?.remove?.()).catch(() => {});
     };
-  }, []);
+  }, [finalizeOAuthIntent]);
 
   if (!cloudReady) {
     return null;
@@ -655,6 +826,7 @@ export default function App() {
   if (!cloudSession && !localBypass) {
     return (
       <ToastProvider>
+        <OAuthFeedbackBridge feedback={oauthFeedback} onConsumed={clearOAuthFeedback} />
         <LoginScreen
           onSkipLocal={() => {
             try {
@@ -670,6 +842,7 @@ export default function App() {
   if (!hostSelected) {
     return (
       <ToastProvider>
+        <OAuthFeedbackBridge feedback={oauthFeedback} onConsumed={clearOAuthFeedback} />
         <HostSelectorScreen
           session={cloudSession}
           onSelectHost={() => setHostSelected(true)}
@@ -682,9 +855,13 @@ export default function App() {
           session={cloudSession}
           activePage=""
           hasSelectedHost={false}
-          onNavigate={(nextPage, subTab) => {
+          onNavigate={(nextPage, tabOrOptions) => {
             if (nextPage === "settings") {
-              window.location.hash = subTab ? `#settings/${subTab}` : "#settings/account";
+              const tab =
+                typeof tabOrOptions === "string"
+                  ? tabOrOptions
+                  : tabOrOptions?.tab || "account";
+              window.location.hash = `#settings?tab=${tab}`;
               setHostSelected(true);
             }
           }}
@@ -697,8 +874,10 @@ export default function App() {
 
   return (
     <ToastProvider>
+      <OAuthFeedbackBridge feedback={oauthFeedback} onConsumed={clearOAuthFeedback} />
       <GameLauncherApp
         cloudSession={cloudSession}
+        onRefreshCloudSession={refreshCloudSession}
         onSwitchHost={() => setHostSelected(false)}
         onLogout={handleLogout}
       />

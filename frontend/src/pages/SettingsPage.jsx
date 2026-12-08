@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import axios from "axios";
 import {
   ArrowLeft,
+  CheckCircle2,
   ChevronRight,
   Download,
   Gamepad2,
@@ -18,6 +19,7 @@ import {
 import { setApiToken } from "../api";
 import {
   deleteCloudAccount,
+  getGoogleIdentity,
   getUserProfile,
   isCloudAuthConfigured,
   linkGoogleAccount,
@@ -59,6 +61,8 @@ export default function SettingsPage({
   showToast,
   triggerHaptic,
   initialTab = "account",
+  cloudSession = null,
+  onRefreshCloudSession,
   onReloadGames,
   onOpenConnection,
   appUpdate,
@@ -76,6 +80,9 @@ export default function SettingsPage({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [cloudProfile, setCloudProfile] = useState(null);
+  const [linkingGoogle, setLinkingGoogle] = useState(false);
+  const [linkingSteam, setLinkingSteam] = useState(false);
+  const [googleFeedback, setGoogleFeedback] = useState(null);
   const [syncingSteamProfile, setSyncingSteamProfile] = useState(false);
   const [syncingAllAchievements, setSyncingAllAchievements] = useState(false);
 
@@ -112,12 +119,29 @@ export default function SettingsPage({
     }
   }
 
+  const googleIdentity = getGoogleIdentity(cloudSession?.user);
+  const linkedSteamId =
+    cloudProfile?.steam_id64 || cloudSession?.user?.user_metadata?.steam_id64 || "";
+  const activeDisplayName =
+    cloudProfile?.display_name ||
+    cloudSession?.user?.user_metadata?.full_name ||
+    cloudSession?.user?.user_metadata?.name ||
+    googleIdentity?.name ||
+    cloudSession?.user?.email?.split("@")[0] ||
+    "Usuário GameLauncher";
+
   useEffect(() => {
-    if (!isCloudAuthConfigured) return;
+    if (!isCloudAuthConfigured) return undefined;
+    let active = true;
     getUserProfile()
-      .then((profile) => setCloudProfile(profile))
+      .then((profile) => {
+        if (active) setCloudProfile(profile);
+      })
       .catch(() => {});
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [cloudSession?.user?.id, cloudSession?.user?.updated_at]);
 
   useEffect(() => {
     if (api) {
@@ -259,10 +283,52 @@ export default function SettingsPage({
 
   async function handleLinkGoogle() {
     fireHaptic(20);
+    setLinkingGoogle(true);
+    setGoogleFeedback(null);
     try {
-      await linkGoogleAccount();
+      const result = await linkGoogleAccount({ keepHost: true });
+      if (result?.alreadyLinked) {
+        await onRefreshCloudSession?.();
+        const msg = result.identity?.email
+          ? `Conta Google já vinculada (${result.identity.email}).`
+          : "Sua conta Google já está vinculada a este perfil.";
+        setGoogleFeedback({ type: "success", message: msg });
+        showToast?.(msg, "success");
+        setLinkingGoogle(false);
+        return;
+      }
+      // Redirecionamento iniciado (Chrome no Android ou mesma aba na Web)
+      showToast?.("Abrindo autenticação do Google...", "info");
+      setTimeout(() => setLinkingGoogle(false), 6000);
     } catch (err) {
-      showToast?.(err?.message || "Erro ao vincular conta Google.", "error");
+      const msg = err?.message || "Erro ao vincular conta Google.";
+      setGoogleFeedback({ type: "error", message: msg });
+      showToast?.(msg, "error");
+      setLinkingGoogle(false);
+    }
+  }
+
+  async function handleRefreshAccountStatus() {
+    fireHaptic(15);
+    setLinkingGoogle(true);
+    setGoogleFeedback(null);
+    try {
+      const updated = await onRefreshCloudSession?.();
+      const profile = await getUserProfile();
+      setCloudProfile(profile);
+      const refreshedGoogle = getGoogleIdentity(updated?.user);
+      if (refreshedGoogle) {
+        showToast?.(
+          `Conta Google ativa: ${refreshedGoogle.email || "vinculada"}`,
+          "success"
+        );
+      } else {
+        showToast?.("Status da conta atualizado.", "info");
+      }
+    } catch (err) {
+      showToast?.(err?.message || "Erro ao atualizar status da conta.", "error");
+    } finally {
+      setLinkingGoogle(false);
     }
   }
 
@@ -283,10 +349,13 @@ export default function SettingsPage({
 
   async function handleLinkSteam() {
     fireHaptic(20);
+    setLinkingSteam(true);
     try {
-      await linkSteamAccount();
+      await linkSteamAccount({ keepHost: true });
+      setTimeout(() => setLinkingSteam(false), 6000);
     } catch (err) {
       showToast?.(err?.message || "Configure o Supabase Cloud para vincular a Steam.", "info");
+      setLinkingSteam(false);
     }
   }
 
@@ -413,23 +482,24 @@ export default function SettingsPage({
                       <div className="settings-row">
                         <div className="settings-row__info">
                           <div className="settings-row__title-line">
-                            <span className="settings-row__title">
-                              {cloudProfile?.display_name || "Usuário GameLauncher"}
-                            </span>
+                            <span className="settings-row__title">{activeDisplayName}</span>
                             <span
                               className={`settings-badge ${
-                                cloudProfile ? "settings-badge--ok" : "settings-badge--neutral"
+                                cloudSession ? "settings-badge--ok" : "settings-badge--neutral"
                               }`}
                             >
                               <span className="settings-badge__dot" />
-                              {cloudProfile ? "Conectado" : "Modo Local"}
+                              {cloudSession ? "Conectado" : "Modo Local"}
                             </span>
                           </div>
                           <p className="settings-row__desc">
-                            {cloudProfile?.steam_id64 ? (
+                            {linkedSteamId ? (
                               <>
-                                Steam vinculada: <code>{cloudProfile.steam_id64}</code>
+                                Steam vinculada: <code>{linkedSteamId}</code>
+                                {googleIdentity?.email ? ` • Google: ${googleIdentity.email}` : ""}
                               </>
+                            ) : googleIdentity?.email ? (
+                              <>Conta vinculada ao e-mail {googleIdentity.email}.</>
                             ) : (
                               "Seus PCs, jogos e saves ficam vinculados exclusivamente à sua conta."
                             )}
@@ -440,27 +510,84 @@ export default function SettingsPage({
                       {isCloudAuthConfigured && (
                         <div className="settings-row settings-row--stack-mobile">
                           <div className="settings-row__info">
-                            <span className="settings-row__title">Conta Google</span>
+                            <div className="settings-row__title-line">
+                              <span className="settings-row__title">Conta Google</span>
+                              <span
+                                className={`settings-badge ${
+                                  googleIdentity
+                                    ? "settings-badge--ok"
+                                    : cloudSession
+                                      ? "settings-badge--warn"
+                                      : "settings-badge--neutral"
+                                }`}
+                              >
+                                <span className="settings-badge__dot" />
+                                {googleIdentity
+                                  ? "Vinculada"
+                                  : cloudSession
+                                    ? "Não vinculada"
+                                    : "Desconectada"}
+                              </span>
+                            </div>
                             <p className="settings-row__desc">
-                              Vincule o login com Google para acessar o mesmo perfil em qualquer dispositivo.
+                              {googleIdentity
+                                ? `Conectada como ${googleIdentity.email || "Conta Google"}. Você pode entrar com Google ou Steam no mesmo perfil.`
+                                : cloudSession
+                                  ? "Vincule o login com Google para acessar este mesmo perfil em qualquer dispositivo."
+                                  : "Entre com sua conta Google para sincronizar PCs, jogos e saves na nuvem."}
                             </p>
+                            {googleFeedback && (
+                              <p
+                                className={`settings-row__feedback settings-row__feedback--${googleFeedback.type}`}
+                                role="status"
+                              >
+                                {googleFeedback.message}
+                              </p>
+                            )}
                           </div>
                           <div className="settings-row__control">
-                            <button
-                              type="button"
-                              className="btn btn-primary"
-                              onClick={handleLinkGoogle}
-                            >
-                              <Globe size={15} />
-                              <span>Vincular Conta Google</span>
-                            </button>
+                            {googleIdentity ? (
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                disabled={linkingGoogle}
+                                onClick={handleRefreshAccountStatus}
+                              >
+                                {linkingGoogle ? (
+                                  <Loader2 size={15} className="spin" />
+                                ) : (
+                                  <CheckCircle2 size={15} />
+                                )}
+                                <span>{linkingGoogle ? "Atualizando..." : "Google Conectado"}</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                disabled={linkingGoogle}
+                                onClick={handleLinkGoogle}
+                              >
+                                {linkingGoogle ? (
+                                  <Loader2 size={15} className="spin" />
+                                ) : (
+                                  <Globe size={15} />
+                                )}
+                                <span>
+                                  {linkingGoogle
+                                    ? "Conectando..."
+                                    : cloudSession
+                                      ? "Vincular Conta Google"
+                                      : "Entrar com Google"}
+                                </span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       )}
                     </div>
                   </div>
 
-                  {isCloudAuthConfigured && (
+                  {isCloudAuthConfigured && cloudSession && (
                     <div className="settings-group">
                       <span className="settings-group__label">Privacidade & Dados</span>
                       <div className="settings-list">
@@ -500,20 +627,20 @@ export default function SettingsPage({
                             <span className="settings-row__title">Conta Steam</span>
                             <span
                               className={`settings-badge ${
-                                cloudProfile?.steam_id64
+                                linkedSteamId
                                   ? "settings-badge--ok"
                                   : "settings-badge--warn"
                               }`}
                             >
                               <span className="settings-badge__dot" />
-                              {cloudProfile?.steam_id64 ? "Vinculada" : "Não vinculada"}
+                              {linkedSteamId ? "Vinculada" : "Não vinculada"}
                             </span>
                           </div>
                           <p className="settings-row__desc">
-                            {cloudProfile?.steam_id64 ? (
+                            {linkedSteamId ? (
                               <>
-                                {cloudProfile.display_name || "Jogador"} • SteamID64:{" "}
-                                <code>{cloudProfile.steam_id64}</code>
+                                {activeDisplayName} • SteamID64:{" "}
+                                <code>{linkedSteamId}</code>
                               </>
                             ) : (
                               "Vincule sua conta Steam para sincronizar conquistas e tempo de jogo automaticamente sem precisar de API Key."
@@ -524,19 +651,26 @@ export default function SettingsPage({
                           <button
                             type="button"
                             className="btn btn-primary"
+                            disabled={linkingSteam}
                             onClick={handleLinkSteam}
                           >
-                            <Gamepad2 size={15} />
+                            {linkingSteam ? (
+                              <Loader2 size={15} className="spin" />
+                            ) : (
+                              <Gamepad2 size={15} />
+                            )}
                             <span>
-                              {cloudProfile?.steam_id64
-                                ? "Trocar Conta Steam"
-                                : "Vincular Conta Steam"}
+                              {linkingSteam
+                                ? "Conectando..."
+                                : linkedSteamId
+                                  ? "Trocar Conta Steam"
+                                  : "Vincular Conta Steam"}
                             </span>
                           </button>
                         </div>
                       </div>
 
-                      {cloudProfile?.steam_id64 && (
+                      {linkedSteamId && (
                         <div className="settings-row settings-row--stack-mobile">
                           <div className="settings-row__info">
                             <span className="settings-row__title">Atualizar perfil Steam</span>

@@ -38,16 +38,29 @@ export default function SideMenuDrawer({
     session?.user?.email?.split("@")[0] ||
     "Modo Local";
 
+  const identities = session?.user?.identities || [];
+  const hasGoogle =
+    identities.some((i) => i.provider === "google") ||
+    session?.user?.app_metadata?.provider === "google";
+  const hasSteam = Boolean(
+    session?.user?.user_metadata?.steam_id64 ||
+      session?.user?.user_metadata?.provider === "steam"
+  );
+
   const providerLabel =
-    session?.user?.user_metadata?.provider === "steam"
-      ? "Conta Steam"
-      : session
+    hasGoogle && hasSteam
+      ? "Google + Steam"
+      : hasGoogle
         ? "Conta Google"
-        : "Rede Local";
+        : hasSteam
+          ? "Conta Steam"
+          : session
+            ? "Conta na Nuvem"
+            : "Rede Local";
 
   function go(page, subTab = null) {
     haptic.tap();
-    onNavigate?.(page, subTab);
+    onNavigate?.(page, subTab ? { tab: subTab } : undefined);
     onClose?.();
   }
 

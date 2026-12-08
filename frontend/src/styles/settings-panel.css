@@ -272,6 +272,26 @@
   color: var(--gl-accent-text);
 }
 
+.settings-row__feedback {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 0.77rem;
+  line-height: 1.4;
+}
+
+.settings-row__feedback--error {
+  background-color: var(--sem-danger-soft);
+  border: 1px solid var(--sem-danger-border);
+  color: var(--sem-danger-text);
+}
+
+.settings-row__feedback--success {
+  background-color: var(--sem-play-soft);
+  border: 1px solid var(--sem-play-border);
+  color: var(--sem-play-text);
+}
+
 .settings-row__control {
   display: flex;
   align-items: center;

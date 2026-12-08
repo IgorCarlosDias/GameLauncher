@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Power, Settings } from "lucide-react";
+import { ChevronDown, ChevronUp, Power } from "lucide-react";
 import { SERVER_HOST } from "../../api";
 import { useDelayedUnmount } from "../../hooks/useDelayedUnmount";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
@@ -48,8 +48,6 @@ export default function RemoteDrawer({
   onCloseGameSoft,
   onOpenPower,
   onOpenInputs,
-  onOpenSettings,
-  appUpdate,
 }) {
   const sheetRef = useRef(null);
   const [dragging, setDragging] = useState(false);
@@ -368,20 +366,6 @@ export default function RemoteDrawer({
                 ) : (
                   <ChevronUp size={20} strokeWidth={2} aria-hidden="true" />
                 )}
-              </button>
-
-              <button
-                type="button"
-                className="lg-icon-circle"
-                onClick={() => {
-                  haptic.tap();
-                  onStateChange?.("collapsed");
-                  onOpenSettings?.();
-                }}
-                aria-label="Abrir configurações"
-              >
-                <Settings size={20} strokeWidth={1.9} aria-hidden="true" />
-                {appUpdate?.hasUpdate && <span className="lg-icon-circle__badge" aria-hidden="true" />}
               </button>
             </div>
           </div>
