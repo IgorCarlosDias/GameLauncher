@@ -47,9 +47,9 @@ public sealed class GenreAndCoverService
 
     private readonly ConcurrentDictionary<string, string?> _steamGenreCache = new();
     private readonly HttpClient _http;
-    private readonly EnvConfigService _config;
+    private readonly HostConfigService _config;
 
-    public GenreAndCoverService(EnvConfigService config, HttpClient? httpClient = null)
+    public GenreAndCoverService(HostConfigService config, HttpClient? httpClient = null)
     {
         _config = config;
         _http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
@@ -178,9 +178,9 @@ public sealed class GenreAndCoverService
         return null;
     }
 
-    public async Task<List<object>> SearchSteamGridDbCoversAsync(string query)
+    public async Task<List<object>> SearchSteamGridDbCoversAsync(string query, string? overrideApiKey = null)
     {
-        var apiKey = _config.SteamGridDbKey;
+        var apiKey = (overrideApiKey ?? Environment.GetEnvironmentVariable("STEAMGRIDDB_API_KEY") ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(apiKey) || string.IsNullOrWhiteSpace(query))
             return new List<object>();
 
@@ -242,7 +242,7 @@ public sealed class GenreAndCoverService
 
     public async Task<object> TestSteamGridDbKeyAsync(string? customKey = null)
     {
-        var apiKey = (customKey ?? _config.SteamGridDbKey).Trim();
+        var apiKey = (customKey ?? Environment.GetEnvironmentVariable("STEAMGRIDDB_API_KEY") ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(apiKey))
             return new { valid = false, message = "Chave de API vazia." };
 

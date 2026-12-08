@@ -45,15 +45,31 @@ const WOL_POLL_INTERVAL_MS = 2500;
 const WOL_WAIT_TIMEOUT_MS = 90_000;
 
 async function probeSingleHost(host) {
-  const candidates = [host.lanIp, host.tailscaleIp].filter(Boolean);
+  const rawCandidates = [host.tailscaleIp, host.lanIp].filter(Boolean);
   const port = String(host.port || DEFAULT_API_PORT);
-  const protocol = host.protocol === "https:" ? "https:" : "http:";
+  const explicitHttps = host.protocol === "https:";
 
-  for (const ip of candidates) {
+  // Prefere HTTPS/WSS automaticamente quando o host usa *.ts.net ou protocolo https:
+  const probes = [];
+  for (const addr of rawCandidates) {
+    const isTsDns = /\.ts\.net$/i.test(addr);
+    if (explicitHttps || isTsDns) {
+      probes.push({ ip: addr, protocol: "https:", port: isTsDns ? "" : port });
+    }
+  }
+  for (const addr of [host.lanIp, host.tailscaleIp].filter(Boolean)) {
+    if (!/\.ts\.net$/i.test(addr)) {
+      probes.push({ ip: addr, protocol: "http:", port });
+    }
+  }
+
+  let cleartextBlocked = false;
+  for (const target of probes) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), HOST_PROBE_TIMEOUT_MS);
+    const authority = target.port ? `${target.ip}:${target.port}` : target.ip;
     try {
-      const res = await fetch(`${protocol}//${ip}:${port}/discover`, {
+      const res = await fetch(`${target.protocol}//${authority}/discover`, {
         method: "GET",
         mode: "cors",
         cache: "no-store",
@@ -64,8 +80,9 @@ async function probeSingleHost(host) {
         if (data && data.service === "gamelauncher") {
           return {
             online: true,
-            ip: data.ip || ip,
-            port: String(data.port || port),
+            ip: target.protocol === "https:" ? target.ip : (data.ip || target.ip),
+            port: target.port || String(data.port || port),
+            protocol: target.protocol,
             hostname: data.hostname || host.hostname,
             macAddress: data.wol?.mac || host.macAddress || "",
             broadcastIp: data.wol?.broadcastIp || host.broadcastIp || "",
@@ -73,13 +90,15 @@ async function probeSingleHost(host) {
           };
         }
       }
-    } catch {
-      // Host offline ou inacessível neste endereço
+    } catch (err) {
+      if (/cleartext/i.test(String(err?.message || ""))) {
+        cleartextBlocked = true;
+      }
     } finally {
       clearTimeout(timer);
     }
   }
-  return { online: false };
+  return { online: false, cleartextBlocked };
 }
 
 export default function HostSelectorScreen({
@@ -147,7 +166,9 @@ export default function HostSelectorScreen({
       );
 
       let latest = getLinkedHosts(profileKey);
+      let anyCleartextBlocked = false;
       for (const { host, probe } of results) {
+        if (probe.cleartextBlocked) anyCleartextBlocked = true;
         if (probe.online) {
           latest = updateLinkedHostStatus(
             profileKey,
@@ -157,6 +178,7 @@ export default function HostSelectorScreen({
               lastSeenAt: new Date().toISOString(),
               lanIp: probe.ip || host.lanIp,
               port: probe.port || host.port,
+              protocol: probe.protocol || host.protocol || "http:",
               hostname: probe.hostname || host.hostname,
               macAddress: probe.macAddress || host.macAddress,
               broadcastIp: probe.broadcastIp || host.broadcastIp,
@@ -175,6 +197,12 @@ export default function HostSelectorScreen({
         }
       }
       setLinkedHosts(latest);
+      if (anyCleartextBlocked) {
+        setFeedbackTone("error");
+        setMessage(
+          "Conexão HTTP bloqueada pela política de rede/cleartext do Android. Use Tailscale HTTPS (https://<seu-pc>.ts.net) ou verifique o IP/TLS do host."
+        );
+      }
     },
     [profileKey]
   );

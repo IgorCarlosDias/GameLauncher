@@ -40,7 +40,9 @@ export function parseServerInput(rawInput, fallbackPort = DEFAULT_API_PORT) {
   if (!trimmed) return null;
 
   const hasExplicitScheme = /^https?:\/\//i.test(trimmed);
-  const candidate = hasExplicitScheme ? trimmed : `http://${trimmed}`;
+  const looksLikeHttpsHost = /\.ts\.net(:|\/|$)/i.test(trimmed);
+  const defaultScheme = looksLikeHttpsHost ? "https://" : "http://";
+  const candidate = hasExplicitScheme ? trimmed : `${defaultScheme}${trimmed}`;
 
   try {
     const parsed = new URL(candidate);
@@ -49,7 +51,7 @@ export function parseServerInput(rawInput, fallbackPort = DEFAULT_API_PORT) {
 
     const protocol = parsed.protocol === "https:" ? "https:" : "http:";
     let port = parsed.port;
-    if (!port && (!hasExplicitScheme || protocol === "http:")) {
+    if (!port && (!hasExplicitScheme && protocol === "http:")) {
       port = String(fallbackPort || DEFAULT_API_PORT).trim();
     }
 
@@ -437,5 +439,20 @@ export const wakeHttp = WOL_RELAY_URL
 export const coverUrl = (file) => (file && API_BASE ? `${API_BASE}/covers/${file}` : null);
 
 export function errorMessage(err, fallback) {
+  const raw = String(err?.message || "");
+  if (/cleartext/i.test(raw)) {
+    return "Conexão HTTP bloqueada pela política de segurança do Android. Use Tailscale HTTPS (https://<seu-pc>.ts.net) ou verifique a configuração TLS/IP do host.";
+  }
   return err?.response?.data?.message || fallback;
+}
+
+export function diagnoseHostConnectionError(err, targetHost = "", protocol = "http:") {
+  const raw = String(err?.message || "");
+  if (/cleartext/i.test(raw)) {
+    return `Conexão HTTP para ${targetHost || "o host"} bloqueada pela política cleartext do Android. Use Tailscale HTTPS (https://<seu-pc>.ts.net) ou configure TLS no PC.`;
+  }
+  if (protocol === "http:" && isNativeApp() && /failed to fetch|network error/i.test(raw)) {
+    return `Não foi possível alcançar ${targetHost || "o PC"} via HTTP. Verifique se ambos estão na mesma rede local/VPN ou conecte via Tailscale HTTPS (https://<seu-pc>.ts.net).`;
+  }
+  return err?.message || "Falha ao conectar ao computador.";
 }

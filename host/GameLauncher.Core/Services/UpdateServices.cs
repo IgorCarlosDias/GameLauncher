@@ -24,7 +24,7 @@ public sealed record DesktopUpdateInfo(
 /// </summary>
 public sealed partial class UpdateServices
 {
-    private readonly EnvConfigService _config;
+    private readonly HostConfigService _config;
     private readonly HttpClient _http;
     private DateTime _cacheExpiresUtc = DateTime.MinValue;
     private JsonDocument? _cachedLatestRelease;
@@ -39,7 +39,7 @@ public sealed partial class UpdateServices
     [GeneratedRegex(@"\b([a-fA-F0-9]{64})\b", RegexOptions.Compiled)]
     private static partial Regex Sha256Regex();
 
-    public UpdateServices(EnvConfigService config, HttpClient? httpClient = null)
+    public UpdateServices(HostConfigService config, HttpClient? httpClient = null)
     {
         _config = config;
         _http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(15) };

@@ -31,7 +31,7 @@ public sealed class WsConnectionManager
     }
 
     private readonly ConcurrentDictionary<string, WsClient> _clients = new();
-    private readonly EnvConfigService _config;
+    private readonly HostConfigService _config;
     private readonly HostPairingService _pairing;
     private readonly AuthFailureTracker _authTracker;
     private readonly SystemCommandDispatcher _sys;
@@ -45,7 +45,7 @@ public sealed class WsConnectionManager
     private int _volumeStep = 3;
 
     public WsConnectionManager(
-        EnvConfigService config,
+        HostConfigService config,
         HostPairingService pairing,
         AuthFailureTracker authTracker,
         SystemCommandDispatcher sys,

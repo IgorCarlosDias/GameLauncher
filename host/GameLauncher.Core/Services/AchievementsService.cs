@@ -16,10 +16,10 @@ public sealed record ParsedAchievementState(int Achieved, long UnlockTime);
 public sealed class AchievementsService
 {
     private readonly DatabaseService _db;
-    private readonly EnvConfigService _config;
+    private readonly HostConfigService _config;
     private readonly HttpClient _http;
 
-    public AchievementsService(DatabaseService db, EnvConfigService config, HttpClient? httpClient = null)
+    public AchievementsService(DatabaseService db, HostConfigService config, HttpClient? httpClient = null)
     {
         _db = db;
         _config = config;
@@ -242,8 +242,8 @@ public sealed class AchievementsService
 
     public async Task<object> TestSteamApiKeyAsync(string? customKey, string? customSteamId)
     {
-        var apiKey = (customKey ?? _config.SteamApiKey).Trim();
-        var steamId = (customSteamId ?? _config.SteamId).Trim();
+        var apiKey = (customKey ?? Environment.GetEnvironmentVariable("STEAM_API_KEY") ?? string.Empty).Trim();
+        var steamId = (customSteamId ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(apiKey))
             return new { valid = false, message = "Chave da Steam Web API não informada." };
         if (string.IsNullOrEmpty(steamId))
@@ -299,8 +299,8 @@ public sealed class AchievementsService
         if (string.IsNullOrEmpty(appId))
             return new { success = false, message = "Este jogo não possui AppID da Steam vinculado.", achievements = Array.Empty<object>() };
 
-        var apiKey = _config.SteamApiKey;
-        var userSteamId = (overrideSteamId ?? _config.SteamId).Trim();
+        var apiKey = (Environment.GetEnvironmentVariable("STEAM_API_KEY") ?? string.Empty).Trim();
+        var userSteamId = (overrideSteamId ?? string.Empty).Trim();
         var merged = new List<AchievementRecord>();
 
         if (!string.IsNullOrEmpty(apiKey))

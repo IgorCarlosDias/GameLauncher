@@ -35,7 +35,7 @@ namespace GameLauncher
         private const string RunRegValue = "GameLauncherTray";
 
         public HostPaths Paths { get; }
-        public EnvConfigService Config { get; }
+        public HostConfigService Config { get; }
         public UpdateServices Updates { get; }
 
         public string ProjectDir => Paths.RootDir;
@@ -47,7 +47,7 @@ namespace GameLauncher
         public ServerController()
         {
             Paths = new HostPaths();
-            Config = new EnvConfigService(Paths);
+            Config = new HostConfigService(Paths, allowTokenGeneration: false);
             Updates = new UpdateServices(Config);
         }
 
@@ -249,11 +249,11 @@ namespace GameLauncher
         {
             try
             {
-                var updates = new System.Collections.Generic.Dictionary<string, string>
+                Config.ReloadFromDisk();
+                Config.UpdateSettings(new HostSettingsPatch
                 {
-                    ["GAME_FOLDER"] = (gameFolder ?? "").Trim()
-                };
-                Config.UpdateSettings(updates);
+                    GameFolder = (gameFolder ?? "").Trim()
+                });
 
                 string warning = null;
                 if (applyFirewall && !ApplyFirewall(FrontendPort, BackendPort))

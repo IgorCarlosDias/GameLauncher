@@ -521,8 +521,8 @@ public sealed class HostPairingService : IDisposable
     private (string Url, string AnonKey)? GetEdgeEndpoint()
     {
         var (url, key) = _configProvider();
-        var cleanUrl = (string.IsNullOrWhiteSpace(url) ? EnvConfigService.DefaultSupabaseUrl : url).Trim().TrimEnd('/');
-        var cleanKey = (string.IsNullOrWhiteSpace(key) ? EnvConfigService.DefaultSupabaseAnonKey : key).Trim();
+        var cleanUrl = (string.IsNullOrWhiteSpace(url) ? HostConfigService.DefaultSupabaseUrl : url).Trim().TrimEnd('/');
+        var cleanKey = (string.IsNullOrWhiteSpace(key) ? HostConfigService.DefaultSupabaseAnonKey : key).Trim();
         if (string.IsNullOrWhiteSpace(cleanUrl)) return null;
         return ($"{cleanUrl}/functions/v1/host-pairing", cleanKey);
     }

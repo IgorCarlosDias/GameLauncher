@@ -13,7 +13,7 @@ namespace GameLauncher.Service;
 /// </summary>
 public sealed class HostBackgroundWorker : BackgroundService
 {
-    private readonly EnvConfigService _config;
+    private readonly HostConfigService _config;
     private readonly DatabaseService _db;
     private readonly DiscoveryService _discovery;
     private readonly HostPairingService _pairing;
@@ -25,7 +25,7 @@ public sealed class HostBackgroundWorker : BackgroundService
     private WebApplication? _staticFrontendApp;
 
     public HostBackgroundWorker(
-        EnvConfigService config,
+        HostConfigService config,
         DatabaseService db,
         DiscoveryService discovery,
         HostPairingService pairing,

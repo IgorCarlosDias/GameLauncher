@@ -1,8 +1,10 @@
 ; ============================================================================
 ; GameLauncher - Instalador Windows (Inno Setup 6)
-; Arquitetura Nativa C# (.NET 8 Self-Contained, Zero Node.js):
-;   - GameLauncher.Service.exe -> Windows Service (Session 0, Automatic, LocalSystem)
-;   - GameLauncher.exe         -> Agente Interativo + Painel/Bandeja (Session N)
+; Arquitetura Nativa C# (.NET 8 Self-Contained, Zero Node.js, Zero .env):
+;   - Binarios & Estáticos: C:\Program Files\GameLauncher
+;   - Dados, SQLite, Config Tipada e DPAPI: %ProgramData%\GameLauncher
+;   - Windows Service (Session 0): GameLauncherService -> GameLauncher.Service.exe
+;   - Agente Interativo (Session N): GameLauncher.exe
 ; ============================================================================
 #ifndef MyAppVersion
   #define MyAppVersion "1.0.0"
@@ -56,9 +58,26 @@ Name: "autostart"; Description: "Iniciar o agente do GameLauncher automaticament
 Name: "firewall"; Description: "Configurar regras de Firewall do Windows (apenas rede Privada — TCP 3060/8060, UDP 3061)"; GroupDescription: "Rede local:"; Flags: checkedonce
 
 [Dirs]
-Name: "{app}\data"; Permissions: users-modify
-Name: "{app}\data\covers"; Permissions: users-modify
-Name: "{app}\logs"; Permissions: users-modify
+; Todos os dados persistentes, SQLite WAL, host-config.json e segredos DPAPI ficam em %ProgramData%\GameLauncher
+Name: "{commonappdata}\{#MyAppName}"; Permissions: users-modify
+Name: "{commonappdata}\{#MyAppName}\covers"; Permissions: users-modify
+Name: "{commonappdata}\{#MyAppName}\logs"; Permissions: users-modify
+Name: "{commonappdata}\{#MyAppName}\updates"; Permissions: users-modify
+
+[InstallDelete]
+; Remove com seguranca resquicios da estrutura legada (pasta backend\, runtime\, data\ e arquivos .env/ps1)
+; preservando 100% dos dados ja migrados para %ProgramData%\GameLauncher
+Type: filesandordirs; Name: "{app}\backend"
+Type: filesandordirs; Name: "{app}\runtime"
+Type: filesandordirs; Name: "{app}\data"
+Type: filesandordirs; Name: "{app}\logs"
+Type: files; Name: "{app}\.env"
+Type: files; Name: "{app}\.env.example"
+Type: files; Name: "{app}\start-gamelauncher.ps1"
+Type: files; Name: "{app}\stop-gamelauncher.ps1"
+Type: files; Name: "{app}\setup-firewall.ps1"
+Type: files; Name: "{app}\setup-autostart.ps1"
+Type: files; Name: "{app}\start-hidden.vbs"
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -72,10 +91,10 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "GameLauncherTray"; ValueData: """{app}\{#MyAppExeName}"" --hidden"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-; 1. Registra e inicia o Windows Service nativo (roda 24/7 em Session 0, inclusive antes do login para Wake-on-LAN)
+; 1. Registra e inicia o Windows Service nativo (Session 0, Automatic, LocalSystem)
 Filename: "cmd.exe"; Parameters: "/c sc.exe stop {#MyAppServiceName} >nul 2>&1 & sc.exe delete {#MyAppServiceName} >nul 2>&1 & ping -n 2 127.0.0.1 >nul & sc.exe create {#MyAppServiceName} binPath= """"""{app}\{#MyServiceExeName}"""""" start= auto DisplayName= ""GameLauncher Host Service"" & sc.exe description {#MyAppServiceName} ""Servico nativo de controle remoto, biblioteca de jogos e Wake-on-LAN do GameLauncher."" & sc.exe failure {#MyAppServiceName} reset= 86400 actions= restart/5000/restart/15000/restart/30000 & sc.exe start {#MyAppServiceName}"; Flags: runhidden waituntilterminated; StatusMsg: "Registrando e iniciando GameLauncher Host Service..."
 
-; 2. Configura Firewall do Windows estritamente no perfil Privado (nunca Public)
+; 2. Configura Firewall do Windows estritamente no perfil Privado (TCP 3060 API/WS, TCP 8060 Web, UDP 3061 Discovery)
 Filename: "cmd.exe"; Parameters: "/c netsh advfirewall firewall delete rule name=""GameLauncher API"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Web"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Discovery"" >nul 2>&1 & netsh advfirewall firewall add rule name=""GameLauncher API"" dir=in action=allow protocol=TCP localport=3060 profile=private & netsh advfirewall firewall add rule name=""GameLauncher Web"" dir=in action=allow protocol=TCP localport=8060 profile=private & netsh advfirewall firewall add rule name=""GameLauncher Discovery"" dir=in action=allow protocol=UDP localport=3061 profile=private"; Flags: runhidden waituntilterminated; Tasks: firewall; StatusMsg: "Configurando Firewall do Windows (Rede Privada)..."
 
 ; 3. Inicia o Agente Interativo / Bandeja do Sistema na sessao do usuario
@@ -88,22 +107,6 @@ Filename: "cmd.exe"; Parameters: "/c taskkill /F /IM {#MyAppExeName} >nul 2>&1 &
 var
   HostConfigPage: TInputQueryWizardPage;
   BrowseGamesBtn: TNewButton;
-
-function CoCreateGuid(var Guid: TGUID): HResult;
-  external 'CoCreateGuid@ole32.dll stdcall';
-
-function GenerateCryptoToken: String;
-var
-  G1, G2: TGUID;
-  Raw: String;
-begin
-  // Combina dois GUIDs v4 gerados pelo CSPRNG do Windows (CoCreateGuid) -> 256 bits de entropia
-  CoCreateGuid(G1);
-  CoCreateGuid(G2);
-  Raw := Format('%.8x%.4x%.4x%.2x%.2x%.2x%.2x%.2x%.2x%.2x%.2x', [G1.D1, G1.D2, G1.D3, G1.D4[0], G1.D4[1], G1.D4[2], G1.D4[3], G1.D4[4], G1.D4[5], G1.D4[6], G1.D4[7]]);
-  Raw := Raw + Format('%.8x%.4x%.4x%.2x%.2x%.2x%.2x%.2x%.2x%.2x%.2x', [G2.D1, G2.D2, G2.D3, G2.D4[0], G2.D4[1], G2.D4[2], G2.D4[3], G2.D4[4], G2.D4[5], G2.D4[6], G2.D4[7]]);
-  Result := 'gl_sec_' + LowerCase(Raw);
-end;
 
 procedure BrowseGamesFolderClick(Sender: TObject);
 var
@@ -122,7 +125,7 @@ begin
     wpSelectTasks,
     'Configuração do Host GameLauncher',
     'Defina a pasta onde ficam seus jogos no computador.',
-    'O GameLauncher roda como um Serviço nativo do Windows (.NET 8, sem Node.js) e gera um token de segurança exclusivo nesta instalação.'
+    'O GameLauncher roda como um Serviço nativo do Windows (.NET 8) e armazena suas configurações, banco SQLite e segredos protegidos (DPAPI) em %ProgramData%\GameLauncher.'
   );
 
   HostConfigPage.Add('Pasta de Jogos (ex: C:\Games ou D:\Jogos):', False);
@@ -139,47 +142,84 @@ begin
   BrowseGamesBtn.OnClick := @BrowseGamesFolderClick;
 end;
 
+procedure CopyFileIfMissing(const Src, Dst: String);
+begin
+  if FileExists(Src) and (not FileExists(Dst)) then
+  begin
+    ForceDirectories(ExtractFileDir(Dst));
+    CopyFile(Src, Dst, False);
+  end;
+end;
+
+function EscapeJsonString(const S: String): String;
+var
+  Tmp: String;
+begin
+  Tmp := S;
+  StringChangeEx(Tmp, '\', '\\', True);
+  StringChangeEx(Tmp, '"', '\"', True);
+  Result := Tmp;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
+  AppDir: String;
+  ProgDataDir: String;
 begin
-  // Para o servico, o agente e qualquer servidor legado (node.exe) ocupando as portas 3060/8060
+  // 1. Para o servico, o agente e qualquer servidor legado (node.exe) ocupando as portas 3060/8060
   Exec('cmd.exe', '/c sc.exe stop {#MyAppServiceName} >nul 2>&1 & taskkill /F /IM {#MyAppExeName} >nul 2>&1 & taskkill /F /IM {#MyServiceExeName} >nul 2>&1 & schtasks /Delete /TN "GameLauncher AutoStart" /F >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -Command "Get-NetTCPConnection -LocalPort 3060,8060 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { if ($_ -gt 4) { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue } }"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Sleep(700);
+
+  // 2. Preserva dados de instalacoes anteriores (backend\ ou data\) migrando para %ProgramData%\GameLauncher antes da limpeza
+  AppDir := ExpandConstant('{app}');
+  ProgDataDir := ExpandConstant('{commonappdata}\{#MyAppName}');
+  ForceDirectories(ProgDataDir);
+  ForceDirectories(ProgDataDir + '\covers');
+
+  CopyFileIfMissing(AppDir + '\data\database.sqlite', ProgDataDir + '\database.sqlite');
+  CopyFileIfMissing(AppDir + '\backend\database.sqlite', ProgDataDir + '\database.sqlite');
+  CopyFileIfMissing(AppDir + '\data\host-identity.json', ProgDataDir + '\host-identity.json');
+  CopyFileIfMissing(AppDir + '\backend\host-identity.json', ProgDataDir + '\host-identity.json');
+  CopyFileIfMissing(AppDir + '\data\.env', ProgDataDir + '\.env');
+  CopyFileIfMissing(AppDir + '\.env', ProgDataDir + '\.env');
+  CopyFileIfMissing(AppDir + '\backend\.env', ProgDataDir + '\.env');
+
   Result := '';
 end;
 
-procedure WriteInitialEnvIfNeeded(const FilePath, GameFolder, ApiToken: String);
+procedure WriteInitialConfigIfMissing(const ConfigPath, GameFolder: String);
 var
-  Content: String;
+  Json: String;
 begin
-  // Preserva o token aleatorio em atualizacoes caso o arquivo ja exista
-  if FileExists(FilePath) then
+  // Nunca sobrescreve host-config.json existente em atualizacoes
+  if FileExists(ConfigPath) then
     Exit;
 
-  Content :=
-    'PORT=3060' + #13#10 +
-    'FRONTEND_PORT=8060' + #13#10 +
-    'DISCOVERY_UDP_PORT=3061' + #13#10 +
-    'GAME_FOLDER=' + Trim(GameFolder) + #13#10 +
-    'AUTH_TOKEN=' + ApiToken + #13#10 +
-    'API_TOKEN=' + ApiToken + #13#10 +
-    'VITE_API_TOKEN=' + ApiToken + #13#10;
+  // Token de seguranca (AUTH_TOKEN) sera gerado e criptografado via DPAPI pelo GameLauncherService na primeira inicializacao
+  // (ou importado automaticamente caso haja um .env legado copiado para %ProgramData%\GameLauncher)
+  Json :=
+    '{' + #13#10 +
+    '  "port": 3060,' + #13#10 +
+    '  "frontendPort": 8060,' + #13#10 +
+    '  "discoveryUdpPort": 3061,' + #13#10 +
+    '  "serverIp": "127.0.0.1",' + #13#10 +
+    '  "gameFolder": "' + EscapeJsonString(Trim(GameFolder)) + '",' + #13#10 +
+    '  "legacyEnvMigrated": false' + #13#10 +
+    '}' + #13#10;
 
-  SaveStringToFile(FilePath, Content, False);
+  SaveStringToFile(ConfigPath, Json, False);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  DataDir: String;
-  InstallToken: String;
+  ProgDataDir: String;
 begin
   if CurStep = ssPostInstall then
   begin
-    DataDir := ExpandConstant('{app}\data');
-    ForceDirectories(DataDir);
-    InstallToken := GenerateCryptoToken();
-    WriteInitialEnvIfNeeded(DataDir + '\.env', HostConfigPage.Values[0], InstallToken);
+    ProgDataDir := ExpandConstant('{commonappdata}\{#MyAppName}');
+    ForceDirectories(ProgDataDir);
+    WriteInitialConfigIfMissing(ProgDataDir + '\host-config.json', HostConfigPage.Values[0]);
   end;
 end;

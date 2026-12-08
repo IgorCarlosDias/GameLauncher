@@ -129,8 +129,12 @@ export function normalizeLinkedHost(raw = {}, fallback = {}) {
     cleanStr(raw.broadcastIp ?? raw.broadcast_ip ?? raw.wol?.broadcastIp) ||
     cleanStr(fallback.broadcastIp);
   const port = cleanStr(raw.port) || cleanStr(fallback.port) || DEFAULT_API_PORT;
+  const looksLikeTailscaleHttps =
+    /\.ts\.net$/i.test(lanIp) || /\.ts\.net$/i.test(tailscaleIp);
   const protocol =
-    (raw.protocol === "https:" || fallback.protocol === "https:") ? "https:" : "http:";
+    raw.protocol === "https:" || fallback.protocol === "https:" || looksLikeTailscaleHttps
+      ? "https:"
+      : "http:";
   const hostname =
     cleanStr(raw.hostname || raw.name) ||
     cleanStr(fallback.hostname) ||

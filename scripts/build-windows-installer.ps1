@@ -1,6 +1,7 @@
-# ============================================================================
+﻿# ============================================================================
 # GameLauncher - Build do Instalador Windows (.NET 8 Self-Contained, Zero Node.js)
-# Arquitetura estilo RemotePC Host: Windows Service (Session 0) + Tray Session Agent
+# Instalacao limpa em C:\Program Files\GameLauncher (somente binarios + frontend/dist)
+# Dados e configuracoes persistentes centralizados em %ProgramData%\GameLauncher
 # ============================================================================
 param(
     [switch]$SkipFrontendBuild,
@@ -14,7 +15,7 @@ Set-Location -Path $root
 
 $pkg = Get-Content (Join-Path $root "package.json") -Raw | ConvertFrom-Json
 $version = $pkg.version
-Write-Host "=== GameLauncher Windows Installer Builder v$version (.NET 8 Zero-Node) ===" -ForegroundColor Cyan
+Write-Host "=== GameLauncher Windows Installer Builder v$version (.NET 8 Zero-Node / Zero-.env) ===" -ForegroundColor Cyan
 
 # 1. Executa testes automatizados xUnit antes de empacotar
 if (-not $SkipTests) {
@@ -35,7 +36,7 @@ if (-not $SkipFrontendBuild) {
     }
 }
 
-# 3. Prepara pasta de staging limpa com binarios .NET 8 Self-Contained (Zero Node.js)
+# 3. Prepara pasta de staging limpa (somente binarios .NET 8 + frontend/dist — zero backend\, zero .env)
 Write-Host "[3/5] Publicando binarios .NET 8 Self-Contained (win-x64)..." -ForegroundColor Yellow
 $buildDir = Join-Path $root "build-installer"
 $stageDir = Join-Path $buildDir "stage"
@@ -44,8 +45,6 @@ if (Test-Path $stageDir) {
 }
 New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $stageDir "frontend\dist") -Force | Out-Null
-New-Item -ItemType Directory -Path (Join-Path $stageDir "data\covers") -Force | Out-Null
-New-Item -ItemType Directory -Path (Join-Path $stageDir "logs") -Force | Out-Null
 
 # Publica ambos na mesma pasta para compartilhar o runtime .NET 8 uma unica vez
 dotnet publish (Join-Path $root "host\GameLauncher.Service\GameLauncher.Service.csproj") `
@@ -60,7 +59,7 @@ dotnet publish (Join-Path $root "host\GameLauncher.Tray\GameLauncher.Tray.csproj
     -o $stageDir -nologo
 if ($LASTEXITCODE -ne 0) { throw "Falha ao publicar GameLauncher.Tray." }
 
-# Remove arquivos .pdb / xml e satelites de idiomas nao usados para manter o pacote enxuto
+# Remove arquivos .pdb e satelites de idiomas nao usados para manter o pacote enxuto
 Get-ChildItem -Path $stageDir -Filter "*.pdb" -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
 foreach ($langDir in @("cs", "de", "es", "fr", "it", "ja", "ko", "pl", "ru", "tr", "zh-Hans", "zh-Hant")) {
     $p = Join-Path $stageDir $langDir
@@ -69,7 +68,7 @@ foreach ($langDir in @("cs", "de", "es", "fr", "it", "ja", "ko", "pl", "ru", "tr
 
 # 4. Copia ativos leves (icone, package.json para leitura de versao, frontend/dist)
 Write-Host "[4/5] Copiando interface estatica e metadados..." -ForegroundColor Yellow
-foreach ($f in @("app.ico", "package.json", ".env.example")) {
+foreach ($f in @("app.ico", "package.json")) {
     $src = Join-Path $root $f
     if (Test-Path $src) {
         Copy-Item -Path $src -Destination $stageDir -Force
@@ -104,5 +103,5 @@ $hash = (Get-FileHash -Path $outExe -Algorithm SHA256).Hash.ToLowerInvariant()
 $sizeMb = [math]::Round((Get-Item $outExe).Length / 1MB, 2)
 
 Write-Host ""
-Write-Host "[OK] Instalador (.NET 8 Self-Contained, Zero Node.js): $outExe ($sizeMb MB)" -ForegroundColor Green
+Write-Host "[OK] Instalador (.NET 8 Self-Contained, Zero Node.js / Zero .env): $outExe ($sizeMb MB)" -ForegroundColor Green
 Write-Host "[OK] SHA-256: $hash" -ForegroundColor Green

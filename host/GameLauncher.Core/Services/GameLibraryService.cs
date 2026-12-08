@@ -13,7 +13,7 @@ namespace GameLauncher.Core.Services;
 public sealed class GameLibraryService
 {
     private readonly DatabaseService _db;
-    private readonly EnvConfigService _config;
+    private readonly HostConfigService _config;
     private readonly GenreAndCoverService _genreCover;
     private readonly SystemCommandDispatcher _sys;
 
@@ -24,7 +24,7 @@ public sealed class GameLibraryService
 
     public GameLibraryService(
         DatabaseService db,
-        EnvConfigService config,
+        HostConfigService config,
         GenreAndCoverService genreCover,
         SystemCommandDispatcher sys)
     {

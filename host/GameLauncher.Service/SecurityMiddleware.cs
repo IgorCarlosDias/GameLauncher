@@ -13,14 +13,14 @@ namespace GameLauncher.Service;
 public sealed class SecurityMiddleware
 {
     private readonly RequestDelegate _next;
-    private readonly EnvConfigService _config;
+    private readonly HostConfigService _config;
     private readonly HostPairingService _pairing;
     private readonly AuthFailureTracker _authTracker;
     private readonly ILogger<SecurityMiddleware> _logger;
 
     public SecurityMiddleware(
         RequestDelegate next,
-        EnvConfigService config,
+        HostConfigService config,
         HostPairingService pairing,
         AuthFailureTracker authTracker,
         ILogger<SecurityMiddleware> logger)

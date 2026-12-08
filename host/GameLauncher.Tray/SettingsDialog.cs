@@ -100,7 +100,7 @@ namespace GameLauncher
 
         private void BuildGamesPage(Panel page)
         {
-            page.Controls.Add(new Label { Text = "Pasta de jogos (GAME_FOLDER)", ForeColor = Theme.Muted, Font = Theme.Small, Bounds = Theme.Area(0, 0, 344, 18) });
+            page.Controls.Add(new Label { Text = "Pasta de jogos", ForeColor = Theme.Muted, Font = Theme.Small, Bounds = Theme.Area(0, 0, 344, 18) });
             gameFolder = new InputBox { Bounds = Theme.Area(0, 20, 344, 32), Text = server.Config.GameFolder };
             page.Controls.Add(gameFolder);
 
@@ -115,10 +115,10 @@ namespace GameLauncher
 
             page.Controls.Add(new Label
             {
-                Text = "Ícones, capas, portas, autenticação local (token aleatório por instalação) e pareamento com a nuvem são gerenciados automaticamente pelo GameLauncher Host.",
+                Text = $"Configurações, banco SQLite e segredos DPAPI ficam centralizados em:\r\n{server.Paths.DataDir}\r\n\r\nPortas: API/WS {server.BackendPort} · Web {server.FrontendPort} · Discovery UDP {server.Config.DiscoveryUdpPort}",
                 ForeColor = Theme.Muted,
                 Font = Theme.Small,
-                Bounds = Theme.Area(0, 74, 456, 70)
+                Bounds = Theme.Area(0, 74, 456, 84)
             });
         }
 
@@ -137,7 +137,7 @@ namespace GameLauncher
             var pnl = new Panel { Bounds = Theme.Area(0, 22, 456, 98), BackColor = Theme.Card };
             lblServiceStatus = new Label { Text = "Serviço: Verificando...", ForeColor = Theme.Text, Font = Theme.SmallBold, Bounds = Theme.Area(12, 10, 430, 22), TextAlign = ContentAlignment.MiddleLeft };
             lblAgentStatus = new Label { Text = "Agente Interativo (Named Pipe): Ativo", ForeColor = Theme.AccentText, Font = Theme.SmallBold, Bounds = Theme.Area(12, 36, 430, 22), TextAlign = ContentAlignment.MiddleLeft };
-            lblRuntimeStatus = new Label { Text = $"Motor: .NET 8 Self-Contained (v{server.Config.AppVersion}) · Zero Node.js", ForeColor = Theme.TextSoft, Font = Theme.Small, Bounds = Theme.Area(12, 62, 430, 22), TextAlign = ContentAlignment.MiddleLeft };
+            lblRuntimeStatus = new Label { Text = $"Motor: .NET 8 Self-Contained (v{server.Config.AppVersion}) · Zero .env / Zero Node.js", ForeColor = Theme.TextSoft, Font = Theme.Small, Bounds = Theme.Area(12, 62, 430, 22), TextAlign = ContentAlignment.MiddleLeft };
             pnl.Controls.AddRange(new Control[] { lblServiceStatus, lblAgentStatus, lblRuntimeStatus });
             page.Controls.Add(pnl);
 

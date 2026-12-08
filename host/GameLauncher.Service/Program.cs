@@ -15,9 +15,9 @@ var builder = WebApplication.CreateBuilder(args);
 // Habilita execução nativa como Windows Service (Session 0, Automatic, LocalSystem)
 builder.Host.UseWindowsService(o => o.ServiceName = "GameLauncherService");
 
-// Caminhos e configuração
+// Caminhos (%ProgramData%\GameLauncher) e configuração nativa tipada (zero .env / zero pasta backend\)
 var hostPaths = new HostPaths();
-var envConfig = new EnvConfigService(hostPaths);
+var hostConfig = new HostConfigService(hostPaths);
 
 // Bind seletivo no Kestrel (127.0.0.1 + LAN + Tailscale — nunca 0.0.0.0)
 if (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") != "1")
@@ -25,18 +25,18 @@ if (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") != "1")
     builder.WebHost.ConfigureKestrel(k =>
     {
         k.Limits.MaxRequestBodySize = 512L * 1024 * 1024; // permite streaming de uploads até 512 MB
-        var bindAddresses = SecurityGuard.GetSelectiveBindAddresses(envConfig.ServerIp);
+        var bindAddresses = SecurityGuard.GetSelectiveBindAddresses(hostConfig.ServerIp);
         foreach (var addr in bindAddresses)
         {
             if (IPAddress.TryParse(addr, out var ip))
-                k.Listen(ip, envConfig.Port);
+                k.Listen(ip, hostConfig.Port);
         }
     });
 }
 
 // Registro de serviços Core & Service
 builder.Services.AddSingleton(hostPaths);
-builder.Services.AddSingleton(envConfig);
+builder.Services.AddSingleton(hostConfig);
 builder.Services.AddSingleton(new DatabaseService(hostPaths.DatabasePath));
 builder.Services.AddSingleton<AuthFailureTracker>();
 builder.Services.AddSingleton<NativeSystemControl>();
@@ -50,7 +50,7 @@ builder.Services.AddSingleton<GameLibraryService>();
 builder.Services.AddSingleton<UpdateServices>();
 builder.Services.AddSingleton(sp =>
 {
-    var cfg = sp.GetRequiredService<EnvConfigService>();
+    var cfg = sp.GetRequiredService<HostConfigService>();
     var logger = sp.GetRequiredService<ILogger<HostPairingService>>();
     return new HostPairingService(
         hostPaths.IdentityFilePath,
@@ -91,7 +91,7 @@ app.UseStaticFiles(new StaticFileOptions
 app.Map("/ws", async (HttpContext ctx, WsConnectionManager ws) => await ws.HandleUpgradeAsync(ctx));
 
 // ===== Rotas Públicas (sem segredos) =====
-app.MapGet("/", (EnvConfigService cfg) => Results.Ok(new
+app.MapGet("/", (HostConfigService cfg) => Results.Ok(new
 {
     status = "online",
     service = "GameLauncher Host (.NET 8)",
@@ -99,14 +99,14 @@ app.MapGet("/", (EnvConfigService cfg) => Results.Ok(new
     hostname = Environment.MachineName
 }));
 
-app.MapGet("/discover", (EnvConfigService cfg) =>
+app.MapGet("/discover", (HostConfigService cfg) =>
 {
     var wol = WolService.DetectTarget(serverIp: cfg.ServerIp, envMac: cfg.WolMac, envBroadcast: cfg.WolBroadcastIp);
     return Results.Ok(DiscoveryService.BuildDiscoveryPayload(cfg.Port, cfg.AppVersion, requiresAuth: true, wol, cfg.ServerIp));
 });
 
 // ===== Auth Verify =====
-app.MapGet("/auth/verify", (EnvConfigService cfg) => Results.Ok(new
+app.MapGet("/auth/verify", (HostConfigService cfg) => Results.Ok(new
 {
     authenticated = true,
     hostname = Environment.MachineName,
@@ -187,7 +187,7 @@ app.MapGet("/games/{id:long}/covers", async (long id, string? q, DatabaseService
     return Results.Ok(new { success = true, query, covers });
 });
 
-app.MapPut("/games/{id:long}", async (long id, HttpRequest req, DatabaseService db, EnvConfigService cfg, GenreAndCoverService gc) =>
+app.MapPut("/games/{id:long}", async (long id, HttpRequest req, DatabaseService db, HostConfigService cfg, GenreAndCoverService gc) =>
 {
     var game = await db.GetGameByIdAsync(id);
     if (game is null) return Results.NotFound(new { success = false, message = "Jogo não encontrado." });
@@ -434,29 +434,30 @@ app.MapPost("/times/import", async (HttpRequest req, DatabaseService db) =>
     return Results.Ok(new { success = true, updated });
 });
 
-app.MapGet("/supabase/status", (EnvConfigService cfg) => Results.Ok(new
+app.MapGet("/supabase/status", (HostConfigService cfg) => Results.Ok(new
 {
     configured = !string.IsNullOrWhiteSpace(cfg.SupabaseUrl) && !string.IsNullOrWhiteSpace(cfg.SupabaseKey),
     url = cfg.SupabaseUrl
 }));
 
-// ===== Settings (GET mascarado, PUT campos sensíveis somente via loopback) =====
-app.MapGet("/settings", (EnvConfigService cfg) =>
+// ===== Settings (GET mascarado, PUT campos sensíveis somente via loopback; zero .env e zero API keys individuais) =====
+app.MapGet("/settings", (HostConfigService cfg) =>
 {
     var wol = WolService.DetectTarget(serverIp: cfg.ServerIp, envMac: cfg.WolMac, envBroadcast: cfg.WolBroadcastIp);
     var uploadDir = FileTransferService.ResolveUploadFolder(cfg.UploadFolder);
     return Results.Ok(cfg.GetMaskedSettingsSnapshot(wol, uploadDir));
 });
 
-app.MapPut("/settings", async (HttpContext ctx, EnvConfigService cfg) =>
+app.MapPut("/settings", async (HttpContext ctx, HostConfigService cfg) =>
 {
     var body = await ReadJsonBodyAsync(ctx.Request);
     if (!body.HasValue) return Results.BadRequest(new { success = false, message = "Payload inválido." });
 
-    var remoteIp = ctx.Connection.RemoteIpAddress?.ToString() ?? string.Empty;
+    var remoteIp = ctx.Connection.RemoteIpAddress?.ToString()
+                   ?? (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") == "1" ? "127.0.0.1" : string.Empty);
     bool isLoopback = SecurityGuard.IsLoopbackIp(remoteIp);
 
-    string[] sensitiveFields = { "apiToken", "authToken", "supabaseUrl", "supabaseKey", "steamApiKey", "steamGridDbKey", "serverIp", "port", "frontendPort" };
+    string[] sensitiveFields = { "apiToken", "authToken", "serverIp", "port", "frontendPort", "discoveryUdpPort" };
     if (!isLoopback && sensitiveFields.Any(f => body.Value.TryGetProperty(f, out _)))
     {
         return Results.Json(new
@@ -466,40 +467,35 @@ app.MapPut("/settings", async (HttpContext ctx, EnvConfigService cfg) =>
         }, statusCode: StatusCodes.Status403Forbidden);
     }
 
-    var updates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-    void MapIfPresent(string jsonKey, string envKey)
-    {
-        if (body.Value.TryGetProperty(jsonKey, out var el) && el.ValueKind == JsonValueKind.String)
-            updates[envKey] = el.GetString() ?? string.Empty;
-    }
-
-    MapIfPresent("gameFolder", "GAME_FOLDER");
-    MapIfPresent("serverIp", "SERVER_IP");
-    MapIfPresent("port", "PORT");
-    MapIfPresent("frontendPort", "FRONTEND_PORT");
-    MapIfPresent("apiToken", "AUTH_TOKEN");
-    MapIfPresent("authToken", "AUTH_TOKEN");
-    MapIfPresent("steamGridDbKey", "STEAMGRIDDB_API_KEY");
-    MapIfPresent("steamApiKey", "STEAM_API_KEY");
-    MapIfPresent("steamId", "STEAM_ID");
-    MapIfPresent("wolMac", "WOL_MAC");
-    MapIfPresent("wolBroadcastIp", "WOL_BROADCAST_IP");
-    MapIfPresent("uploadFolder", "UPLOAD_FOLDER");
-
-    if (body.Value.TryGetProperty("supabaseUrl", out var sbUrlEl) && sbUrlEl.ValueKind == JsonValueKind.String)
-    {
-        var sbUrl = sbUrlEl.GetString() ?? string.Empty;
-        if (!SecurityGuard.IsAllowedSupabaseUrl(sbUrl))
-            return Results.BadRequest(new { success = false, message = "URL Supabase inválida (use apenas HTTPS *.supabase.co)." });
-        updates["SUPABASE_URL"] = sbUrl;
-    }
-    MapIfPresent("supabaseKey", "SUPABASE_KEY");
-
-    if (updates.TryGetValue("WOL_BROADCAST_IP", out var bIp) && !string.IsNullOrWhiteSpace(bIp) && !SecurityGuard.IsValidWolBroadcastIp(bIp))
+    var wolBroadcast = GetString(body, "wolBroadcastIp");
+    if (!string.IsNullOrWhiteSpace(wolBroadcast) && !SecurityGuard.IsValidWolBroadcastIp(wolBroadcast))
         return Results.BadRequest(new { success = false, message = "Broadcast WoL inválido." });
 
-    cfg.UpdateSettings(updates);
+    int? TryParsePort(string prop)
+    {
+        if (!body.Value.TryGetProperty(prop, out var el)) return null;
+        if (el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out int n)) return n;
+        if (el.ValueKind == JsonValueKind.String && int.TryParse(el.GetString(), out int s)) return s;
+        return null;
+    }
+
+    var patch = new HostSettingsPatch
+    {
+        GameFolder = GetString(body, "gameFolder"),
+        ServerIp = GetString(body, "serverIp"),
+        Port = TryParsePort("port"),
+        FrontendPort = TryParsePort("frontendPort"),
+        DiscoveryUdpPort = TryParsePort("discoveryUdpPort"),
+        AuthToken = GetString(body, "authToken") ?? GetString(body, "apiToken"),
+        WolMac = GetString(body, "wolMac"),
+        WolBroadcastIp = wolBroadcast,
+        UploadFolder = GetString(body, "uploadFolder"),
+        AllowedTailscaleIps = GetString(body, "allowedTailscaleIps"),
+        TailscaleMagicDnsHost = GetString(body, "tailscaleMagicDnsHost"),
+        ExtraAllowedOrigins = GetString(body, "extraAllowedOrigins")
+    };
+
+    cfg.UpdateSettings(patch);
     var wol = WolService.DetectTarget(serverIp: cfg.ServerIp, envMac: cfg.WolMac, envBroadcast: cfg.WolBroadcastIp);
     return Results.Ok(new
     {
@@ -643,14 +639,14 @@ app.MapPost("/system/keyboard", async (HttpRequest req, SystemCommandDispatcher 
 });
 
 // ===== Envio de Arquivos (stream seguro + bloqueio de extensões executáveis) =====
-app.MapGet("/system/files/config", (EnvConfigService cfg) => Results.Ok(new
+app.MapGet("/system/files/config", (HostConfigService cfg) => Results.Ok(new
 {
     success = true,
     uploadFolder = FileTransferService.ResolveUploadFolder(cfg.UploadFolder),
     blockedExtensions = FileTransferService.BlockedUploadExtensions.OrderBy(e => e).ToArray()
 }));
 
-app.MapPost("/system/files/upload", async (HttpRequest req, EnvConfigService cfg) =>
+app.MapPost("/system/files/upload", async (HttpRequest req, HostConfigService cfg) =>
 {
     var rawName = req.Headers["x-file-name"].ToString();
     if (string.IsNullOrWhiteSpace(rawName))
@@ -735,7 +731,7 @@ app.MapPost("/system/power", async (HttpRequest req, PowerTimerService power) =>
     return Results.Ok(new { success = true, action, immediate = true });
 });
 
-app.MapPost("/system/wake", async (HttpRequest req, EnvConfigService cfg) =>
+app.MapPost("/system/wake", async (HttpRequest req, HostConfigService cfg) =>
 {
     var body = await ReadJsonBodyAsync(req);
     var wol = WolService.DetectTarget(serverIp: cfg.ServerIp, envMac: cfg.WolMac, envBroadcast: cfg.WolBroadcastIp);

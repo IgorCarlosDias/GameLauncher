@@ -99,8 +99,8 @@ public sealed class SecurityAndCoreTests
         {
             using var mgr = new HostPairingService(
                 tempFile,
-                () => (EnvConfigService.DefaultSupabaseUrl, EnvConfigService.DefaultSupabaseAnonKey),
-                () => new HostSnapshot("192.168.50.10", "", 3060, "AA:BB:CC:DD:EE:01", "192.168.50.255", "1.31.0"));
+                () => (HostConfigService.DefaultSupabaseUrl, HostConfigService.DefaultSupabaseAnonKey),
+                () => new HostSnapshot("192.168.50.10", "", 3060, "AA:BB:CC:DD:EE:01", "192.168.50.255", "1.32.1"));
 
             // host_secret NUNCA autentica como device_token
             var hostSecret = mgr.GetHostSecret();
@@ -216,5 +216,97 @@ public sealed class SecurityAndCoreTests
         var timerOk = PowerTimerService.ResolveSleepTimerSeconds(delayMinutes: 15);
         Assert.True(timerOk.Valid);
         Assert.Equal(900, timerOk.Seconds);
+    }
+
+    [Fact]
+    public void HostConfigService_WorksWithoutEnvOrBackendFolder_AndProtectsTokenWithDpapi()
+    {
+        var tmpRoot = Path.Combine(Path.GetTempPath(), $"gl_root_{Guid.NewGuid():N}");
+        var tmpData = Path.Combine(Path.GetTempPath(), $"gl_progdata_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpRoot);
+        Directory.CreateDirectory(tmpData);
+
+        var prevAuth = Environment.GetEnvironmentVariable("AUTH_TOKEN");
+        var prevApi = Environment.GetEnvironmentVariable("API_TOKEN");
+        var prevEph = Environment.GetEnvironmentVariable("GAMELAUNCHER_EPHEMERAL_ENV");
+        try
+        {
+            Environment.SetEnvironmentVariable("AUTH_TOKEN", null);
+            Environment.SetEnvironmentVariable("API_TOKEN", null);
+            Environment.SetEnvironmentVariable("GAMELAUNCHER_EPHEMERAL_ENV", null);
+
+            var paths = new HostPaths(tmpRoot, tmpData);
+            var cfg = new HostConfigService(paths);
+
+            Assert.Equal(3060, cfg.Port);
+            Assert.Equal(8060, cfg.FrontendPort);
+            Assert.Equal(3061, cfg.DiscoveryUdpPort);
+            Assert.StartsWith("gl_sec_", cfg.ApiToken);
+            Assert.True(File.Exists(paths.ConfigFilePath));
+            Assert.False(File.Exists(Path.Combine(tmpRoot, ".env")));
+            Assert.False(File.Exists(Path.Combine(tmpData, ".env")));
+            Assert.False(Directory.Exists(Path.Combine(tmpRoot, "backend")));
+
+            var rawJson = File.ReadAllText(paths.ConfigFilePath);
+            Assert.Contains(SecretStore.DpapiPrefix, rawJson);
+            Assert.DoesNotContain(cfg.ApiToken, rawJson);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AUTH_TOKEN", prevAuth);
+            Environment.SetEnvironmentVariable("API_TOKEN", prevApi);
+            Environment.SetEnvironmentVariable("GAMELAUNCHER_EPHEMERAL_ENV", prevEph);
+            try { Directory.Delete(tmpRoot, true); } catch { }
+            try { Directory.Delete(tmpData, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void HostConfigService_MigratesLegacyEnvOnce_RemovesLegacyFile_AndSkipsExternalKeys()
+    {
+        var tmpRoot = Path.Combine(Path.GetTempPath(), $"gl_mig_root_{Guid.NewGuid():N}");
+        var tmpData = Path.Combine(Path.GetTempPath(), $"gl_mig_data_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpRoot);
+        Directory.CreateDirectory(tmpData);
+
+        var prevAuth = Environment.GetEnvironmentVariable("AUTH_TOKEN");
+        var prevApi = Environment.GetEnvironmentVariable("API_TOKEN");
+        var prevEph = Environment.GetEnvironmentVariable("GAMELAUNCHER_EPHEMERAL_ENV");
+        try
+        {
+            Environment.SetEnvironmentVariable("AUTH_TOKEN", null);
+            Environment.SetEnvironmentVariable("API_TOKEN", null);
+            Environment.SetEnvironmentVariable("GAMELAUNCHER_EPHEMERAL_ENV", null);
+
+            var legacyEnv = Path.Combine(tmpData, ".env");
+            File.WriteAllText(legacyEnv,
+                "PORT=3077\nFRONTEND_PORT=8077\nDISCOVERY_UDP_PORT=3078\n" +
+                "GAME_FOLDER=D:\\MyGames\nAUTH_TOKEN=gl_sec_legacy_migrated_999\n" +
+                "STEAM_API_KEY=personal_key_must_not_be_saved\n");
+
+            var paths = new HostPaths(tmpRoot, tmpData);
+            var cfg = new HostConfigService(paths);
+
+            Assert.True(cfg.MigratedLegacyEnv);
+            Assert.Equal(3077, cfg.Port);
+            Assert.Equal(8077, cfg.FrontendPort);
+            Assert.Equal(3078, cfg.DiscoveryUdpPort);
+            Assert.Equal(@"D:\MyGames", cfg.GameFolder);
+            Assert.Equal("gl_sec_legacy_migrated_999", cfg.ApiToken);
+            Assert.False(File.Exists(legacyEnv));
+
+            var rawJson = File.ReadAllText(paths.ConfigFilePath);
+            Assert.Contains(SecretStore.DpapiPrefix, rawJson);
+            Assert.DoesNotContain("gl_sec_legacy_migrated_999", rawJson);
+            Assert.DoesNotContain("personal_key_must_not_be_saved", rawJson);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AUTH_TOKEN", prevAuth);
+            Environment.SetEnvironmentVariable("API_TOKEN", prevApi);
+            Environment.SetEnvironmentVariable("GAMELAUNCHER_EPHEMERAL_ENV", prevEph);
+            try { Directory.Delete(tmpRoot, true); } catch { }
+            try { Directory.Delete(tmpData, true); } catch { }
+        }
     }
 }
