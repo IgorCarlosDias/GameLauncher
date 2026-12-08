@@ -44,6 +44,7 @@ namespace GameLauncher
         private readonly SessionAgentPipeServer sessionAgent;
         private readonly bool startHidden;
         private readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer();
+        private readonly System.Windows.Forms.Timer updateCheckTimer = new System.Windows.Forms.Timer();
 
         private TitleBar titleBar;
         private StatusCard card;
@@ -78,6 +79,10 @@ namespace GameLauncher
             Log($"Host nativo .NET 8 (v{server.Config.AppVersion}) pronto. Agente de sessão ativo.", LogLevel.Ok);
             RefreshStatus();
             CheckForDesktopUpdatesAsync(true);
+
+            updateCheckTimer.Interval = 6 * 60 * 60 * 1000; // Verifica atualizações a cada 6 horas
+            updateCheckTimer.Tick += delegate { CheckForDesktopUpdatesAsync(true); };
+            updateCheckTimer.Start();
 
             if (!startHidden && openSettings)
                 Shown += delegate { OpenSettings(); };
@@ -307,8 +312,9 @@ namespace GameLauncher
                 Process.Start(new ProcessStartInfo
                 {
                     FileName = installerPath,
-                    Arguments = "/CLOSEAPPLICATIONS /RESTARTAPPLICATIONS",
-                    UseShellExecute = true
+                    Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS",
+                    UseShellExecute = true,
+                    Verb = "runas"
                 });
                 ExitApplication();
             }

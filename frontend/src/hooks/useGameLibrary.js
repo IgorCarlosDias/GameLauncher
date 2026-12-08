@@ -2,7 +2,10 @@ import { useCallback, useState } from "react";
 import { errorMessage, gamesApi } from "../api";
 import { haptic } from "../lib/haptics";
 import { preloadGameCovers } from "../lib/imageCache";
-import { fetchCloudSteamGames } from "../lib/supabaseCloud";
+import { fetchCloudSteamGames, fetchSteamGridDbCoversBatch } from "../lib/supabaseCloud";
+
+const buildSteamCdnCover = (appId) =>
+  appId ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appId}/library_600x900_2x.jpg` : null;
 
 function mergeHostAndCloudGames(localGames, cloudGames) {
   const cloudByAppId = new Map();
@@ -17,6 +20,7 @@ function mergeHostAndCloudGames(localGames, cloudGames) {
     const cg = appId ? cloudByAppId.get(appId) : null;
     if (cg) {
       matchedAppIds.add(appId);
+      const steamCdn = buildSteamCdnCover(appId);
       return {
         ...lg,
         installedOnPc: true,
@@ -24,10 +28,19 @@ function mergeHostAndCloudGames(localGames, cloudGames) {
         playTime: Math.max(Number(lg.playTime) || 0, Number(cg.playtime_seconds) || 0),
         playtime2Weeks: Number(cg.playtime_2weeks_seconds) || 0,
         isRecent: Boolean(cg.is_recent),
-        cover: lg.cover || cg.cover_url || null,
+        localCover: lg.cover || null,
+        steamCdnCover: steamCdn,
+        cover: lg.cover || cg.cover_url || steamCdn,
       };
     }
-    return { ...lg, installedOnPc: true, cloudOnly: false };
+    const localAppId = String(lg?.steamId || "").trim();
+    return {
+      ...lg,
+      installedOnPc: true,
+      cloudOnly: false,
+      localCover: lg.cover || null,
+      steamCdnCover: buildSteamCdnCover(localAppId),
+    };
   });
 
   for (const cg of cloudGames || []) {
@@ -77,6 +90,30 @@ export function useGameLibrary({ toast }) {
         const unified = mergeHostAndCloudGames(localResult || [], cloudGames || []);
         setGames(unified);
         preloadGameCovers(unified);
+
+        // Enriquece capas em 600x900 via SteamGridDB centralizado no Supabase (em background, sem bloquear UI)
+        (async () => {
+          const batchSize = 25;
+          for (let i = 0; i < unified.length; i += batchSize) {
+            const slice = unified.slice(i, i + batchSize);
+            const coverMap = await fetchSteamGridDbCoversBatch(slice);
+            const entries = Object.entries(coverMap || {});
+            if (entries.length === 0) continue;
+
+            setGames((prev) =>
+              prev.map((g) => {
+                const hit = coverMap[String(g.id)];
+                if (!hit?.coverUrl) return g;
+                return {
+                  ...g,
+                  localCover: g.localCover ?? g.cover ?? null,
+                  cover: hit.coverUrl,
+                };
+              })
+            );
+          }
+        })();
+
         if (notify) toast.show(`Biblioteca sincronizada: ${unified.length} jogos`, "success");
       } catch {
         setError("Não foi possível conectar ao servidor GameLauncher no PC.");

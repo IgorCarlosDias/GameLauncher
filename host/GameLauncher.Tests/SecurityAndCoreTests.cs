@@ -304,4 +304,32 @@ public sealed class SecurityAndCoreTests
             try { Directory.Delete(tmpData, true); } catch { }
         }
     }
+
+    [Fact]
+    public async Task UpdateServices_ValidatesSemverGithubHttpsAndSha256()
+    {
+        Assert.True(UpdateServices.IsNewerVersion("v1.34.0", "1.33.2"));
+        Assert.False(UpdateServices.IsNewerVersion("1.33.2", "1.33.2"));
+        Assert.False(UpdateServices.IsNewerVersion("1.32.0", "1.33.2"));
+
+        Assert.True(UpdateServices.IsAllowedGithubHttpsUrl("https://github.com/IgorCarlosDias/GameLauncher/releases/download/v1.34.0/GameLauncher-Setup-v1.34.0-win64.exe"));
+        Assert.True(UpdateServices.IsAllowedGithubHttpsUrl("https://objects.githubusercontent.com/github-production-release-asset/test.exe"));
+        Assert.True(UpdateServices.IsAllowedGithubHttpsUrl("https://release-assets.githubusercontent.com/test.exe"));
+        Assert.False(UpdateServices.IsAllowedGithubHttpsUrl("http://github.com/IgorCarlosDias/GameLauncher/test.exe"));
+        Assert.False(UpdateServices.IsAllowedGithubHttpsUrl("https://evil.example.com/test.exe"));
+
+        var tmpFile = Path.Combine(Path.GetTempPath(), $"gl_sha_{Guid.NewGuid():N}.bin");
+        try
+        {
+            await File.WriteAllBytesAsync(tmpFile, new byte[] { 1, 2, 3, 4, 5 });
+            var actual = await UpdateServices.ComputeFileSha256Async(tmpFile);
+            var parsed = UpdateServices.ParseSha256Content($"{actual}  GameLauncher-Setup-v1.34.0-win64.exe\n");
+            Assert.Equal(actual, parsed);
+            Assert.Equal(64, actual.Length);
+        }
+        finally
+        {
+            try { File.Delete(tmpFile); } catch { }
+        }
+    }
 }

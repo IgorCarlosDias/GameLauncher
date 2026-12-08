@@ -369,13 +369,23 @@ public sealed partial class UpdateServices
             size);
     }
 
+    public static bool IsAllowedGithubHttpsUrl(string? rawUrl)
+    {
+        if (string.IsNullOrWhiteSpace(rawUrl)) return false;
+        if (!Uri.TryCreate(rawUrl.Trim(), UriKind.Absolute, out var uri)) return false;
+        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+        var host = uri.Host.ToLowerInvariant();
+        return host is "github.com" or "api.github.com" or "objects.githubusercontent.com" or "release-assets.githubusercontent.com";
+    }
+
     public async Task<string> DownloadAndVerifyDesktopInstallerAsync(DesktopUpdateInfo info, IProgress<int>? progress = null, CancellationToken ct = default)
     {
-        if (!info.DownloadUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+        if (!IsAllowedGithubHttpsUrl(info.DownloadUrl))
             throw new InvalidOperationException("URL de atualização fora do domínio oficial GitHub HTTPS.");
 
-        Directory.CreateDirectory(_config.Paths.TempUpdatesDir);
-        var outPath = Path.Combine(_config.Paths.TempUpdatesDir, Path.GetFileName(info.AssetName));
+        var tempUpdateDir = Path.Combine(Path.GetTempPath(), "GameLauncherUpdate");
+        Directory.CreateDirectory(tempUpdateDir);
+        var outPath = Path.Combine(tempUpdateDir, Path.GetFileName(info.AssetName));
         var tmpPath = outPath + ".downloading";
 
         using (var resp = await _http.GetAsync(info.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct))
@@ -395,7 +405,7 @@ public sealed partial class UpdateServices
             }
         }
 
-        if (!string.IsNullOrEmpty(info.Sha256Url))
+        if (!string.IsNullOrEmpty(info.Sha256Url) && IsAllowedGithubHttpsUrl(info.Sha256Url))
         {
             var shaText = await _http.GetStringAsync(info.Sha256Url, ct);
             var expected = ParseSha256Content(shaText);

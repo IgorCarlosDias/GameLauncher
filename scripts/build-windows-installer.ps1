@@ -35,13 +35,13 @@ New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 # Publica ambos na mesma pasta para compartilhar o runtime .NET 8 uma unica vez
 dotnet publish (Join-Path $root "host\GameLauncher.Service\GameLauncher.Service.csproj") `
     -c Release -r win-x64 --self-contained true `
-    -p:DebugType=none -p:DebugSymbols=false `
+    -p:Version=$version -p:DebugType=none -p:DebugSymbols=false `
     -o $stageDir -nologo
 if ($LASTEXITCODE -ne 0) { throw "Falha ao publicar GameLauncher.Service." }
 
 dotnet publish (Join-Path $root "host\GameLauncher.Tray\GameLauncher.Tray.csproj") `
     -c Release -r win-x64 --self-contained true `
-    -p:DebugType=none -p:DebugSymbols=false `
+    -p:Version=$version -p:DebugType=none -p:DebugSymbols=false `
     -o $stageDir -nologo
 if ($LASTEXITCODE -ne 0) { throw "Falha ao publicar GameLauncher.Tray." }
 

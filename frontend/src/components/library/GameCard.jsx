@@ -28,7 +28,10 @@ function GameCard({ game, running, launching, variant = "grid", onLaunch, onOpen
 
   const platform = getPlatform(game);
   const playTime = formatPlayTime(game.playTime);
-  const { src: cover, isCachedBlob, onError: handleCoverError } = useImageCache(game.cover);
+  const { src: cover, isCachedBlob, onError: handleCoverError } = useImageCache(game.cover, [
+    game.steamCdnCover,
+    game.localCover,
+  ]);
 
   const classes = [
     "game-card",

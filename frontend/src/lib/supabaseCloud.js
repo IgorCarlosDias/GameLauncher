@@ -449,6 +449,36 @@ export async function fetchSteamAchievements(appid) {
   return callSteamProxy({ action: "achievements", appid });
 }
 
+export async function fetchSteamGridDbCoversBatch(games = []) {
+  if (!isCloudAuthConfigured || !Array.isArray(games) || games.length === 0) {
+    return {};
+  }
+  const session = await getCloudSession();
+  if (!session?.access_token) return {};
+
+  try {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/covers-proxy`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({
+        games: games.slice(0, 30).map((g) => ({
+          id: g.id,
+          name: g.name,
+          steamId: g.steamId || "",
+        })),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return data?.success && data?.covers ? data.covers : {};
+  } catch {
+    return {};
+  }
+}
+
 export function isHostOnlineRecently(lastSeenAt, thresholdMs = 90 * 1000) {
   if (!lastSeenAt) return false;
   const diff = Date.now() - new Date(lastSeenAt).getTime();

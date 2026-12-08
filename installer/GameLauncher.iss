@@ -98,7 +98,8 @@ Filename: "cmd.exe"; Parameters: "/c sc.exe stop {#MyAppServiceName} >nul 2>&1 &
 ; 2. Configura Firewall do Windows estritamente no perfil Privado (TCP 3060 API/WS, UDP 3061 Discovery) e remove regra web legada (8060)
 Filename: "cmd.exe"; Parameters: "/c netsh advfirewall firewall delete rule name=""GameLauncher API"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Web"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Discovery"" >nul 2>&1 & netsh advfirewall firewall add rule name=""GameLauncher API"" dir=in action=allow protocol=TCP localport=3060 profile=private & netsh advfirewall firewall add rule name=""GameLauncher Discovery"" dir=in action=allow protocol=UDP localport=3061 profile=private"; Flags: runhidden waituntilterminated; Tasks: firewall; StatusMsg: "Configurando Firewall do Windows (Rede Privada)..."
 
-; 3. Inicia o Agente Interativo / Bandeja do Sistema na sessao do usuario
+; 3. Inicia o Agente Interativo / Bandeja do Sistema na sessao do usuario (inclusive apos upgrade silencioso)
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--hidden"; Flags: nowait postinstall runasoriginaluser skipifnotsilent
 Filename: "{app}\{#MyAppExeName}"; Description: "Abrir {#MyAppName} agora"; Flags: nowait postinstall skipifsilent shellexec
 
 [UninstallRun]
