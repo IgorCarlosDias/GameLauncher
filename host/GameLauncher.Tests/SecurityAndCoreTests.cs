@@ -206,11 +206,6 @@ public sealed class SecurityAndCoreTests
         Assert.True(UpdateServices.IsNewerVersion("1.32.0", "1.31.0"));
         Assert.False(UpdateServices.IsNewerVersion("1.31.0", "1.31.0"));
 
-        var ini = "[ACH_BOSS]\nAchieved=1\nUnlockTime=1700000000\n";
-        var parsedIni = AchievementsService.ParseEmulatorIni(ini);
-        Assert.True(parsedIni.ContainsKey("ACH_BOSS"));
-        Assert.Equal(1, parsedIni["ACH_BOSS"].Achieved);
-
         var timerBad = PowerTimerService.ResolveSleepTimerSeconds(delaySeconds: 2);
         Assert.False(timerBad.Valid);
         var timerOk = PowerTimerService.ResolveSleepTimerSeconds(delayMinutes: 15);

@@ -2,8 +2,58 @@ import { useCallback, useState } from "react";
 import { errorMessage, gamesApi } from "../api";
 import { haptic } from "../lib/haptics";
 import { preloadGameCovers } from "../lib/imageCache";
+import { fetchCloudSteamGames } from "../lib/supabaseCloud";
 
-/** Catálogo de jogos: carga, rescan, favoritos e edição. Sem nenhum conhecimento de UI. */
+function mergeHostAndCloudGames(localGames, cloudGames) {
+  const cloudByAppId = new Map();
+  for (const cg of cloudGames || []) {
+    const appId = String(cg?.steam_appid || "").trim();
+    if (appId) cloudByAppId.set(appId, cg);
+  }
+
+  const matchedAppIds = new Set();
+  const merged = (localGames || []).map((lg) => {
+    const appId = String(lg?.steamId || "").trim();
+    const cg = appId ? cloudByAppId.get(appId) : null;
+    if (cg) {
+      matchedAppIds.add(appId);
+      return {
+        ...lg,
+        installedOnPc: true,
+        cloudOnly: false,
+        playTime: Math.max(Number(lg.playTime) || 0, Number(cg.playtime_seconds) || 0),
+        playtime2Weeks: Number(cg.playtime_2weeks_seconds) || 0,
+        isRecent: Boolean(cg.is_recent),
+        cover: lg.cover || cg.cover_url || null,
+      };
+    }
+    return { ...lg, installedOnPc: true, cloudOnly: false };
+  });
+
+  for (const cg of cloudGames || []) {
+    const appId = String(cg?.steam_appid || "").trim();
+    if (!appId || matchedAppIds.has(appId)) continue;
+    merged.push({
+      id: `steam-${appId}`,
+      name: cg.name || `Steam ${appId}`,
+      originalName: cg.name || `Steam ${appId}`,
+      steamId: appId,
+      extension: ".url",
+      cover: cg.cover_url || cg.icon_url || null,
+      playTime: Number(cg.playtime_seconds) || 0,
+      playtime2Weeks: Number(cg.playtime_2weeks_seconds) || 0,
+      isRecent: Boolean(cg.is_recent),
+      lastPlayed: cg.last_played_at || null,
+      favorite: false,
+      installedOnPc: false,
+      cloudOnly: true,
+    });
+  }
+
+  return merged;
+}
+
+/** Catálogo de jogos: carga unificada (PC C# + biblioteca Steam na nuvem), rescan, favoritos e edição. */
 export function useGameLibrary({ toast }) {
   const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -14,10 +64,20 @@ export function useGameLibrary({ toast }) {
     async ({ notify = false } = {}) => {
       try {
         setError("");
-        const list = await gamesApi.list();
-        setGames(list);
-        preloadGameCovers(list);
-        if (notify) toast.show(`Biblioteca sincronizada: ${list.length} jogos`, "success");
+        const [localResult, cloudGames] = await Promise.all([
+          gamesApi.list().catch(() => null),
+          fetchCloudSteamGames().catch(() => []),
+        ]);
+
+        if (localResult === null && (!cloudGames || cloudGames.length === 0)) {
+          setError("Não foi possível conectar ao servidor GameLauncher no PC.");
+          return;
+        }
+
+        const unified = mergeHostAndCloudGames(localResult || [], cloudGames || []);
+        setGames(unified);
+        preloadGameCovers(unified);
+        if (notify) toast.show(`Biblioteca sincronizada: ${unified.length} jogos`, "success");
       } catch {
         setError("Não foi possível conectar ao servidor GameLauncher no PC.");
       } finally {

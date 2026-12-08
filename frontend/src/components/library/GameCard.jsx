@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Clock, Gamepad2, Loader2, MoreHorizontal, Star, Trophy } from "lucide-react";
+import { Clock, Gamepad2, Loader2, MoreHorizontal, Star } from "lucide-react";
 import PlatformBadge from "../ui/PlatformBadge";
 import { getPlatform } from "../../lib/games";
 import { formatPlayTime } from "../../lib/format";
@@ -98,15 +98,9 @@ function GameCard({ game, running, launching, variant = "grid", onLaunch, onOpen
               <Clock size={11} aria-hidden="true" />
               <span>{playTime || "Nunca jogado"}</span>
             </span>
-            {game.achievementsTotal > 0 && (
-              <span
-                className={`game-card__trophy${game.achievementsUnlocked > 0 ? " is-active" : ""}`}
-                title={`Conquistas: ${game.achievementsUnlocked || 0} de ${game.achievementsTotal}`}
-              >
-                <Trophy size={11} aria-hidden="true" />
-                <span>
-                  {game.achievementsUnlocked || 0}/{game.achievementsTotal}
-                </span>
+            {game.cloudOnly && (
+              <span className="game-card__meta-time" style={{ opacity: 0.8 }}>
+                Na conta Steam
               </span>
             )}
           </span>

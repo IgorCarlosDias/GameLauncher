@@ -22,6 +22,14 @@ function buildSteamCoverUrl(appid: number | string): string {
   return `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appid}/library_600x900_2x.jpg`;
 }
 
+function buildSteamIconUrl(appid: number | string, iconHash: string): string {
+  const clean = String(iconHash || "").trim();
+  if (!clean) return "";
+  return `https://media.steampowered.com/steamcommunity/public/images/apps/${appid}/${clean}.jpg`;
+}
+
+const SYNC_COOLDOWN_SECONDS = 60;
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -60,7 +68,7 @@ Deno.serve(async (req) => {
   const userId = userData.user.id;
   const { data: profile } = await userClient
     .from("profiles")
-    .select("steam_id64, display_name, avatar_url")
+    .select("steam_id64, display_name, avatar_url, steam_last_synced_at, steam_library_private")
     .eq("user_id", userId)
     .maybeSingle();
 
@@ -83,13 +91,17 @@ Deno.serve(async (req) => {
 
     const displayName = String(player.personaname || profile?.display_name || "");
     const avatarUrl = String(player.avatarfull || player.avatarmedium || profile?.avatar_url || "");
-    const isPublic = Number(player.communityvisibilitystate) === 3;
+    const visibilityState = Number(player.communityvisibilitystate) || 0;
+    const personaState = Number(player.personastate) || 0;
+    const isPublic = visibilityState === 3;
 
     await userClient
       .from("profiles")
       .update({
         display_name: displayName,
         avatar_url: avatarUrl,
+        steam_visibility_state: visibilityState,
+        steam_persona_state: personaState,
         updated_at: new Date().toISOString(),
       })
       .eq("user_id", userId);
@@ -98,6 +110,8 @@ Deno.serve(async (req) => {
       steam_id64: steamId64,
       display_name: displayName,
       avatar_url: avatarUrl,
+      visibility_state: visibilityState,
+      persona_state: personaState,
       is_public: isPublic,
     };
   }
@@ -115,18 +129,46 @@ Deno.serve(async (req) => {
       });
     }
 
-    // 2. Sincronização completa da biblioteca (perfil + jogos + tempo + capas públicas + conquistas iniciais)
-    //    Chamada automaticamente logo após vincular a Steam ou sob demanda pelo usuário.
+    // 2. Sincronização completa da biblioteca (perfil + jogos + recentes + tempo + capas públicas)
+    //    Chamada automaticamente logo após vincular a Steam ou sob demanda pelo usuário (com cooldown de 60s).
     if (action === "sync_library") {
+      const force = Boolean(payload?.force);
+      if (!force && profile?.steam_last_synced_at) {
+        const elapsedSec = Math.floor((Date.now() - new Date(profile.steam_last_synced_at).getTime()) / 1000);
+        if (elapsedSec >= 0 && elapsedSec < SYNC_COOLDOWN_SECONDS) {
+          const remaining = SYNC_COOLDOWN_SECONDS - elapsedSec;
+          return jsonResponse({
+            success: true,
+            cached: true,
+            cooldownRemainingSeconds: remaining,
+            isPrivateProfile: Boolean(profile.steam_library_private),
+            message: `Biblioteca já sincronizada recentemente. Aguarde ${remaining}s para atualizar novamente.`,
+          });
+        }
+      }
+
       const updatedProfile = await fetchAndUpdateProfile();
+      const nowIso = new Date().toISOString();
 
       const ownedUrl = `https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key=${encodeURIComponent(
         steamApiKey
       )}&steamid=${encodeURIComponent(steamId64)}&include_appinfo=1&include_played_free_games=1&format=json`;
-      const ownedRes = await fetch(ownedUrl);
+      const recentUrl = `https://api.steampowered.com/IPlayerService/GetRecentlyPlayedGames/v0001/?key=${encodeURIComponent(
+        steamApiKey
+      )}&steamid=${encodeURIComponent(steamId64)}&count=20&format=json`;
+
+      const [ownedRes, recentRes] = await Promise.all([fetch(ownedUrl), fetch(recentUrl).catch(() => null)]);
       const ownedData = await ownedRes.json().catch(() => ({}));
+      const recentData = recentRes ? await recentRes.json().catch(() => ({})) : {};
       const rawResponse = ownedData?.response || {};
       const rawGames = Array.isArray(rawResponse.games) ? rawResponse.games : null;
+      const rawRecent = Array.isArray(recentData?.response?.games) ? recentData.response.games : [];
+
+      const recentByAppId = new Map<string, number>();
+      for (const rg of rawRecent) {
+        const rid = String(rg?.appid || "").trim();
+        if (rid) recentByAppId.set(rid, Math.max(0, Math.round((Number(rg.playtime_2weeks) || 0) * 60)));
+      }
 
       // Perfil privado ou detalhes de jogos ocultos: trata de forma graciosa sem quebrar o vínculo
       const isPrivateProfile =
@@ -135,15 +177,26 @@ Deno.serve(async (req) => {
         (rawGames.length === 0 && rawResponse.game_count === undefined);
 
       if (isPrivateProfile) {
+        await userClient
+          .from("profiles")
+          .update({ steam_library_private: true, steam_last_synced_at: nowIso, updated_at: nowIso })
+          .eq("user_id", userId);
+
         return jsonResponse({
           success: true,
           profile: updatedProfile,
           isPrivateProfile: true,
           importedCount: 0,
+          recentCount: 0,
           achievementsSynced: 0,
           message: PRIVATE_PROFILE_GUIDE,
         });
       }
+
+      await userClient
+        .from("profiles")
+        .update({ steam_library_private: false, steam_last_synced_at: nowIso, updated_at: nowIso })
+        .eq("user_id", userId);
 
       // Carrega jogos já existentes deste usuário (por steam_appid) para fazer upsert limpo sem duplicar
       const { data: existingRows } = await userClient
@@ -162,7 +215,6 @@ Deno.serve(async (req) => {
         }
       }
 
-      const nowIso = new Date().toISOString();
       const toInsert: Record<string, unknown>[] = [];
       const toUpdate: { id: string; patch: Record<string, unknown> }[] = [];
 
@@ -172,11 +224,15 @@ Deno.serve(async (req) => {
         if (!appIdStr || !name) continue;
 
         const playtimeSeconds = Math.max(0, Math.round((Number(g.playtime_forever) || 0) * 60));
+        const playtime2WeeksSeconds =
+          recentByAppId.get(appIdStr) ?? Math.max(0, Math.round((Number(g.playtime_2weeks) || 0) * 60));
+        const isRecent = recentByAppId.has(appIdStr) || playtime2WeeksSeconds > 0;
         const lastPlayedAt =
           Number(g.rtime_last_played) > 0
             ? new Date(Number(g.rtime_last_played) * 1000).toISOString()
             : null;
         const coverUrl = buildSteamCoverUrl(appIdStr);
+        const iconUrl = buildSteamIconUrl(appIdStr, String(g.img_icon_url || ""));
 
         const existing = existingByAppId.get(appIdStr);
         if (existing) {
@@ -185,7 +241,10 @@ Deno.serve(async (req) => {
             patch: {
               name,
               cover_url: coverUrl,
+              icon_url: iconUrl,
               playtime_seconds: Math.max(existing.playtime_seconds, playtimeSeconds),
+              playtime_2weeks_seconds: playtime2WeeksSeconds,
+              is_recent: isRecent,
               ...(lastPlayedAt ? { last_played_at: lastPlayedAt } : {}),
               updated_at: nowIso,
             },
@@ -196,7 +255,10 @@ Deno.serve(async (req) => {
             name,
             steam_appid: appIdStr,
             cover_url: coverUrl,
+            icon_url: iconUrl,
             playtime_seconds: playtimeSeconds,
+            playtime_2weeks_seconds: playtime2WeeksSeconds,
+            is_recent: isRecent,
             last_played_at: lastPlayedAt,
             updated_at: nowIso,
           });
@@ -302,30 +364,72 @@ Deno.serve(async (req) => {
       });
     }
 
-    // 4. Conquistas de um jogo específico
+    // 4. Conquistas e estatísticas sob demanda de um jogo específico (com persistência em public.game_achievements)
     if (action === "achievements") {
       const appId = String(payload?.appid || "").replace(/\D/g, "");
       if (!appId) {
         return jsonResponse({ error: "appid obrigatório" }, 400);
       }
 
-      const url = `https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?key=${encodeURIComponent(
+      const achUrl = `https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v0001/?key=${encodeURIComponent(
         steamApiKey
       )}&steamid=${encodeURIComponent(steamId64)}&appid=${encodeURIComponent(appId)}&l=brazilian`;
-      const res = await fetch(url);
-      const data = await res.json();
+      const statsUrl = `https://api.steampowered.com/ISteamUserStats/GetUserStatsForGame/v0002/?key=${encodeURIComponent(
+        steamApiKey
+      )}&steamid=${encodeURIComponent(steamId64)}&appid=${encodeURIComponent(appId)}`;
+
+      const [achRes, statsRes] = await Promise.all([fetch(achUrl), fetch(statsUrl).catch(() => null)]);
+      const data = await achRes.json().catch(() => ({}));
+      const statsData = statsRes ? await statsRes.json().catch(() => ({})) : {};
 
       if (!data?.playerstats?.success) {
         return jsonResponse({
           success: false,
-          error: data?.playerstats?.error || "Conquistas indisponíveis (verifique se o perfil Steam está público).",
+          error: data?.playerstats?.error || "Conquistas indisponíveis (verifique se 'Detalhes dos jogos' está público na Steam).",
         });
+      }
+
+      const list = Array.isArray(data.playerstats.achievements) ? data.playerstats.achievements : [];
+      const unlockedCount = list.filter((a: Record<string, unknown>) => Number(a.achieved) === 1).length;
+
+      // Persiste conquistas vinculadas ao user_id + game_id (se o jogo existir em public.games)
+      const { data: cloudGame } = await userClient
+        .from("games")
+        .select("id")
+        .eq("user_id", userId)
+        .eq("steam_appid", appId)
+        .maybeSingle();
+
+      if (cloudGame?.id && list.length > 0) {
+        const achRows = list
+          .map((a: Record<string, unknown>) => ({
+            user_id: userId,
+            game_id: cloudGame.id,
+            api_name: String(a.apiname || ""),
+            display_name: String(a.name || a.apiname || ""),
+            unlocked: Number(a.achieved) === 1,
+            unlock_time:
+              Number(a.unlocktime) > 0
+                ? new Date(Number(a.unlocktime) * 1000).toISOString()
+                : null,
+          }))
+          .filter((r: { api_name: string }) => r.api_name);
+
+        if (achRows.length > 0) {
+          await userClient
+            .from("game_achievements")
+            .upsert(achRows, { onConflict: "user_id,game_id,api_name" });
+        }
       }
 
       return jsonResponse({
         success: true,
+        appid: appId,
         gameName: data.playerstats.gameName || "",
-        achievements: data.playerstats.achievements || [],
+        total: list.length,
+        unlocked: unlockedCount,
+        achievements: list,
+        stats: Array.isArray(statsData?.playerstats?.stats) ? statsData.playerstats.stats : [],
       });
     }
 

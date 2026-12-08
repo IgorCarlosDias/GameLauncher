@@ -44,7 +44,6 @@ builder.Services.AddSingleton<SystemCommandDispatcher>();
 builder.Services.AddSingleton<DiscoveryService>();
 builder.Services.AddSingleton<PowerTimerService>();
 builder.Services.AddSingleton<GenreAndCoverService>();
-builder.Services.AddSingleton<AchievementsService>();
 builder.Services.AddSingleton<SaveBackupService>();
 builder.Services.AddSingleton<GameLibraryService>();
 builder.Services.AddSingleton<UpdateServices>();
@@ -342,30 +341,6 @@ app.MapPost("/saves/backup-all", async (DatabaseService db, SaveBackupService sa
     return Results.Ok(new { success = true, backedUp = done });
 });
 
-// ===== Conquistas =====
-app.MapGet("/games/{id:long}/achievements", async (long id, AchievementsService ach) =>
-    Results.Ok(await ach.GetGameAchievementsResponseAsync(id)));
-
-app.MapPost("/games/{id:long}/sync-achievements", async (long id, HttpRequest req, DatabaseService db, AchievementsService ach) =>
-{
-    var game = await db.GetGameByIdAsync(id);
-    if (game is null) return Results.NotFound(new { success = false, message = "Jogo não encontrado." });
-    var body = await ReadJsonBodyAsync(req);
-    return Results.Ok(await ach.SyncGameAchievementsAsync(game, GetString(body, "steamId")));
-});
-
-app.MapPost("/steam/sync-all-achievements", async (DatabaseService db, AchievementsService ach) =>
-{
-    var games = await db.GetAllGamesAsync();
-    int synced = 0;
-    foreach (var g in games.Where(x => !string.IsNullOrWhiteSpace(x.SteamId)))
-    {
-        await ach.SyncGameAchievementsAsync(g);
-        synced++;
-    }
-    return Results.Ok(new { success = true, synced });
-});
-
 // ===== Tempos de Jogo =====
 app.MapGet("/times", async (DatabaseService db) =>
 {
@@ -517,14 +492,6 @@ app.MapPost("/settings/test-steamgriddb", async (HttpRequest req, GenreAndCoverS
 {
     var body = await ReadJsonBodyAsync(req);
     return Results.Ok(await gc.TestSteamGridDbKeyAsync(GetString(body, "apiKey")));
-});
-
-app.MapGet("/settings/detect-steam", () => Results.Ok(AchievementsService.DetectLocalSteamUser()));
-
-app.MapPost("/settings/test-steam", async (HttpRequest req, AchievementsService ach) =>
-{
-    var body = await ReadJsonBodyAsync(req);
-    return Results.Ok(await ach.TestSteamApiKeyAsync(GetString(body, "apiKey"), GetString(body, "steamId")));
 });
 
 // ===== Sistema: Stats, Áudio, Tela, Volume, Mídia, Mouse, Teclado =====

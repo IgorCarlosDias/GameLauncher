@@ -91,18 +91,6 @@ export default function GameActionsSheet({
                 onClick={act(onSaves)}
               />
             )}
-            {(current.steamId || current.achievementsTotal > 0) && (
-              <Action
-                icon={Trophy}
-                label="Conquistas"
-                hint={
-                  current.achievementsTotal > 0
-                    ? `${current.achievementsUnlocked || 0} de ${current.achievementsTotal} desbloqueadas`
-                    : "Ver e sincronizar conquistas"
-                }
-                onClick={act(onAchievements)}
-              />
-            )}
             {running && (
               <>
                 <Action icon={XSquare} label="Fechar janela" hint="Envia Alt+F4" tone="danger" onClick={act(onSoftClose)} />

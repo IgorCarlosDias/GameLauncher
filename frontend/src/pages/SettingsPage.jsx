@@ -201,24 +201,6 @@ export default function SettingsPage({
     }
   }
 
-  async function syncAllAchievements() {
-    fireHaptic(30);
-    setSyncingAllAchievements(true);
-    try {
-      const res = await axios.post(`${api}/steam/sync-all-achievements`);
-      if (res.data?.success) {
-        showToast?.(res.data.message || "Conquistas sincronizadas com sucesso!", "success");
-        if (onReloadGames) onReloadGames();
-      } else {
-        showToast?.(res.data?.message || "Falha na sincronização", "error");
-      }
-    } catch (err) {
-      showToast?.(err.response?.data?.message || "Erro ao sincronizar conquistas", "error");
-    } finally {
-      setSyncingAllAchievements(false);
-    }
-  }
-
   async function handleSave(e) {
     if (e) e.preventDefault();
     fireHaptic(35);
@@ -720,39 +702,6 @@ export default function SettingsPage({
                           )}
                         </div>
                       )}
-                    </div>
-                  </div>
-
-                  <div className="settings-group">
-                    <span className="settings-group__label">Biblioteca & Conquistas</span>
-                    <div className="settings-list">
-                      <div className="settings-row settings-row--stack-mobile">
-                        <div className="settings-row__info">
-                          <span className="settings-row__title">
-                            Sincronização em massa de conquistas
-                          </span>
-                          <p className="settings-row__desc">
-                            Percorre todos os jogos vinculados à Steam e atualiza o banco local com seu progresso.
-                          </p>
-                        </div>
-                        <div className="settings-row__control">
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            onClick={syncAllAchievements}
-                            disabled={syncingAllAchievements}
-                          >
-                            {syncingAllAchievements ? (
-                              <Loader2 size={15} className="spin" />
-                            ) : (
-                              <Trophy size={15} />
-                            )}
-                            <span>
-                              {syncingAllAchievements ? "Sincronizando..." : "Sincronizar Tudo"}
-                            </span>
-                          </button>
-                        </div>
-                      </div>
                     </div>
                   </div>
                 </>

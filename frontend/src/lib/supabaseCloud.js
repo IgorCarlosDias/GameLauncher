@@ -422,8 +422,23 @@ export async function syncSteamProfile() {
   return callSteamProxy({ action: "profile" });
 }
 
-export async function syncSteamLibrary() {
-  return callSteamProxy({ action: "sync_library" });
+export async function syncSteamLibrary({ force = false } = {}) {
+  return callSteamProxy({ action: "sync_library", force });
+}
+
+export async function fetchCloudSteamGames() {
+  const client = getSupabaseClient();
+  if (!client) return [];
+  const session = await getCloudSession();
+  if (!session?.user?.id) return [];
+  const { data, error } = await client
+    .from("games")
+    .select("id, name, steam_appid, cover_url, icon_url, playtime_seconds, playtime_2weeks_seconds, is_recent, last_played_at")
+    .eq("user_id", session.user.id)
+    .neq("steam_appid", "")
+    .order("playtime_seconds", { ascending: false });
+  if (error || !Array.isArray(data)) return [];
+  return data;
 }
 
 export async function fetchSteamOwnedGames() {

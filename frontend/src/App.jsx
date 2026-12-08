@@ -34,7 +34,6 @@ import LibraryPage from "./pages/LibraryPage";
 import RemotePage from "./pages/RemotePage";
 import StatsPage from "./pages/StatsPage";
 import SettingsPage from "./pages/SettingsPage";
-import AchievementsModal from "./components/AchievementsModal";
 
 import { App as CapApp } from "@capacitor/app";
 import { StatusBar, Style as StatusBarStyle } from "@capacitor/status-bar";
@@ -213,9 +212,6 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
     onGamesChanged: library.load,
   });
 
-  // 10. Modal de Conquistas Steam
-  const [achievementsGame, setAchievementsGame] = useState(null);
-
   // 11. Eventos em tempo real de Backup Automático de Saves (Supabase Storage)
   const { subscribe: subscribeWs } = useWebSocket();
   const libraryRef = useRef(library);
@@ -258,13 +254,11 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
   }, []);
 
   // Integração nativa Android (Capacitor): barra de status escura e botão físico Voltar
-  const achievementsRef = useRef(achievementsGame);
   const pageRef = useRef(page);
 
   useEffect(() => {
-    achievementsRef.current = achievementsGame;
     pageRef.current = page;
-  }, [achievementsGame, page]);
+  }, [page]);
 
   useEffect(() => {
     if (!isNativeApp()) return undefined;
@@ -278,10 +272,6 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
 
     CapApp.addListener("backButton", () => {
       if (consumeTopEscapeHandler()) return;
-      if (achievementsRef.current) {
-        setAchievementsGame(null);
-        return;
-      }
       if (pageRef.current !== "library") {
         navigate("library");
         return;
@@ -454,10 +444,6 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
                   toast={toast}
                 />
               }
-              onOpenAchievements={(game) => {
-                haptic.tap();
-                setAchievementsGame(game);
-              }}
               onOpenStats={() => handleNavigate("stats")}
               onOpenSupabaseSettings={() => handleNavigate("settings", { tab: "account" })}
               onSoftClose={handleSoftCloseGame}
@@ -580,22 +566,6 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
         onSwitchHost={onSwitchHost}
         onLogout={onLogout}
       />
-
-      {/* Modal de Conquistas da Steam */}
-      {achievementsGame && (
-        <AchievementsModal
-          game={achievementsGame}
-          api={apiBase}
-          onClose={() => setAchievementsGame(null)}
-          onOpenSettings={(tab) => {
-            setAchievementsGame(null);
-            navigate("settings", { tab });
-          }}
-          onAchievementsUpdated={library.load}
-          showToast={toast.show}
-          triggerHaptic={haptic}
-        />
-      )}
     </div>
   );
 }
