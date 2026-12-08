@@ -122,6 +122,10 @@ public sealed class HostConfigModel
     [JsonPropertyName("githubRepo")]
     public string GithubRepo { get; set; } = HostConfigService.DefaultGithubRepo;
 
+    /// <summary>Feature flag de Cloud Saves (desativado por padrão; altere para true ao reativar no plano Pro).</summary>
+    [JsonPropertyName("enableCloudSaves")]
+    public bool EnableCloudSaves { get; set; } = false;
+
     [JsonPropertyName("legacyEnvMigrated")]
     public bool LegacyEnvMigrated { get; set; }
 }
@@ -140,6 +144,7 @@ public sealed class HostSettingsPatch
     public string? AllowedTailscaleIps { get; set; }
     public string? TailscaleMagicDnsHost { get; set; }
     public string? ExtraAllowedOrigins { get; set; }
+    public bool? EnableCloudSaves { get; set; }
 }
 
 /// <summary>
@@ -196,6 +201,7 @@ public sealed class HostConfigService
     public string TailscaleMagicDnsHost { get { lock (_lock) return FirstNonEmpty(Environment.GetEnvironmentVariable("TAILSCALE_MAGICDNS_HOST"), _model.TailscaleMagicDnsHost); } }
     public string ExtraAllowedOrigins { get { lock (_lock) return FirstNonEmpty(Environment.GetEnvironmentVariable("EXTRA_ALLOWED_ORIGINS"), _model.ExtraAllowedOrigins); } }
     public string GithubRepo { get { lock (_lock) return FirstNonEmpty(Environment.GetEnvironmentVariable("GITHUB_REPO"), _model.GithubRepo, DefaultGithubRepo); } }
+    public bool EnableCloudSaves { get { lock (_lock) return _model.EnableCloudSaves; } }
 
     public void ReloadFromDisk()
     {

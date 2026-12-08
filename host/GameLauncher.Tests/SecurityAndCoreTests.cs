@@ -377,4 +377,24 @@ public sealed class SecurityAndCoreTests
             try { Directory.Delete(tmpDir, true); } catch { }
         }
     }
+
+    [Fact]
+    public void CloudSavesFeatureFlag_DefaultsToDisabled_WhilePreservingQuotaLogic()
+    {
+        var tmpRoot = Path.Combine(Path.GetTempPath(), $"gl_ff_root_{Guid.NewGuid():N}");
+        var tmpData = Path.Combine(Path.GetTempPath(), $"gl_ff_data_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpRoot);
+        Directory.CreateDirectory(tmpData);
+        try
+        {
+            var cfg = new HostConfigService(new HostPaths(tmpRoot, tmpData));
+            Assert.False(cfg.EnableCloudSaves);
+            Assert.True(SaveBackupService.ValidateCloudQuota(1024, 0).Allowed);
+        }
+        finally
+        {
+            try { Directory.Delete(tmpRoot, true); } catch { }
+            try { Directory.Delete(tmpData, true); } catch { }
+        }
+    }
 }

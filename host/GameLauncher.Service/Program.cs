@@ -284,9 +284,14 @@ app.MapPost("/system/clear-active", async (HttpRequest req, GameLibraryService l
     return Results.Ok(new { success = true, activeGames = library.GetActiveGamesSnapshot() });
 });
 
-// ===== Saves =====
-app.MapGet("/saves/quota", async (SaveBackupService saveBackup) =>
+// ===== Saves (controlado pela feature flag EnableCloudSaves) =====
+static IResult CloudSavesDisabledResult() => Results.Json(
+    new { success = false, disabled = true, message = "Cloud Saves está temporariamente desativado nesta versão." },
+    statusCode: StatusCodes.Status503ServiceUnavailable);
+
+app.MapGet("/saves/quota", async (HostConfigService cfg, SaveBackupService saveBackup) =>
 {
+    if (!cfg.EnableCloudSaves) return CloudSavesDisabledResult();
     var q = await saveBackup.GetStorageQuotaSummaryAsync();
     return Results.Ok(new
     {
@@ -299,8 +304,9 @@ app.MapGet("/saves/quota", async (SaveBackupService saveBackup) =>
     });
 });
 
-app.MapGet("/games/{id:long}/saves", async (long id, DatabaseService db) =>
+app.MapGet("/games/{id:long}/saves", async (long id, HostConfigService cfg, DatabaseService db) =>
 {
+    if (!cfg.EnableCloudSaves) return CloudSavesDisabledResult();
     var game = await db.GetGameByIdAsync(id);
     if (game is null) return Results.NotFound(new { success = false, message = "Jogo não encontrado." });
     var backups = await db.GetSaveBackupsAsync(id);
@@ -314,8 +320,9 @@ app.MapGet("/games/{id:long}/saves", async (long id, DatabaseService db) =>
     });
 });
 
-app.MapPost("/games/{id:long}/saves/detect", async (long id, DatabaseService db) =>
+app.MapPost("/games/{id:long}/saves/detect", async (long id, HostConfigService cfg, DatabaseService db) =>
 {
+    if (!cfg.EnableCloudSaves) return CloudSavesDisabledResult();
     var game = await db.GetGameByIdAsync(id);
     if (game is null) return Results.NotFound(new { success = false, message = "Jogo não encontrado." });
     var detected = SaveBackupService.DetectSavePath(game);
