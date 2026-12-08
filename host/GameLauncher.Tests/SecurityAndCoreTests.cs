@@ -1,0 +1,220 @@
+using System.IO.Compression;
+using GameLauncher.Core.Models;
+using GameLauncher.Core.Security;
+using GameLauncher.Core.Services;
+using Xunit;
+
+namespace GameLauncher.Tests;
+
+public sealed class SecurityAndCoreTests
+{
+    [Fact]
+    public void SecurityGuard_CidrAndTailscale_WorkCorrectly()
+    {
+        Assert.True(SecurityGuard.IsIpInCidr("192.168.10.45", "192.168.10.10", "255.255.255.0"));
+        Assert.False(SecurityGuard.IsIpInCidr("192.168.11.45", "192.168.10.10", "255.255.255.0"));
+        Assert.True(SecurityGuard.IsIpInCidr("10.0.5.99", "10.0.1.1", "255.255.0.0"));
+
+        Assert.True(SecurityGuard.IsTailscaleIp("100.64.0.1"));
+        Assert.True(SecurityGuard.IsTailscaleIp("100.127.255.254"));
+        Assert.False(SecurityGuard.IsTailscaleIp("100.63.0.1"));
+        Assert.False(SecurityGuard.IsTailscaleIp("100.128.0.1"));
+
+        Assert.True(SecurityGuard.IsValidWolBroadcastIp("192.168.1.255"));
+        Assert.True(SecurityGuard.IsValidWolBroadcastIp("255.255.255.255"));
+        Assert.False(SecurityGuard.IsValidWolBroadcastIp("8.8.8.8"));
+        Assert.False(SecurityGuard.IsValidWolBroadcastIp("1.1.1.255"));
+    }
+
+    [Fact]
+    public void SecurityGuard_SelectiveBind_NeverUsesZeroZeroZeroZero()
+    {
+        var mockIfaces = new List<NetworkInterfaceEntry>
+        {
+            new("Ethernet", "192.168.50.10", "255.255.255.0", "AA:BB:CC:DD:EE:01", false),
+            new("Tailscale", "100.80.10.5", "255.255.255.255", "AA:BB:CC:DD:EE:02", true),
+            new("WAN", "203.0.113.5", "255.255.255.0", "AA:BB:CC:DD:EE:03", false)
+        };
+
+        var binds = SecurityGuard.GetSelectiveBindAddresses("192.168.50.10", mockIfaces);
+        Assert.Contains("127.0.0.1", binds);
+        Assert.Contains("192.168.50.10", binds);
+        Assert.Contains("100.80.10.5", binds);
+        Assert.DoesNotContain("0.0.0.0", binds);
+        Assert.DoesNotContain("203.0.113.5", binds);
+    }
+
+    [Fact]
+    public void SecurityGuard_ExactOriginAllowlist_BlocksLookalikes()
+    {
+        var opts = new SecurityOptions(
+            NetworkInterfaces: new[] { new NetworkInterfaceEntry("Ethernet", "192.168.50.10", "255.255.255.0", "AA:BB:CC:DD:EE:01", false) },
+            FrontendPort: "8060",
+            ApiPort: "3060");
+
+        Assert.True(SecurityGuard.IsAllowedOrigin("http://localhost:8060", "192.168.50.10", opts));
+        Assert.True(SecurityGuard.IsAllowedOrigin("capacitor://localhost", "192.168.50.10", opts));
+        Assert.True(SecurityGuard.IsAllowedOrigin("http://192.168.50.10:8060", "192.168.50.10", opts));
+        Assert.False(SecurityGuard.IsAllowedOrigin("http://localhost.evil.com:8060", "192.168.50.10", opts));
+        Assert.False(SecurityGuard.IsAllowedOrigin("https://attacker.ts.net", "192.168.50.10", opts));
+    }
+
+    [Fact]
+    public void SecurityGuard_TokenComparisonIsFailClosed_AndRateLimiterTriggers()
+    {
+        Assert.False(SecurityGuard.VerifyTokenTimingSafe("", ""));
+        Assert.False(SecurityGuard.VerifyTokenTimingSafe("abc", ""));
+        Assert.False(SecurityGuard.VerifyTokenTimingSafe("", "abc"));
+        Assert.True(SecurityGuard.VerifyTokenTimingSafe("gl_sec_12345", "gl_sec_12345"));
+        Assert.False(SecurityGuard.VerifyTokenTimingSafe("gl_sec_12345", "gl_sec_12346"));
+
+        Assert.True(SecurityGuard.IsAllowedSupabaseUrl("https://abc.supabase.co"));
+        Assert.False(SecurityGuard.IsAllowedSupabaseUrl("http://abc.supabase.co"));
+        Assert.False(SecurityGuard.IsAllowedSupabaseUrl("https://evil.example.com"));
+
+        var tracker = new AuthFailureTracker();
+        for (int i = 0; i < 10; i++) tracker.RecordFailure("192.168.50.99");
+        var penalty = tracker.GetPenalty("192.168.50.99");
+        Assert.True(penalty.Blocked);
+        Assert.True(penalty.RetryAfterSec >= 55);
+        tracker.Clear("192.168.50.99");
+        Assert.False(tracker.GetPenalty("192.168.50.99").Blocked);
+    }
+
+    [Fact]
+    public void SecretStore_DpapiRoundtrip_WorksOnWindows()
+    {
+        var original = "gl_hst_super_secret_test_value";
+        var protectedVal = SecretStore.Protect(original);
+        Assert.StartsWith(SecretStore.DpapiPrefix, protectedVal);
+        Assert.NotEqual(original, protectedVal);
+        Assert.Equal(original, SecretStore.Unprotect(protectedVal));
+    }
+
+    [Fact]
+    public void HostPairing_SeparatesHostSecretFromRevocableDeviceTokens()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), $"gl_pair_test_{Guid.NewGuid():N}.json");
+        try
+        {
+            using var mgr = new HostPairingService(
+                tempFile,
+                () => (EnvConfigService.DefaultSupabaseUrl, EnvConfigService.DefaultSupabaseAnonKey),
+                () => new HostSnapshot("192.168.50.10", "", 3060, "AA:BB:CC:DD:EE:01", "192.168.50.255", "1.31.0"));
+
+            // host_secret NUNCA autentica como device_token
+            var hostSecret = mgr.GetHostSecret();
+            Assert.False(mgr.VerifyDeviceToken(hostSecret));
+
+            var issued = mgr.IssueLocalDeviceToken("Pixel Test");
+            Assert.True(mgr.VerifyDeviceToken(issued.Token));
+            Assert.Single(mgr.ListDevices());
+
+            // Revogar dispositivo invalida imediatamente
+            var (ok, removed) = mgr.RevokeDevice(issued.Id);
+            Assert.True(ok);
+            Assert.Equal(1, removed);
+            Assert.False(mgr.VerifyDeviceToken(issued.Token));
+
+            // Unlink rotaciona hostSecret e limpa dispositivos
+            var issued2 = mgr.IssueLocalDeviceToken("Tablet Test");
+            Assert.True(mgr.VerifyDeviceToken(issued2.Token));
+            mgr.UnlinkHost();
+            Assert.NotEqual(hostSecret, mgr.GetHostSecret());
+            Assert.False(mgr.VerifyDeviceToken(issued2.Token));
+        }
+        finally
+        {
+            try { File.Delete(tempFile); } catch { }
+        }
+    }
+
+    [Fact]
+    public void WolService_MagicPacketAndPhysicalNicSelection()
+    {
+        Assert.Equal("AA:BB:CC:DD:EE:FF", WolService.NormalizeMacAddress("aa-bb-cc-dd-ee-ff"));
+        Assert.Equal("", WolService.NormalizeMacAddress("00:00:00:00:00:00"));
+        Assert.Equal("192.168.10.255", WolService.ComputeSubnetBroadcast("192.168.10.50", "255.255.255.0"));
+
+        var packet = WolService.CreateMagicPacket("AA:BB:CC:DD:EE:FF");
+        Assert.Equal(102, packet.Length);
+        for (int i = 0; i < 6; i++) Assert.Equal(0xFF, packet[i]);
+        Assert.Equal(0xAA, packet[6]);
+        Assert.Equal(0xFF, packet[101]);
+
+        var ifaces = new List<NetworkInterfaceEntry>
+        {
+            new("vEthernet (WSL)", "172.24.0.1", "255.255.240.0", "00:15:5D:01:02:03", false),
+            new("Tailscale", "100.80.1.2", "255.255.255.255", "11:22:33:44:55:66", true),
+            new("Ethernet", "192.168.20.15", "255.255.255.0", "AA:11:BB:22:CC:33", false)
+        };
+        var target = WolService.DetectTarget(ifaces, "192.168.20.15");
+        Assert.Equal("AA:11:BB:22:CC:33", target.Mac);
+        Assert.Equal("192.168.20.255", target.BroadcastIp);
+        Assert.Equal("Ethernet", target.InterfaceName);
+    }
+
+    [Fact]
+    public void FileTransferService_BlocksExecutablesAndSanitizesNames()
+    {
+        Assert.True(FileTransferService.IsBlockedUploadExtension("malware.exe"));
+        Assert.True(FileTransferService.IsBlockedUploadExtension("script.PS1"));
+        Assert.True(FileTransferService.IsBlockedUploadExtension("evil.lnk"));
+        Assert.False(FileTransferService.IsBlockedUploadExtension("screenshot.png"));
+        Assert.False(FileTransferService.IsBlockedUploadExtension("manual.pdf"));
+
+        Assert.Equal("secret.txt", FileTransferService.SanitizeUploadFilename("../../windows/secret.txt"));
+        Assert.Equal("_CON.txt", FileTransferService.SanitizeUploadFilename("CON.txt"));
+    }
+
+    [Fact]
+    public void SaveBackupService_BlocksSystemPathsAndZipSlip()
+    {
+        Assert.False(SaveBackupService.ValidateSavePath(@"C:\").Valid);
+        Assert.False(SaveBackupService.ValidateSavePath(@"C:\Windows").Valid);
+        Assert.False(SaveBackupService.ValidateSavePath(@"C:\Windows\System32").Valid);
+        Assert.False(SaveBackupService.ValidateSavePath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)).Valid);
+        Assert.True(SaveBackupService.ValidateSavePath(Path.Combine(Path.GetTempPath(), "MyGameSaves", "Slot1")).Valid);
+
+        // Teste de proteção contra Zip-Slip
+        var tmpDir = Path.Combine(Path.GetTempPath(), $"gl_zip_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            var evilZip = Path.Combine(tmpDir, "evil.zip");
+            using (var fs = File.Create(evilZip))
+            using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("../../escaped.txt");
+                using var sw = new StreamWriter(entry.Open());
+                sw.Write("malicious");
+            }
+            var extractTarget = Path.Combine(tmpDir, "out");
+            Assert.Throws<InvalidDataException>(() => SaveBackupService.ExtractZipSafe(evilZip, extractTarget));
+        }
+        finally
+        {
+            try { Directory.Delete(tmpDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void ParsersAndSemver_WorkAccurately()
+    {
+        Assert.Equal("1h 30m", GameLibraryService.FormatDurationText(5400));
+        Assert.Equal(5400, GameLibraryService.ParseHumanDuration("1h 30m"));
+        Assert.True(UpdateServices.IsNewerVersion("1.32.0", "1.31.0"));
+        Assert.False(UpdateServices.IsNewerVersion("1.31.0", "1.31.0"));
+
+        var ini = "[ACH_BOSS]\nAchieved=1\nUnlockTime=1700000000\n";
+        var parsedIni = AchievementsService.ParseEmulatorIni(ini);
+        Assert.True(parsedIni.ContainsKey("ACH_BOSS"));
+        Assert.Equal(1, parsedIni["ACH_BOSS"].Achieved);
+
+        var timerBad = PowerTimerService.ResolveSleepTimerSeconds(delaySeconds: 2);
+        Assert.False(timerBad.Valid);
+        var timerOk = PowerTimerService.ResolveSleepTimerSeconds(delayMinutes: 15);
+        Assert.True(timerOk.Valid);
+        Assert.Equal(900, timerOk.Seconds);
+    }
+}

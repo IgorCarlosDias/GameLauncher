@@ -1,0 +1,390 @@
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace GameLauncher.Core.Services;
+
+public sealed record DesktopUpdateInfo(
+    string CurrentVersion,
+    string LatestVersion,
+    bool UpdateAvailable,
+    string ReleaseTitle,
+    string ReleaseNotes,
+    string ReleaseUrl,
+    string AssetName,
+    string DownloadUrl,
+    string? Sha256Url,
+    long SizeBytes
+);
+
+/// <summary>
+/// Auto-update via GitHub Releases (HTTPS + verificação obrigatória de SHA-256)
+/// tanto para o APK Android (/system/app-update/*) quanto para o instalador Windows (.exe).
+/// </summary>
+public sealed partial class UpdateServices
+{
+    private readonly EnvConfigService _config;
+    private readonly HttpClient _http;
+    private DateTime _cacheExpiresUtc = DateTime.MinValue;
+    private JsonDocument? _cachedLatestRelease;
+    private readonly object _cacheLock = new();
+
+    [GeneratedRegex(@"^v?(\d+)\.(\d+)\.(\d+)$", RegexOptions.Compiled)]
+    private static partial Regex SemverRegex();
+
+    [GeneratedRegex(@"^GameLauncher-v(\d+\.\d+\.\d+)-android\.apk$", RegexOptions.Compiled)]
+    private static partial Regex ApkFilenameRegex();
+
+    [GeneratedRegex(@"\b([a-fA-F0-9]{64})\b", RegexOptions.Compiled)]
+    private static partial Regex Sha256Regex();
+
+    public UpdateServices(EnvConfigService config, HttpClient? httpClient = null)
+    {
+        _config = config;
+        _http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        if (!_http.DefaultRequestHeaders.UserAgent.Any())
+            _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("GameLauncher-Updater", "2.0"));
+    }
+
+    public static string? NormalizeVersion(string? raw)
+    {
+        var m = SemverRegex().Match((raw ?? string.Empty).Trim());
+        if (!m.Success) return null;
+        return $"{int.Parse(m.Groups[1].Value)}.{int.Parse(m.Groups[2].Value)}.{int.Parse(m.Groups[3].Value)}";
+    }
+
+    public static int VersionToCode(string? raw)
+    {
+        var norm = NormalizeVersion(raw);
+        if (norm is null) return 0;
+        var p = norm.Split('.').Select(int.Parse).ToArray();
+        return p[0] * 10000 + p[1] * 100 + p[2];
+    }
+
+    public static int CompareSemver(string? a, string? b)
+    {
+        var na = NormalizeVersion(a);
+        var nb = NormalizeVersion(b);
+        if (na is null && nb is null) return 0;
+        if (na is null) return -1;
+        if (nb is null) return 1;
+        var pa = na.Split('.').Select(int.Parse).ToArray();
+        var pb = nb.Split('.').Select(int.Parse).ToArray();
+        for (int i = 0; i < 3; i++)
+            if (pa[i] != pb[i]) return pa[i].CompareTo(pb[i]);
+        return 0;
+    }
+
+    public static bool IsNewerVersion(string? latest, string? current)
+    {
+        var nl = NormalizeVersion(latest);
+        var nc = NormalizeVersion(current);
+        if (nl is null) return false;
+        if (nc is null) return true;
+        return CompareSemver(nl, nc) > 0;
+    }
+
+    public static string? ParseSha256Content(string? content)
+    {
+        var m = Sha256Regex().Match(content ?? string.Empty);
+        return m.Success ? m.Groups[1].Value.ToLowerInvariant() : null;
+    }
+
+    public static string? ParseApkFilename(string? fileName)
+    {
+        var baseName = Path.GetFileName((fileName ?? string.Empty).Trim());
+        var m = ApkFilenameRegex().Match(baseName);
+        return m.Success ? NormalizeVersion(m.Groups[1].Value) : null;
+    }
+
+    public static string? ResolveSafeFileInDir(string baseDir, string fileName)
+    {
+        var fullBase = Path.GetFullPath(baseDir);
+        var safeName = Path.GetFileName(fileName ?? string.Empty);
+        if (string.IsNullOrEmpty(safeName) || safeName != fileName) return null;
+        var candidate = Path.GetFullPath(Path.Combine(fullBase, safeName));
+        var prefix = fullBase.EndsWith(Path.DirectorySeparatorChar) ? fullBase : fullBase + Path.DirectorySeparatorChar;
+        return candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? candidate : null;
+    }
+
+    public static async Task<string> ComputeFileSha256Async(string filePath)
+    {
+        await using var fs = File.OpenRead(filePath);
+        var hash = await SHA256.HashDataAsync(fs);
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    public async Task<JsonElement?> FetchLatestGithubReleaseAsync(bool force = false)
+    {
+        lock (_cacheLock)
+        {
+            if (!force && _cachedLatestRelease is not null && DateTime.UtcNow < _cacheExpiresUtc)
+                return _cachedLatestRelease.RootElement.Clone();
+        }
+
+        try
+        {
+            var repo = _config.GithubRepo;
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repo}/releases/latest");
+            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+            var ghToken = Environment.GetEnvironmentVariable("GITHUB_TOKEN") ?? Environment.GetEnvironmentVariable("GH_TOKEN");
+            if (!string.IsNullOrWhiteSpace(ghToken))
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ghToken.Trim());
+
+            using var resp = await _http.SendAsync(req);
+            if (!resp.IsSuccessStatusCode) return null;
+
+            var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            lock (_cacheLock)
+            {
+                _cachedLatestRelease?.Dispose();
+                _cachedLatestRelease = doc;
+                _cacheExpiresUtc = DateTime.UtcNow.AddMinutes(10);
+                return doc.RootElement.Clone();
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public async Task<object> CheckApkUpdateAsync(string? currentVersion = null, bool force = false)
+    {
+        var normCurrent = NormalizeVersion(currentVersion) ?? string.Empty;
+        var distDir = Path.Combine(_config.Paths.RootDir, "dist-release");
+
+        string? localVersion = null, localFile = null, localPath = null, localSha = null;
+        long localSize = 0;
+
+        if (Directory.Exists(distDir))
+        {
+            foreach (var f in Directory.EnumerateFiles(distDir, "GameLauncher-v*-android.apk"))
+            {
+                var v = ParseApkFilename(f);
+                if (v is null) continue;
+                var fi = new FileInfo(f);
+                if (fi.Length <= 0) continue;
+                if (localVersion is null || CompareSemver(v, localVersion) > 0)
+                {
+                    localVersion = v;
+                    localFile = fi.Name;
+                    localPath = fi.FullName;
+                    localSize = fi.Length;
+                    var shaPath = fi.FullName + ".sha256";
+                    localSha = File.Exists(shaPath) ? ParseSha256Content(await File.ReadAllTextAsync(shaPath)) : null;
+                }
+            }
+        }
+
+        var gh = await FetchLatestGithubReleaseAsync(force);
+        string? ghVersion = null, ghFile = null, ghUrl = null, ghShaUrl = null, ghTitle = null, ghNotes = null, ghHtml = null, ghPub = null;
+        long ghSize = 0;
+
+        if (gh.HasValue)
+        {
+            var r = gh.Value;
+            ghVersion = NormalizeVersion(r.TryGetProperty("tag_name", out var t) ? t.GetString() : null);
+            ghTitle = r.TryGetProperty("name", out var n) ? n.GetString() : null;
+            ghNotes = r.TryGetProperty("body", out var b) ? b.GetString() : null;
+            ghHtml = r.TryGetProperty("html_url", out var u) ? u.GetString() : null;
+            ghPub = r.TryGetProperty("published_at", out var p) ? p.GetString() : null;
+
+            if (r.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var a in assets.EnumerateArray())
+                {
+                    var name = a.TryGetProperty("name", out var an) ? an.GetString() ?? "" : "";
+                    var dl = a.TryGetProperty("browser_download_url", out var ad) ? ad.GetString() ?? "" : "";
+                    if (ParseApkFilename(name) is not null)
+                    {
+                        ghFile = name;
+                        ghUrl = dl;
+                        ghSize = a.TryGetProperty("size", out var asz) ? asz.GetInt64() : 0;
+                    }
+                    else if (name.EndsWith("-android.apk.sha256", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ghShaUrl = dl;
+                    }
+                }
+            }
+        }
+
+        string? bestVersion = localVersion;
+        if (ghVersion is not null && (bestVersion is null || CompareSemver(ghVersion, bestVersion) > 0))
+            bestVersion = ghVersion;
+
+        if (bestVersion is null)
+        {
+            return new
+            {
+                success = true,
+                currentVersion = normCurrent,
+                latestVersion = string.IsNullOrEmpty(normCurrent) ? null : normCurrent,
+                versionCode = VersionToCode(normCurrent),
+                updateAvailable = false,
+                source = "none",
+                checkedAt = DateTime.UtcNow.ToString("O")
+            };
+        }
+
+        bool useLocal = localVersion == bestVersion && localPath is not null && File.Exists(localPath);
+        var fileName = useLocal ? localFile! : (ghFile ?? $"GameLauncher-v{bestVersion}-android.apk");
+        var sha = useLocal ? (localSha ?? await ComputeFileSha256Async(localPath!)) : null;
+
+        if (sha is null && !string.IsNullOrEmpty(ghShaUrl) && ghShaUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            try { sha = ParseSha256Content(await _http.GetStringAsync(ghShaUrl)); } catch { }
+        }
+
+        return new
+        {
+            success = true,
+            currentVersion = normCurrent,
+            latestVersion = bestVersion,
+            versionCode = VersionToCode(bestVersion),
+            updateAvailable = IsNewerVersion(bestVersion, normCurrent),
+            source = useLocal ? (ghVersion == bestVersion ? "local+github" : "local") : "github",
+            localCached = useLocal,
+            fileName,
+            sizeBytes = useLocal ? localSize : ghSize,
+            sha256 = sha,
+            publishedAt = ghPub,
+            releaseTitle = ghTitle ?? $"GameLauncher v{bestVersion}",
+            releaseNotes = ghNotes ?? string.Empty,
+            releaseUrl = ghHtml ?? string.Empty,
+            githubDownloadUrl = ghUrl ?? $"https://github.com/{_config.GithubRepo}/releases/download/v{bestVersion}/{fileName}",
+            downloadPath = $"/system/app-update/download?version={Uri.EscapeDataString(bestVersion)}",
+            checkedAt = DateTime.UtcNow.ToString("O")
+        };
+    }
+
+    public async Task<(string FilePath, string FileName, string Sha256, long SizeBytes)?> ResolveApkDownloadAsync(string? requestedVersion)
+    {
+        var distDir = Path.Combine(_config.Paths.RootDir, "dist-release");
+        var targetVer = NormalizeVersion(requestedVersion);
+        if (targetVer is null)
+        {
+            var gh = await FetchLatestGithubReleaseAsync(false);
+            if (gh.HasValue && gh.Value.TryGetProperty("tag_name", out var t))
+                targetVer = NormalizeVersion(t.GetString());
+        }
+        if (targetVer is null) return null;
+
+        var fileName = $"GameLauncher-v{targetVer}-android.apk";
+        var localPath = ResolveSafeFileInDir(distDir, fileName);
+        if (localPath is null) return null;
+
+        if (!File.Exists(localPath))
+        {
+            Directory.CreateDirectory(distDir);
+            var url = $"https://github.com/{_config.GithubRepo}/releases/download/v{targetVer}/{fileName}";
+            using var resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            if (!resp.IsSuccessStatusCode) return null;
+            var tmp = localPath + ".tmp";
+            await using (var outStream = File.Create(tmp))
+                await resp.Content.CopyToAsync(outStream);
+            File.Move(tmp, localPath, overwrite: true);
+        }
+
+        var fi = new FileInfo(localPath);
+        var sha = await ComputeFileSha256Async(localPath);
+        return (localPath, fileName, sha, fi.Length);
+    }
+
+    public async Task<DesktopUpdateInfo?> CheckDesktopUpdateAsync(string currentVersion, bool force = false)
+    {
+        var gh = await FetchLatestGithubReleaseAsync(force);
+        if (!gh.HasValue) return null;
+
+        var r = gh.Value;
+        var latest = NormalizeVersion(r.TryGetProperty("tag_name", out var t) ? t.GetString() : null);
+        if (latest is null) return null;
+
+        string? setupName = null, setupUrl = null, shaUrl = null;
+        long size = 0;
+
+        if (r.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var a in assets.EnumerateArray())
+            {
+                var name = a.TryGetProperty("name", out var an) ? an.GetString() ?? "" : "";
+                var dl = a.TryGetProperty("browser_download_url", out var ad) ? ad.GetString() ?? "" : "";
+                if (name.StartsWith("GameLauncher-Setup", StringComparison.OrdinalIgnoreCase) &&
+                    name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+                    dl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+                {
+                    setupName = name;
+                    setupUrl = dl;
+                    size = a.TryGetProperty("size", out var s) ? s.GetInt64() : 0;
+                }
+                else if (name.StartsWith("GameLauncher-Setup", StringComparison.OrdinalIgnoreCase) &&
+                         name.EndsWith(".exe.sha256", StringComparison.OrdinalIgnoreCase) &&
+                         dl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+                {
+                    shaUrl = dl;
+                }
+            }
+        }
+
+        if (setupName is null || setupUrl is null) return null;
+
+        return new DesktopUpdateInfo(
+            NormalizeVersion(currentVersion) ?? currentVersion,
+            latest,
+            IsNewerVersion(latest, currentVersion),
+            r.TryGetProperty("name", out var nm) ? nm.GetString() ?? $"GameLauncher v{latest}" : $"GameLauncher v{latest}",
+            r.TryGetProperty("body", out var bd) ? bd.GetString() ?? string.Empty : string.Empty,
+            r.TryGetProperty("html_url", out var hu) ? hu.GetString() ?? string.Empty : string.Empty,
+            setupName,
+            setupUrl,
+            shaUrl,
+            size);
+    }
+
+    public async Task<string> DownloadAndVerifyDesktopInstallerAsync(DesktopUpdateInfo info, IProgress<int>? progress = null, CancellationToken ct = default)
+    {
+        if (!info.DownloadUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("URL de atualização fora do domínio oficial GitHub HTTPS.");
+
+        Directory.CreateDirectory(_config.Paths.TempUpdatesDir);
+        var outPath = Path.Combine(_config.Paths.TempUpdatesDir, Path.GetFileName(info.AssetName));
+        var tmpPath = outPath + ".downloading";
+
+        using (var resp = await _http.GetAsync(info.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct))
+        {
+            resp.EnsureSuccessStatusCode();
+            var total = resp.Content.Headers.ContentLength ?? info.SizeBytes;
+            await using var src = await resp.Content.ReadAsStreamAsync(ct);
+            await using var dst = File.Create(tmpPath);
+            var buf = new byte[65536];
+            long readTotal = 0;
+            int read;
+            while ((read = await src.ReadAsync(buf, ct)) > 0)
+            {
+                await dst.WriteAsync(buf.AsMemory(0, read), ct);
+                readTotal += read;
+                if (total > 0) progress?.Report((int)Math.Min(100, readTotal * 100 / total));
+            }
+        }
+
+        if (!string.IsNullOrEmpty(info.Sha256Url))
+        {
+            var shaText = await _http.GetStringAsync(info.Sha256Url, ct);
+            var expected = ParseSha256Content(shaText);
+            if (!string.IsNullOrEmpty(expected))
+            {
+                var actual = await ComputeFileSha256Async(tmpPath);
+                if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                {
+                    try { File.Delete(tmpPath); } catch { }
+                    throw new InvalidOperationException("Verificação de integridade SHA-256 falhou! Download descartado.");
+                }
+            }
+        }
+
+        File.Move(tmpPath, outPath, overwrite: true);
+        return outPath;
+    }
+}

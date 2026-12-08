@@ -1,0 +1,569 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using GameLauncher.Core.Models;
+using GameLauncher.Core.Security;
+
+namespace GameLauncher.Core.Services;
+
+/// <summary>
+/// Gerencia identidade do host (host_secret protegido via Windows DPAPI), pareamento de 6 dígitos
+/// com Supabase Edge Function `host-pairing`, tokens revogáveis por dispositivo (SHA-256) e heartbeat periódico.
+/// </summary>
+public sealed class HostPairingService : IDisposable
+{
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
+
+    private sealed class ActivePairingSession
+    {
+        public string Code { get; init; } = string.Empty;
+        public string PollToken { get; init; } = string.Empty;
+        public string PendingDeviceToken { get; init; } = string.Empty;
+        public string PendingDeviceName { get; init; } = "Dispositivo Android";
+        public string ExpiresAt { get; init; } = string.Empty;
+    }
+
+    private readonly object _lock = new();
+    private readonly string _identityFilePath;
+    private readonly Func<(string SupabaseUrl, string SupabaseKey)> _configProvider;
+    private readonly Func<HostSnapshot> _snapshotProvider;
+    private readonly HttpClient _http;
+    private readonly Action<string>? _log;
+
+    private HostIdentity _identity;
+    private ActivePairingSession? _activePairing;
+    private Timer? _pollTimer;
+    private Timer? _heartbeatTimer;
+    private string? _lastHeartbeatAt;
+    private string _lastHeartbeatError = string.Empty;
+
+    public HostPairingService(
+        string identityFilePath,
+        Func<(string SupabaseUrl, string SupabaseKey)> configProvider,
+        Func<HostSnapshot> snapshotProvider,
+        HttpClient? httpClient = null,
+        Action<string>? log = null)
+    {
+        _identityFilePath = identityFilePath;
+        _configProvider = configProvider;
+        _snapshotProvider = snapshotProvider;
+        _http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        _log = log;
+        _identity = LoadIdentity(_identityFilePath);
+    }
+
+    public static string HashToken(string? token)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(token ?? string.Empty));
+        return Convert.ToHexString(bytes).ToLowerInvariant();
+    }
+
+    public static string GenerateHostSecret()
+        => "gl_hst_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+
+    public static string GenerateDeviceToken()
+        => "gl_dev_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+
+    public static string FormatPairingCode(string? code)
+    {
+        var digits = new string((code ?? string.Empty).Where(char.IsDigit).ToArray());
+        return digits.Length == 6 ? $"{digits[..3]}-{digits[3..]}" : digits;
+    }
+
+    public static string DetectTailscaleIp()
+    {
+        var iface = SecurityGuard.GetActiveIpv4Interfaces().FirstOrDefault(i => i.IsTailscale);
+        return iface?.Address ?? string.Empty;
+    }
+
+    public static HostIdentity LoadIdentity(string filePath)
+    {
+        try
+        {
+            if (File.Exists(filePath))
+            {
+                var raw = File.ReadAllText(filePath, Encoding.UTF8);
+                var parsed = JsonSerializer.Deserialize<HostIdentity>(raw, JsonOpts);
+                if (parsed is not null)
+                {
+                    var rawSecret = !string.IsNullOrEmpty(parsed.HostSecret)
+                        ? parsed.HostSecret
+                        : parsed.LegacyLocalSecret ?? string.Empty;
+
+                    var plainSecret = SecretStore.Unprotect(rawSecret);
+                    if (string.IsNullOrWhiteSpace(plainSecret))
+                        plainSecret = GenerateHostSecret();
+
+                    var loaded = new HostIdentity
+                    {
+                        HostId = parsed.HostId ?? string.Empty,
+                        UserId = parsed.UserId ?? string.Empty,
+                        Hostname = string.IsNullOrWhiteSpace(parsed.Hostname) ? Environment.MachineName : parsed.Hostname,
+                        HostSecret = plainSecret,
+                        PairedAt = parsed.PairedAt ?? string.Empty,
+                        PairedDevices = NormalizeDevices(parsed.PairedDevices)
+                    };
+
+                    if (string.IsNullOrEmpty(parsed.HostSecret) || !string.IsNullOrEmpty(parsed.LegacyLocalSecret))
+                        SaveIdentity(loaded, filePath);
+
+                    return loaded;
+                }
+            }
+        }
+        catch
+        {
+            // Recria abaixo se corrompido
+        }
+
+        var fresh = new HostIdentity
+        {
+            Hostname = Environment.MachineName,
+            HostSecret = GenerateHostSecret(),
+            PairedDevices = new List<PairedDevice>()
+        };
+        SaveIdentity(fresh, filePath);
+        return fresh;
+    }
+
+    public static HostIdentity SaveIdentity(HostIdentity identity, string filePath)
+    {
+        var plainSecret = string.IsNullOrWhiteSpace(identity.HostSecret)
+            ? GenerateHostSecret()
+            : identity.HostSecret;
+
+        var normalized = new HostIdentity
+        {
+            HostId = identity.HostId ?? string.Empty,
+            UserId = identity.UserId ?? string.Empty,
+            Hostname = string.IsNullOrWhiteSpace(identity.Hostname) ? Environment.MachineName : identity.Hostname,
+            HostSecret = plainSecret,
+            PairedAt = identity.PairedAt ?? string.Empty,
+            PairedDevices = NormalizeDevices(identity.PairedDevices)
+        };
+
+        var toDisk = new HostIdentity
+        {
+            HostId = normalized.HostId,
+            UserId = normalized.UserId,
+            Hostname = normalized.Hostname,
+            HostSecret = SecretStore.Protect(normalized.HostSecret),
+            PairedAt = normalized.PairedAt,
+            PairedDevices = normalized.PairedDevices
+        };
+
+        var dir = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        File.WriteAllText(filePath, JsonSerializer.Serialize(toDisk, JsonOpts), new UTF8Encoding(false));
+        return normalized;
+    }
+
+    private static List<PairedDevice> NormalizeDevices(List<PairedDevice>? raw)
+    {
+        if (raw is null) return new List<PairedDevice>();
+        return raw
+            .Where(d => d is not null && !string.IsNullOrWhiteSpace(d.TokenHash) && d.TokenHash.Length == 64)
+            .Select(d => new PairedDevice
+            {
+                Id = string.IsNullOrWhiteSpace(d.Id) ? Guid.NewGuid().ToString() : d.Id,
+                Name = Truncate(string.IsNullOrWhiteSpace(d.Name) ? "Dispositivo Android" : d.Name, 80),
+                TokenHash = d.TokenHash,
+                CreatedAt = string.IsNullOrWhiteSpace(d.CreatedAt) ? DateTime.UtcNow.ToString("O") : d.CreatedAt,
+                LastUsedAt = d.LastUsedAt ?? string.Empty
+            })
+            .ToList();
+    }
+
+    public string GetHostSecret()
+    {
+        lock (_lock) return _identity.HostSecret;
+    }
+
+    public bool VerifyDeviceToken(string? candidateToken)
+    {
+        if (string.IsNullOrWhiteSpace(candidateToken)) return false;
+        var candidateHashBytes = Convert.FromHexString(HashToken(candidateToken.Trim()));
+
+        lock (_lock)
+        {
+            foreach (var dev in _identity.PairedDevices)
+            {
+                if (dev.TokenHash.Length != 64) continue;
+                try
+                {
+                    var storedBytes = Convert.FromHexString(dev.TokenHash);
+                    if (storedBytes.Length == candidateHashBytes.Length &&
+                        CryptographicOperations.FixedTimeEquals(candidateHashBytes, storedBytes))
+                    {
+                        dev.LastUsedAt = DateTime.UtcNow.ToString("O");
+                        return true;
+                    }
+                }
+                catch
+                {
+                    // Ignora hash malformado
+                }
+            }
+        }
+        return false;
+    }
+
+    public (string Id, string Name, string Token, string CreatedAt) IssueLocalDeviceToken(string name = "Dispositivo Local")
+    {
+        var token = GenerateDeviceToken();
+        var entry = new PairedDevice
+        {
+            Id = Guid.NewGuid().ToString(),
+            Name = Truncate(string.IsNullOrWhiteSpace(name) ? "Dispositivo Local" : name, 80),
+            TokenHash = HashToken(token),
+            CreatedAt = DateTime.UtcNow.ToString("O"),
+            LastUsedAt = string.Empty
+        };
+
+        lock (_lock)
+        {
+            _identity.PairedDevices.Add(entry);
+            _identity = SaveIdentity(_identity, _identityFilePath);
+        }
+
+        return (entry.Id, entry.Name, token, entry.CreatedAt);
+    }
+
+    public List<object> ListDevices()
+    {
+        lock (_lock)
+        {
+            return _identity.PairedDevices.Select(d => (object)new
+            {
+                id = d.Id,
+                name = d.Name,
+                createdAt = d.CreatedAt,
+                lastUsedAt = d.LastUsedAt
+            }).ToList();
+        }
+    }
+
+    public (bool Success, int Removed) RevokeDevice(string? deviceId)
+    {
+        var id = (deviceId ?? string.Empty).Trim();
+        lock (_lock)
+        {
+            int before = _identity.PairedDevices.Count;
+            _identity.PairedDevices = _identity.PairedDevices
+                .Where(d => !string.Equals(d.Id, id, StringComparison.Ordinal))
+                .ToList();
+            int removed = before - _identity.PairedDevices.Count;
+            if (removed <= 0) return (false, 0);
+
+            _identity = SaveIdentity(_identity, _identityFilePath);
+            return (true, removed);
+        }
+    }
+
+    public (bool Success, int RevokedCount) RevokeAllDevices()
+    {
+        lock (_lock)
+        {
+            int count = _identity.PairedDevices.Count;
+            _identity.PairedDevices.Clear();
+            _identity = SaveIdentity(_identity, _identityFilePath);
+            return (true, count);
+        }
+    }
+
+    public void UnlinkHost()
+    {
+        StopPolling();
+        StopHeartbeat();
+        lock (_lock)
+        {
+            _activePairing = null;
+            _identity.HostId = string.Empty;
+            _identity.UserId = string.Empty;
+            _identity.PairedAt = string.Empty;
+            _identity.HostSecret = GenerateHostSecret();
+            _identity.PairedDevices.Clear();
+            _identity = SaveIdentity(_identity, _identityFilePath);
+        }
+    }
+
+    public object GetStatus()
+    {
+        lock (_lock)
+        {
+            return new
+            {
+                paired = !string.IsNullOrEmpty(_identity.HostId),
+                hostId = _identity.HostId,
+                userId = _identity.UserId,
+                hostname = string.IsNullOrWhiteSpace(_identity.Hostname) ? Environment.MachineName : _identity.Hostname,
+                pairedAt = _identity.PairedAt,
+                pairedDevicesCount = _identity.PairedDevices.Count,
+                devices = _identity.PairedDevices.Select(d => new
+                {
+                    id = d.Id,
+                    name = d.Name,
+                    createdAt = d.CreatedAt,
+                    lastUsedAt = d.LastUsedAt
+                }).ToList(),
+                activeCode = _activePairing?.Code ?? string.Empty,
+                formattedCode = _activePairing is not null ? FormatPairingCode(_activePairing.Code) : string.Empty,
+                expiresAt = _activePairing?.ExpiresAt ?? string.Empty,
+                lastHeartbeatAt = _lastHeartbeatAt,
+                lastHeartbeatError = _lastHeartbeatError
+            };
+        }
+    }
+
+    public async Task<object> StartPairingAsync(string deviceName = "Dispositivo Android")
+    {
+        var edge = GetEdgeEndpoint()
+            ?? throw new InvalidOperationException("SUPABASE_URL não configurado no servidor.");
+
+        var pendingDeviceToken = GenerateDeviceToken();
+        var snap = _snapshotProvider();
+        string hostSecret;
+        lock (_lock) hostSecret = _identity.HostSecret;
+
+        var payload = new
+        {
+            action = "create",
+            hostname = Environment.MachineName,
+            host_secret = hostSecret,
+            pairing_device_token = pendingDeviceToken,
+            local_secret = hostSecret,
+            lan_ip = snap.LanIp ?? string.Empty,
+            tailscale_ip = !string.IsNullOrWhiteSpace(snap.TailscaleIp) ? snap.TailscaleIp : DetectTailscaleIp(),
+            port = snap.Port > 0 ? snap.Port : 3060,
+            mac_address = snap.Mac ?? string.Empty,
+            broadcast_ip = snap.BroadcastIp ?? string.Empty,
+            os_version = $"Windows {Environment.OSVersion.Version}",
+            app_version = snap.Version ?? string.Empty
+        };
+
+        using var doc = await PostEdgeAsync(edge.Url, edge.AnonKey, payload);
+        var root = doc.RootElement;
+        var code = root.TryGetProperty("code", out var cProp) ? cProp.GetString() : null;
+        var pollToken = root.TryGetProperty("poll_token", out var pProp) ? pProp.GetString() : null;
+        var expiresAt = root.TryGetProperty("expires_at", out var eProp) ? eProp.GetString() ?? string.Empty : string.Empty;
+
+        if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(pollToken))
+        {
+            var errMsg = root.TryGetProperty("error", out var errProp) ? errProp.GetString() : null;
+            throw new InvalidOperationException(errMsg ?? "Resposta inválida da Edge Function host-pairing.");
+        }
+
+        lock (_lock)
+        {
+            _activePairing = new ActivePairingSession
+            {
+                Code = code,
+                PollToken = pollToken,
+                PendingDeviceToken = pendingDeviceToken,
+                PendingDeviceName = Truncate(string.IsNullOrWhiteSpace(deviceName) ? "Dispositivo Android" : deviceName, 80),
+                ExpiresAt = expiresAt
+            };
+        }
+
+        StopPolling();
+        _pollTimer = new Timer(_ => _ = PollOnceAsync(), null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+
+        return new
+        {
+            code,
+            formattedCode = FormatPairingCode(code),
+            expiresAt,
+            hostname = Environment.MachineName
+        };
+    }
+
+    public void StartHeartbeatLoop()
+    {
+        StopHeartbeat();
+        lock (_lock)
+        {
+            if (string.IsNullOrEmpty(_identity.HostId)) return;
+        }
+        _ = SendHeartbeatOnceAsync();
+        _heartbeatTimer = new Timer(_ => _ = SendHeartbeatOnceAsync(), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
+
+    public async Task<bool> SendHeartbeatOnceAsync()
+    {
+        string hostId, hostSecret;
+        lock (_lock)
+        {
+            hostId = _identity.HostId;
+            hostSecret = _identity.HostSecret;
+        }
+
+        if (string.IsNullOrEmpty(hostId) || string.IsNullOrEmpty(hostSecret)) return false;
+        var edge = GetEdgeEndpoint();
+        if (edge is null) return false;
+
+        var snap = _snapshotProvider();
+        try
+        {
+            var payload = new
+            {
+                action = "heartbeat",
+                host_id = hostId,
+                host_secret = hostSecret,
+                local_secret = hostSecret,
+                lan_ip = snap.LanIp ?? string.Empty,
+                tailscale_ip = !string.IsNullOrWhiteSpace(snap.TailscaleIp) ? snap.TailscaleIp : DetectTailscaleIp(),
+                port = snap.Port > 0 ? snap.Port : 3060,
+                mac_address = snap.Mac ?? string.Empty,
+                broadcast_ip = snap.BroadcastIp ?? string.Empty,
+                app_version = snap.Version ?? string.Empty
+            };
+
+            using var _ = await PostEdgeAsync(edge.Value.Url, edge.Value.AnonKey, payload);
+            lock (_lock)
+            {
+                _lastHeartbeatAt = DateTime.UtcNow.ToString("O");
+                _lastHeartbeatError = string.Empty;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            lock (_lock) _lastHeartbeatError = ex.Message;
+            return false;
+        }
+    }
+
+    private async Task PollOnceAsync()
+    {
+        ActivePairingSession? session;
+        lock (_lock) session = _activePairing;
+        if (session is null)
+        {
+            StopPolling();
+            return;
+        }
+
+        var edge = GetEdgeEndpoint();
+        if (edge is null)
+        {
+            StopPolling();
+            return;
+        }
+
+        try
+        {
+            using var doc = await PostEdgeAsync(edge.Value.Url, edge.Value.AnonKey, new
+            {
+                action = "poll",
+                code = session.Code,
+                poll_token = session.PollToken
+            });
+
+            var root = doc.RootElement;
+            var status = root.TryGetProperty("status", out var sProp) ? sProp.GetString() : null;
+
+            if (status == "claimed" && root.TryGetProperty("host_id", out var hProp) && !string.IsNullOrWhiteSpace(hProp.GetString()))
+            {
+                var nextHostId = hProp.GetString()!;
+                var nextUserId = root.TryGetProperty("user_id", out var uProp) ? uProp.GetString() ?? string.Empty : string.Empty;
+                var devName = root.TryGetProperty("device_name", out var dProp) && !string.IsNullOrWhiteSpace(dProp.GetString())
+                    ? dProp.GetString()!
+                    : session.PendingDeviceName;
+
+                lock (_lock)
+                {
+                    bool userChanged = !string.IsNullOrEmpty(_identity.UserId) &&
+                                       !string.IsNullOrEmpty(nextUserId) &&
+                                       !string.Equals(_identity.UserId, nextUserId, StringComparison.Ordinal);
+
+                    var baseDevices = userChanged ? new List<PairedDevice>() : _identity.PairedDevices;
+                    baseDevices.Add(new PairedDevice
+                    {
+                        Id = Guid.NewGuid().ToString(),
+                        Name = Truncate(devName, 80),
+                        TokenHash = HashToken(session.PendingDeviceToken),
+                        CreatedAt = DateTime.UtcNow.ToString("O"),
+                        LastUsedAt = string.Empty
+                    });
+
+                    _identity.HostId = nextHostId;
+                    _identity.UserId = nextUserId;
+                    _identity.Hostname = Environment.MachineName;
+                    _identity.PairedAt = DateTime.UtcNow.ToString("O");
+                    _identity.PairedDevices = baseDevices;
+                    _identity = SaveIdentity(_identity, _identityFilePath);
+                    _activePairing = null;
+                }
+
+                StopPolling();
+                _log?.Invoke($"[Pairing] Dispositivo vinculado com sucesso! hostId={nextHostId}");
+                StartHeartbeatLoop();
+            }
+            else if (status is "expired" or "not_found")
+            {
+                lock (_lock) _activePairing = null;
+                StopPolling();
+            }
+        }
+        catch
+        {
+            // Tenta novamente no próximo ciclo
+        }
+    }
+
+    private (string Url, string AnonKey)? GetEdgeEndpoint()
+    {
+        var (url, key) = _configProvider();
+        var cleanUrl = (string.IsNullOrWhiteSpace(url) ? EnvConfigService.DefaultSupabaseUrl : url).Trim().TrimEnd('/');
+        var cleanKey = (string.IsNullOrWhiteSpace(key) ? EnvConfigService.DefaultSupabaseAnonKey : key).Trim();
+        if (string.IsNullOrWhiteSpace(cleanUrl)) return null;
+        return ($"{cleanUrl}/functions/v1/host-pairing", cleanKey);
+    }
+
+    private async Task<JsonDocument> PostEdgeAsync(string url, string anonKey, object body)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = JsonContent.Create(body)
+        };
+        if (!string.IsNullOrWhiteSpace(anonKey))
+        {
+            req.Headers.Add("apikey", anonKey);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", anonKey);
+        }
+
+        using var resp = await _http.SendAsync(req);
+        var text = await resp.Content.ReadAsStringAsync();
+        if (!resp.IsSuccessStatusCode)
+            throw new HttpRequestException($"HTTP {(int)resp.StatusCode}: {text}");
+
+        return JsonDocument.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text);
+    }
+
+    public void StopPolling()
+    {
+        _pollTimer?.Dispose();
+        _pollTimer = null;
+    }
+
+    public void StopHeartbeat()
+    {
+        _heartbeatTimer?.Dispose();
+        _heartbeatTimer = null;
+    }
+
+    public void Dispose()
+    {
+        StopPolling();
+        StopHeartbeat();
+    }
+
+    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
+}

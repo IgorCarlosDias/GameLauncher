@@ -1,5 +1,8 @@
 ; ============================================================================
 ; GameLauncher - Instalador Windows (Inno Setup 6)
+; Arquitetura Nativa C# (.NET 8 Self-Contained, Zero Node.js):
+;   - GameLauncher.Service.exe -> Windows Service (Session 0, Automatic, LocalSystem)
+;   - GameLauncher.exe         -> Agente Interativo + Painel/Bandeja (Session N)
 ; ============================================================================
 #ifndef MyAppVersion
   #define MyAppVersion "1.0.0"
@@ -12,9 +15,11 @@
 #endif
 
 #define MyAppName "GameLauncher"
+#define MyAppServiceName "GameLauncherService"
 #define MyAppPublisher "Igor Dias"
 #define MyAppURL "https://github.com/IgorCarlosDias/GameLauncher"
 #define MyAppExeName "GameLauncher.exe"
+#define MyServiceExeName "GameLauncher.Service.exe"
 
 [Setup]
 AppId={{8E9B7F5C-4D21-4A1E-9C3B-2F6A8E1D0C4A}
@@ -47,8 +52,13 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Criar atalho na Área de Trabalho"; GroupDescription: "Atalhos adicionais:"; Flags: checkedonce
-Name: "autostart"; Description: "Iniciar o GameLauncher automaticamente com o Windows"; GroupDescription: "Inicialização:"; Flags: checkedonce
-Name: "firewall"; Description: "Configurar regras de Firewall do Windows (portas 3060 e 8060)"; GroupDescription: "Rede local:"; Flags: checkedonce
+Name: "autostart"; Description: "Iniciar o agente do GameLauncher automaticamente ao entrar no Windows"; GroupDescription: "Inicialização:"; Flags: checkedonce
+Name: "firewall"; Description: "Configurar regras de Firewall do Windows (apenas rede Privada — TCP 3060/8060, UDP 3061)"; GroupDescription: "Rede local:"; Flags: checkedonce
+
+[Dirs]
+Name: "{app}\data"; Permissions: users-modify
+Name: "{app}\data\covers"; Permissions: users-modify
+Name: "{app}\logs"; Permissions: users-modify
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -58,18 +68,42 @@ Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
+[Registry]
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "GameLauncherTray"; ValueData: """{app}\{#MyAppExeName}"" --hidden"; Flags: uninsdeletevalue; Tasks: autostart
+
 [Run]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\setup-firewall.ps1"""; Flags: runhidden waituntilterminated; Tasks: firewall; StatusMsg: "Configurando Firewall do Windows..."
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\setup-autostart.ps1"""; Flags: runhidden waituntilterminated; Tasks: autostart; StatusMsg: "Configurando inicialização com o Windows..."
-Filename: "{app}\{#MyAppExeName}"; Description: "Iniciar {#MyAppName} agora"; Flags: nowait postinstall skipifsilent shellexec
+; 1. Registra e inicia o Windows Service nativo (roda 24/7 em Session 0, inclusive antes do login para Wake-on-LAN)
+Filename: "cmd.exe"; Parameters: "/c sc.exe stop {#MyAppServiceName} >nul 2>&1 & sc.exe delete {#MyAppServiceName} >nul 2>&1 & ping -n 2 127.0.0.1 >nul & sc.exe create {#MyAppServiceName} binPath= """"""{app}\{#MyServiceExeName}"""""" start= auto DisplayName= ""GameLauncher Host Service"" & sc.exe description {#MyAppServiceName} ""Servico nativo de controle remoto, biblioteca de jogos e Wake-on-LAN do GameLauncher."" & sc.exe failure {#MyAppServiceName} reset= 86400 actions= restart/5000/restart/15000/restart/30000 & sc.exe start {#MyAppServiceName}"; Flags: runhidden waituntilterminated; StatusMsg: "Registrando e iniciando GameLauncher Host Service..."
+
+; 2. Configura Firewall do Windows estritamente no perfil Privado (nunca Public)
+Filename: "cmd.exe"; Parameters: "/c netsh advfirewall firewall delete rule name=""GameLauncher API"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Web"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Discovery"" >nul 2>&1 & netsh advfirewall firewall add rule name=""GameLauncher API"" dir=in action=allow protocol=TCP localport=3060 profile=private & netsh advfirewall firewall add rule name=""GameLauncher Web"" dir=in action=allow protocol=TCP localport=8060 profile=private & netsh advfirewall firewall add rule name=""GameLauncher Discovery"" dir=in action=allow protocol=UDP localport=3061 profile=private"; Flags: runhidden waituntilterminated; Tasks: firewall; StatusMsg: "Configurando Firewall do Windows (Rede Privada)..."
+
+; 3. Inicia o Agente Interativo / Bandeja do Sistema na sessao do usuario
+Filename: "{app}\{#MyAppExeName}"; Description: "Abrir {#MyAppName} agora"; Flags: nowait postinstall skipifsilent shellexec
 
 [UninstallRun]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\stop-gamelauncher.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "StopGameLauncher"
+Filename: "cmd.exe"; Parameters: "/c taskkill /F /IM {#MyAppExeName} >nul 2>&1 & sc.exe stop {#MyAppServiceName} >nul 2>&1 & ping -n 2 127.0.0.1 >nul & sc.exe delete {#MyAppServiceName} >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher API"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Web"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Discovery"" >nul 2>&1"; Flags: runhidden waituntilterminated; RunOnceId: "UninstallGameLauncherService"
 
 [Code]
 var
   HostConfigPage: TInputQueryWizardPage;
   BrowseGamesBtn: TNewButton;
+
+function CoCreateGuid(var Guid: TGUID): HResult;
+  external 'CoCreateGuid@ole32.dll stdcall';
+
+function GenerateCryptoToken: String;
+var
+  G1, G2: TGUID;
+  Raw: String;
+begin
+  // Combina dois GUIDs v4 gerados pelo CSPRNG do Windows (CoCreateGuid) -> 256 bits de entropia
+  CoCreateGuid(G1);
+  CoCreateGuid(G2);
+  Raw := Format('%.8x%.4x%.4x%.2x%.2x%.2x%.2x%.2x%.2x%.2x%.2x', [G1.D1, G1.D2, G1.D3, G1.D4[0], G1.D4[1], G1.D4[2], G1.D4[3], G1.D4[4], G1.D4[5], G1.D4[6], G1.D4[7]]);
+  Raw := Raw + Format('%.8x%.4x%.4x%.2x%.2x%.2x%.2x%.2x%.2x%.2x%.2x', [G2.D1, G2.D2, G2.D3, G2.D4[0], G2.D4[1], G2.D4[2], G2.D4[3], G2.D4[4], G2.D4[5], G2.D4[6], G2.D4[7]]);
+  Result := 'gl_sec_' + LowerCase(Raw);
+end;
 
 procedure BrowseGamesFolderClick(Sender: TObject);
 var
@@ -86,15 +120,14 @@ procedure InitializeWizard;
 begin
   HostConfigPage := CreateInputQueryPage(
     wpSelectTasks,
-    'Configuração do Servidor Host',
+    'Configuração do Host GameLauncher',
     'Defina a pasta onde ficam seus jogos no computador.',
-    'Os ícones dos jogos são extraídos automaticamente dos executáveis e atalhos dessa pasta.'
+    'O GameLauncher roda como um Serviço nativo do Windows (.NET 8, sem Node.js) e gera um token de segurança exclusivo nesta instalação.'
   );
 
   HostConfigPage.Add('Pasta de Jogos (ex: C:\Games ou D:\Jogos):', False);
   HostConfigPage.Values[0] := 'C:\Games';
 
-  // Botão "Procurar..." ao lado do campo de Pasta de Jogos
   BrowseGamesBtn := TNewButton.Create(HostConfigPage);
   BrowseGamesBtn.Parent := HostConfigPage.Surface;
   BrowseGamesBtn.Caption := 'Procurar...';
@@ -106,30 +139,46 @@ begin
   BrowseGamesBtn.OnClick := @BrowseGamesFolderClick;
 end;
 
-procedure WriteEnvFile(const FilePath, GameFolder: String);
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  // Para o servico e o agente antes de substituir arquivos durante atualizacoes
+  Exec('cmd.exe', '/c sc.exe stop {#MyAppServiceName} >nul 2>&1 & taskkill /F /IM {#MyAppExeName} >nul 2>&1 & taskkill /F /IM {#MyServiceExeName} >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(600);
+  Result := '';
+end;
+
+procedure WriteInitialEnvIfNeeded(const FilePath, GameFolder, ApiToken: String);
 var
   Content: String;
 begin
-  // Não sobrescreve .env existente em reinstalações se o campo vier vazio
-  if FileExists(FilePath) and (Trim(GameFolder) = '') then
+  // Preserva o token aleatorio em atualizacoes caso o arquivo ja exista
+  if FileExists(FilePath) then
     Exit;
 
   Content :=
     'PORT=3060' + #13#10 +
     'FRONTEND_PORT=8060' + #13#10 +
-    'GAME_FOLDER=' + Trim(GameFolder) + #13#10;
+    'DISCOVERY_UDP_PORT=3061' + #13#10 +
+    'GAME_FOLDER=' + Trim(GameFolder) + #13#10 +
+    'AUTH_TOKEN=' + ApiToken + #13#10 +
+    'API_TOKEN=' + ApiToken + #13#10 +
+    'VITE_API_TOKEN=' + ApiToken + #13#10;
 
   SaveStringToFile(FilePath, Content, False);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  AppDir: String;
+  DataDir: String;
+  InstallToken: String;
 begin
   if CurStep = ssPostInstall then
   begin
-    AppDir := ExpandConstant('{app}');
-    WriteEnvFile(AppDir + '\.env', HostConfigPage.Values[0]);
-    WriteEnvFile(AppDir + '\backend\.env', HostConfigPage.Values[0]);
+    DataDir := ExpandConstant('{app}\data');
+    ForceDirectories(DataDir);
+    InstallToken := GenerateCryptoToken();
+    WriteInitialEnvIfNeeded(DataDir + '\.env', HostConfigPage.Values[0], InstallToken);
   end;
 end;

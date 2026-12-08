@@ -88,8 +88,17 @@ frontend/android/app/src/main/assets/public/
 # Staging temporario do instalador Windows
 build-installer/
 
-# Identidade local do host pareado (contem local_secret)
+# Identidade local do host pareado (contem host_secret DPAPI)
 backend/host-identity.json
+data/
+**/host-identity.json
+*.sqlite-shm
+*.sqlite-wal
+
+# Build C# (.NET 8)
+host/*/bin/
+host/*/obj/
+host/publish/
 
 # Temporarios de build e CLI
 build-installer/

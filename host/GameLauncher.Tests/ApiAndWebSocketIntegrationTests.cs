@@ -1,0 +1,211 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Xunit;
+
+namespace GameLauncher.Tests;
+
+public sealed class ApiAndWebSocketIntegrationTests : IDisposable
+{
+    private const string TestToken = "gl_sec_integration_test_token_123456";
+    private readonly string _tempDataDir;
+    private readonly WebApplicationFactory<Program> _factory;
+
+    public ApiAndWebSocketIntegrationTests()
+    {
+        _tempDataDir = Path.Combine(Path.GetTempPath(), $"gl_int_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempDataDir);
+
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_TESTING", "1");
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_DATA_DIR", _tempDataDir);
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_EPHEMERAL_ENV", "1");
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_DISABLE_DISCOVERY", "1");
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_DISABLE_HEARTBEAT", "1");
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_DISABLE_STATIC_SERVER", "1");
+        Environment.SetEnvironmentVariable("AUTH_TOKEN", TestToken);
+        Environment.SetEnvironmentVariable("API_TOKEN", TestToken);
+        Environment.SetEnvironmentVariable("UPLOAD_FOLDER", Path.Combine(_tempDataDir, "uploads"));
+
+        _factory = new WebApplicationFactory<Program>();
+    }
+
+    public void Dispose()
+    {
+        _factory.Dispose();
+        try { Directory.Delete(_tempDataDir, true); } catch { }
+    }
+
+    private HttpClient CreateAuthedClient()
+    {
+        var c = _factory.CreateClient();
+        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestToken);
+        return c;
+    }
+
+    [Fact]
+    public async Task Discover_IsPublicAndNeverExposesSecrets()
+    {
+        var client = _factory.CreateClient();
+        var resp = await client.GetAsync("/discover");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        var body = await resp.Content.ReadAsStringAsync();
+        Assert.Contains("\"service\":\"gamelauncher\"", body);
+        Assert.Contains("\"requiresAuth\":true", body);
+        Assert.DoesNotContain("localToken", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("hostSecret", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(TestToken, body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AuthMiddleware_EnforcesBearerAndRejectsQueryToken()
+    {
+        var client = _factory.CreateClient();
+
+        // Sem token -> 401
+        var r1 = await client.GetAsync("/games");
+        Assert.Equal(HttpStatusCode.Unauthorized, r1.StatusCode);
+
+        // ?token= na query string -> 401 (NUNCA aceito!)
+        var r2 = await client.GetAsync($"/games?token={TestToken}");
+        Assert.Equal(HttpStatusCode.Unauthorized, r2.StatusCode);
+
+        // Bearer válido -> 200
+        using var authed = CreateAuthedClient();
+        var r3 = await authed.GetAsync("/games");
+        Assert.Equal(HttpStatusCode.OK, r3.StatusCode);
+    }
+
+    [Fact]
+    public async Task Settings_MasksSecretsAndAllowsValidUpdatesOnLoopback()
+    {
+        using var client = CreateAuthedClient();
+        var resp = await client.GetAsync("/settings");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        var json = await resp.Content.ReadAsStringAsync();
+        Assert.Contains("\"hasApiToken\":true", json);
+        Assert.DoesNotContain(TestToken, json);
+    }
+
+    [Fact]
+    public async Task Upload_BlocksExecutableAndAllowsSafeTextFile()
+    {
+        using var client = CreateAuthedClient();
+
+        using var badReq = new HttpRequestMessage(HttpMethod.Post, "/system/files/upload");
+        badReq.Headers.Add("x-file-name", "dropper.exe");
+        badReq.Content = new ByteArrayContent(Encoding.UTF8.GetBytes("MZ"));
+        var badResp = await client.SendAsync(badReq);
+        Assert.Equal(HttpStatusCode.BadRequest, badResp.StatusCode);
+        var badBody = await badResp.Content.ReadAsStringAsync();
+        Assert.Contains("BLOCKED_FILE_EXTENSION", badBody);
+
+        using var okReq = new HttpRequestMessage(HttpMethod.Post, "/system/files/upload");
+        okReq.Headers.Add("x-file-name", "hello.txt");
+        okReq.Content = new ByteArrayContent(Encoding.UTF8.GetBytes("GameLauncher C# Host"));
+        var okResp = await client.SendAsync(okReq);
+        Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
+        var okBody = await okResp.Content.ReadAsStringAsync();
+        Assert.Contains("\"fileName\":\"hello.txt\"", okBody);
+    }
+
+    [Fact]
+    public async Task PowerTimerAndWolValidation_WorkAsExpected()
+    {
+        using var client = CreateAuthedClient();
+
+        // WoL broadcast público deve falhar
+        var badWol = await client.PostAsJsonAsync("/system/wake", new { mac = "AA:BB:CC:DD:EE:FF", broadcastIp = "8.8.8.8" });
+        Assert.Equal(HttpStatusCode.BadRequest, badWol.StatusCode);
+
+        // Agendar e cancelar Sleep Timer
+        var sched = await client.PostAsJsonAsync("/system/power", new { action = "shutdown", delaySeconds = 120 });
+        Assert.Equal(HttpStatusCode.OK, sched.StatusCode);
+        var schedBody = await sched.Content.ReadAsStringAsync();
+        Assert.Contains("\"scheduled\":true", schedBody);
+
+        var cancel = await client.PostAsJsonAsync("/system/power", new { action = "cancel" });
+        Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+        var cancelBody = await cancel.Content.ReadAsStringAsync();
+        Assert.Contains("\"cancelled\":true", cancelBody);
+    }
+
+    [Fact]
+    public async Task WebSocket_RequiresAuthMessage_RejectsInvalidAndAcceptsValidToken()
+    {
+        var wsClient = _factory.Server.CreateWebSocketClient();
+
+        // 1. Token inválido via mensagem AUTH -> AUTH_ERROR + fechamento 4001
+        using (var wsBad = await wsClient.ConnectAsync(new Uri("ws://localhost/ws"), CancellationToken.None))
+        {
+            var badMsg = Encoding.UTF8.GetBytes("{\"type\":\"AUTH\",\"token\":\"wrong_token\"}");
+            await wsBad.SendAsync(badMsg, WebSocketMessageType.Text, true, CancellationToken.None);
+
+            var buf = new byte[4096];
+            var first = await wsBad.ReceiveAsync(buf, CancellationToken.None);
+            var text = Encoding.UTF8.GetString(buf, 0, first.Count);
+            Assert.Contains("AUTH_ERROR", text);
+
+            var closeRes = await wsBad.ReceiveAsync(buf, CancellationToken.None);
+            Assert.Equal(WebSocketMessageType.Close, closeRes.MessageType);
+            Assert.Equal((WebSocketCloseStatus)4001, wsBad.CloseStatus);
+        }
+
+        // 2. Token válido via primeira mensagem AUTH -> AUTH_OK + PING -> PONG
+        using (var wsGood = await wsClient.ConnectAsync(new Uri("ws://localhost/ws"), CancellationToken.None))
+        {
+            var authMsg = Encoding.UTF8.GetBytes($"{{\"type\":\"AUTH\",\"token\":\"{TestToken}\"}}");
+            await wsGood.SendAsync(authMsg, WebSocketMessageType.Text, true, CancellationToken.None);
+
+            var buf = new byte[8192];
+            var r1 = await wsGood.ReceiveAsync(buf, CancellationToken.None);
+            var t1 = Encoding.UTF8.GetString(buf, 0, r1.Count);
+            Assert.Contains("AUTH_OK", t1);
+
+            // Envia PING e verifica PONG
+            var ping = Encoding.UTF8.GetBytes("{\"type\":\"PING\",\"timestamp\":12345}");
+            await wsGood.SendAsync(ping, WebSocketMessageType.Text, true, CancellationToken.None);
+
+            bool gotPong = false;
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            while (!gotPong && !cts.IsCancellationRequested)
+            {
+                var rx = await wsGood.ReceiveAsync(buf, cts.Token);
+                if (rx.MessageType == WebSocketMessageType.Text)
+                {
+                    var msg = Encoding.UTF8.GetString(buf, 0, rx.Count);
+                    if (msg.Contains("\"type\":\"PONG\"")) gotPong = true;
+                }
+            }
+            Assert.True(gotPong);
+        }
+    }
+
+    [Fact]
+    public async Task WebSocket_RejectsQueryStringToken()
+    {
+        var wsClient = _factory.Server.CreateWebSocketClient();
+        await Assert.ThrowsAnyAsync<Exception>(async () =>
+            await wsClient.ConnectAsync(new Uri($"ws://localhost/ws?token={TestToken}"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task AuthRateLimit_Returns429AfterRepeatedFailures()
+    {
+        var client = _factory.CreateClient();
+        for (int i = 0; i < 10; i++)
+        {
+            var r = await client.GetAsync("/games");
+            Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode);
+        }
+
+        var blocked = await client.GetAsync("/games");
+        Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
+        Assert.True(blocked.Headers.Contains("Retry-After"));
+    }
+}

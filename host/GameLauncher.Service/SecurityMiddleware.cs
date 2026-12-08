@@ -1,0 +1,165 @@
+using GameLauncher.Core.Security;
+using GameLauncher.Core.Services;
+
+namespace GameLauncher.Service;
+
+/// <summary>
+/// Middleware de segurançaFail-Closed:
+/// 1) Perímetro de rede (CIDR real das NICs LAN + Tailscale ACL)
+/// 2) CORS com allowlist exata de origens
+/// 3) Autenticação Bearer / x-api-token (API_TOKEN ou device_token revogável; nunca ?token=, nunca host_secret)
+/// 4) Rate limit de falhas 401 com backoff exponencial por IP
+/// </summary>
+public sealed class SecurityMiddleware
+{
+    private readonly RequestDelegate _next;
+    private readonly EnvConfigService _config;
+    private readonly HostPairingService _pairing;
+    private readonly AuthFailureTracker _authTracker;
+    private readonly ILogger<SecurityMiddleware> _logger;
+
+    public SecurityMiddleware(
+        RequestDelegate next,
+        EnvConfigService config,
+        HostPairingService pairing,
+        AuthFailureTracker authTracker,
+        ILogger<SecurityMiddleware> logger)
+    {
+        _next = next;
+        _config = config;
+        _pairing = pairing;
+        _authTracker = authTracker;
+        _logger = logger;
+    }
+
+    public async Task InvokeAsync(HttpContext ctx)
+    {
+        var remoteIp = ctx.Connection.RemoteIpAddress?.ToString()
+                       ?? (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") == "1" ? "127.0.0.1" : string.Empty);
+        var path = ctx.Request.Path.Value ?? "/";
+        var method = ctx.Request.Method;
+
+        // 1. Filtro de Sub-rede + Tailscale ACL
+        if (!SecurityGuard.IsAllowedClientIp(remoteIp, _config.ServerIp))
+        {
+            _logger.LogWarning("[Segurança] Acesso bloqueado de IP fora da sub-rede autorizada: {Ip}", SecurityGuard.MaskIpForLog(remoteIp));
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await ctx.Response.WriteAsJsonAsync(new
+            {
+                success = false,
+                message = "Acesso negado: dispositivo fora da sub-rede local autorizada ou da rede Tailscale."
+            });
+            return;
+        }
+
+        // 2. CORS com allowlist exata
+        var origin = ctx.Request.Headers.Origin.ToString();
+        if (!string.IsNullOrWhiteSpace(origin))
+        {
+            var secOpts = new SecurityOptions(
+                FrontendPort: _config.FrontendPort.ToString(),
+                ApiPort: _config.Port.ToString(),
+                MagicDnsHost: _config.TailscaleMagicDnsHost,
+                ExtraOrigins: _config.ExtraAllowedOrigins);
+
+            if (!SecurityGuard.IsAllowedOrigin(origin, _config.ServerIp, secOpts))
+            {
+                _logger.LogWarning("[Segurança] Origem CORS bloqueada: {Origin}", origin);
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await ctx.Response.WriteAsJsonAsync(new
+                {
+                    success = false,
+                    message = "Origem não permitida pelo CORS do GameLauncher."
+                });
+                return;
+            }
+
+            ctx.Response.Headers.AccessControlAllowOrigin = origin;
+            ctx.Response.Headers.Vary = "Origin";
+            ctx.Response.Headers.AccessControlAllowMethods = "GET, POST, PUT, DELETE, OPTIONS";
+            ctx.Response.Headers.AccessControlAllowHeaders = "Content-Type, x-api-token, Authorization";
+        }
+
+        if (HttpMethods.IsOptions(method))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status204NoContent;
+            return;
+        }
+
+        // WebSocket /ws faz sua própria validação de handshake + mensagem AUTH
+        if (path.Equals("/ws", StringComparison.OrdinalIgnoreCase))
+        {
+            await _next(ctx);
+            return;
+        }
+
+        // Rotas públicas sem segredos: GET/HEAD /, /discover, /covers/*
+        if ((HttpMethods.IsGet(method) || HttpMethods.IsHead(method)) &&
+            (path == "/" ||
+             path.Equals("/discover", StringComparison.OrdinalIgnoreCase) ||
+             path.StartsWith("/covers/", StringComparison.OrdinalIgnoreCase)))
+        {
+            await _next(ctx);
+            return;
+        }
+
+        // Rotas de pareamento/revogação exclusivas via loopback (GameLauncher.exe)
+        if (path.StartsWith("/host/pairing/", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!SecurityGuard.IsLoopbackIp(remoteIp))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await ctx.Response.WriteAsJsonAsync(new
+                {
+                    success = false,
+                    message = "Operação de pareamento permitida apenas localmente (127.0.0.1)."
+                });
+                return;
+            }
+            await _next(ctx);
+            return;
+        }
+
+        // 3. Rate limit de falhas 401
+        var penalty = _authTracker.GetPenalty(remoteIp);
+        if (penalty.Blocked)
+        {
+            ctx.Response.Headers["Retry-After"] = penalty.RetryAfterSec.ToString();
+            ctx.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            await ctx.Response.WriteAsJsonAsync(new
+            {
+                success = false,
+                code = "AUTH_RATE_LIMITED",
+                message = $"Muitas tentativas de autenticação inválidas. Tente novamente em {penalty.RetryAfterSec}s."
+            });
+            return;
+        }
+
+        // 4. Token exclusivamente via Authorization: Bearer ou x-api-token (nunca ?token=)
+        var candidateToken = SecurityGuard.ExtractRequestToken(
+            ctx.Request.Headers.Authorization.ToString(),
+            ctx.Request.Headers["x-api-token"].ToString());
+
+        bool valid = SecurityGuard.VerifyTokenTimingSafe(candidateToken, _config.ApiToken) ||
+                     _pairing.VerifyDeviceToken(candidateToken);
+
+        if (!valid)
+        {
+            _authTracker.RecordFailure(remoteIp);
+            _logger.LogWarning("[Segurança] 401 Unauthorized em {Method} {Path} (IP: {Ip})",
+                method, path, SecurityGuard.MaskIpForLog(remoteIp));
+            ctx.Response.Headers.WWWAuthenticate = "Bearer realm=\"GameLauncher\"";
+            ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await ctx.Response.WriteAsJsonAsync(new
+            {
+                success = false,
+                code = "INVALID_API_TOKEN",
+                message = "Não autorizado: Token Bearer de segurança inválido ou ausente."
+            });
+            return;
+        }
+
+        _authTracker.Clear(remoteIp);
+        await _next(ctx);
+    }
+}

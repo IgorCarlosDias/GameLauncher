@@ -1,0 +1,829 @@
+using System.Diagnostics;
+using System.Net;
+using System.Text.Json;
+using GameLauncher.Core.Models;
+using GameLauncher.Core.Security;
+using GameLauncher.Core.Services;
+using GameLauncher.Service;
+using Microsoft.Extensions.FileProviders;
+
+// Prioridade BelowNormal para nunca disputar CPU com jogos em execução
+try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Habilita execução nativa como Windows Service (Session 0, Automatic, LocalSystem)
+builder.Host.UseWindowsService(o => o.ServiceName = "GameLauncherService");
+
+// Caminhos e configuração
+var hostPaths = new HostPaths();
+var envConfig = new EnvConfigService(hostPaths);
+
+// Bind seletivo no Kestrel (127.0.0.1 + LAN + Tailscale — nunca 0.0.0.0)
+if (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") != "1")
+{
+    builder.WebHost.ConfigureKestrel(k =>
+    {
+        k.Limits.MaxRequestBodySize = 512L * 1024 * 1024; // permite streaming de uploads até 512 MB
+        var bindAddresses = SecurityGuard.GetSelectiveBindAddresses(envConfig.ServerIp);
+        foreach (var addr in bindAddresses)
+        {
+            if (IPAddress.TryParse(addr, out var ip))
+                k.Listen(ip, envConfig.Port);
+        }
+    });
+}
+
+// Registro de serviços Core & Service
+builder.Services.AddSingleton(hostPaths);
+builder.Services.AddSingleton(envConfig);
+builder.Services.AddSingleton(new DatabaseService(hostPaths.DatabasePath));
+builder.Services.AddSingleton<AuthFailureTracker>();
+builder.Services.AddSingleton<NativeSystemControl>();
+builder.Services.AddSingleton<SystemCommandDispatcher>();
+builder.Services.AddSingleton<DiscoveryService>();
+builder.Services.AddSingleton<PowerTimerService>();
+builder.Services.AddSingleton<GenreAndCoverService>();
+builder.Services.AddSingleton<AchievementsService>();
+builder.Services.AddSingleton<SaveBackupService>();
+builder.Services.AddSingleton<GameLibraryService>();
+builder.Services.AddSingleton<UpdateServices>();
+builder.Services.AddSingleton(sp =>
+{
+    var cfg = sp.GetRequiredService<EnvConfigService>();
+    var logger = sp.GetRequiredService<ILogger<HostPairingService>>();
+    return new HostPairingService(
+        hostPaths.IdentityFilePath,
+        () => (cfg.SupabaseUrl, cfg.SupabaseKey),
+        () =>
+        {
+            var wol = WolService.DetectTarget(serverIp: cfg.ServerIp, envMac: cfg.WolMac, envBroadcast: cfg.WolBroadcastIp);
+            return new HostSnapshot(
+                wol.LanIp,
+                HostPairingService.DetectTailscaleIp(),
+                cfg.Port,
+                wol.Mac,
+                wol.BroadcastIp,
+                cfg.AppVersion);
+        },
+        log: msg => logger.LogInformation("{Msg}", msg));
+});
+builder.Services.AddSingleton<WsConnectionManager>();
+builder.Services.AddHostedService<HostBackgroundWorker>();
+
+var app = builder.Build();
+
+// Garante banco inicializado antes do primeiro request (importante para WebApplicationFactory em testes)
+await app.Services.GetRequiredService<DatabaseService>().InitAsync();
+
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15) });
+app.UseMiddleware<SecurityMiddleware>();
+
+// Capas locais (/covers/*)
+Directory.CreateDirectory(hostPaths.CoversDir);
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(hostPaths.CoversDir),
+    RequestPath = "/covers"
+});
+
+// ===== WebSocket /ws =====
+app.Map("/ws", async (HttpContext ctx, WsConnectionManager ws) => await ws.HandleUpgradeAsync(ctx));
+
+// ===== Rotas Públicas (sem segredos) =====
+app.MapGet("/", (EnvConfigService cfg) => Results.Ok(new
+{
+    status = "online",
+    service = "GameLauncher Host (.NET 8)",
+    version = cfg.AppVersion,
+    hostname = Environment.MachineName
+}));
+
+app.MapGet("/discover", (EnvConfigService cfg) =>
+{
+    var wol = WolService.DetectTarget(serverIp: cfg.ServerIp, envMac: cfg.WolMac, envBroadcast: cfg.WolBroadcastIp);
+    return Results.Ok(DiscoveryService.BuildDiscoveryPayload(cfg.Port, cfg.AppVersion, requiresAuth: true, wol, cfg.ServerIp));
+});
+
+// ===== Auth Verify =====
+app.MapGet("/auth/verify", (EnvConfigService cfg) => Results.Ok(new
+{
+    authenticated = true,
+    hostname = Environment.MachineName,
+    version = cfg.AppVersion
+}));
+
+// ===== Pareamento & Revogação (Loopback-only via middleware) =====
+app.MapGet("/host/pairing/status", (HostPairingService pairing) => Results.Ok(pairing.GetStatus()));
+
+app.MapPost("/host/pairing/start", async (HttpRequest req, HostPairingService pairing) =>
+{
+    try
+    {
+        var body = await ReadJsonBodyAsync(req);
+        var deviceName = GetString(body, "deviceName") ?? "Dispositivo Android";
+        var res = await pairing.StartPairingAsync(deviceName);
+        return Results.Ok(res);
+    }
+    catch (Exception ex)
+    {
+        return Results.BadRequest(new { success = false, message = ex.Message });
+    }
+});
+
+app.MapPost("/host/pairing/unlink", (HostPairingService pairing) =>
+{
+    pairing.UnlinkHost();
+    return Results.Ok(new { success = true });
+});
+
+app.MapGet("/host/pairing/devices", (HostPairingService pairing) => Results.Ok(new
+{
+    success = true,
+    devices = pairing.ListDevices()
+}));
+
+app.MapDelete("/host/pairing/devices/{id}", (string id, HostPairingService pairing) =>
+{
+    var (ok, removed) = pairing.RevokeDevice(id);
+    return ok
+        ? Results.Ok(new { success = true, removed })
+        : Results.NotFound(new { success = false, message = "Dispositivo não encontrado." });
+});
+
+app.MapPost("/host/pairing/devices/revoke-all", (HostPairingService pairing) =>
+{
+    var (_, count) = pairing.RevokeAllDevices();
+    return Results.Ok(new { success = true, revokedCount = count });
+});
+
+// ===== Biblioteca de Jogos =====
+app.MapGet("/games", async (DatabaseService db) =>
+{
+    var games = await db.GetAllGamesAsync();
+    return Results.Ok(games.Select(ToFrontendGameDto));
+});
+
+app.MapPost("/refresh", async (GameLibraryService library) =>
+{
+    var games = await library.RefreshLibraryAsync(allowNetwork: true);
+    return Results.Ok(new { success = true, count = games.Count, games = games.Select(ToFrontendGameDto) });
+});
+
+app.MapPost("/games/{id:long}/favorite", async (long id, DatabaseService db) =>
+{
+    var game = await db.GetGameByIdAsync(id);
+    if (game is null) return Results.NotFound(new { success = false, message = "Jogo não encontrado." });
+    int next = game.Favorite == 1 ? 0 : 1;
+    await db.ExecuteAsync("UPDATE games SET favorite = $f WHERE id = $id", ("$f", next), ("$id", id));
+    return Results.Ok(new { success = true, id, favorite = next == 1 });
+});
+
+app.MapGet("/games/{id:long}/covers", async (long id, string? q, DatabaseService db, GenreAndCoverService gc) =>
+{
+    var game = await db.GetGameByIdAsync(id);
+    var query = !string.IsNullOrWhiteSpace(q) ? q : (game?.CustomName ?? game?.Name ?? string.Empty);
+    var covers = await gc.SearchSteamGridDbCoversAsync(query);
+    return Results.Ok(new { success = true, query, covers });
+});
+
+app.MapPut("/games/{id:long}", async (long id, HttpRequest req, DatabaseService db, EnvConfigService cfg, GenreAndCoverService gc) =>
+{
+    var game = await db.GetGameByIdAsync(id);
+    if (game is null) return Results.NotFound(new { success = false, message = "Jogo não encontrado." });
+
+    var body = await ReadJsonBodyAsync(req);
+    var customName = GetString(body, "customName") ?? GetString(body, "custom_name") ?? game.CustomName;
+    var genre = GetString(body, "genre") ?? game.Genre;
+    var steamId = GetString(body, "steamId") ?? GetString(body, "steam_id") ?? game.SteamId;
+    var cover = game.Cover;
+    var requestedCover = GetString(body, "cover");
+    if (!string.IsNullOrWhiteSpace(requestedCover))
+    {
+        if (requestedCover.StartsWith("/covers/", StringComparison.Ordinal))
+            cover = requestedCover;
+        else
+            cover = await gc.DownloadSafeCoverAsync(requestedCover, customName ?? game.Name, cfg.Paths.CoversDir)
+                    ?? GenreAndCoverService.BuildSafeCoverUrl(requestedCover)
+                    ?? game.Cover;
+    }
+
+    var savePath = game.SavePath;
+    if (body.HasValue && (body.Value.TryGetProperty("savePath", out _) || body.Value.TryGetProperty("save_path", out _)))
+    {
+        var sp = GetString(body, "savePath") ?? GetString(body, "save_path") ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(sp))
+        {
+            savePath = null;
+        }
+        else
+        {
+            var val = SaveBackupService.ValidateSavePath(sp, cfg.Paths.RootDir);
+            if (!val.Valid)
+                return Results.BadRequest(new { success = false, message = val.Message });
+            savePath = val.ResolvedPath;
+        }
+    }
+
+    await db.ExecuteAsync("""
+        UPDATE games
+        SET custom_name = $cn, genre = $g, steam_id = $sid, cover = $cov, save_path = $sp
+        WHERE id = $id
+        """,
+        ("$cn", customName), ("$g", genre), ("$sid", steamId), ("$cov", cover), ("$sp", savePath), ("$id", id));
+
+    var updated = await db.GetGameByIdAsync(id);
+    return Results.Ok(new { success = true, game = updated is not null ? ToFrontendGameDto(updated) : null });
+});
+
+app.MapPost("/play", async (HttpRequest req, GameLibraryService library) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    var id = GetLong(body, "id") ?? GetLong(body, "gameId");
+    if (!id.HasValue) return Results.BadRequest(new { success = false, message = "ID do jogo obrigatório." });
+
+    var (ok, msg, active) = await library.LaunchGameAsync(id.Value);
+    return ok
+        ? Results.Ok(new { success = true, message = msg, activeGame = active, activeGames = library.GetActiveGamesSnapshot() })
+        : Results.BadRequest(new { success = false, message = msg });
+});
+
+// ===== Jogo Ativo =====
+app.MapGet("/system/active-game", (GameLibraryService library) =>
+{
+    var list = library.GetActiveGamesSnapshot();
+    return Results.Ok(new { active = list.Count > 0, activeGame = list.FirstOrDefault(), activeGames = list });
+});
+
+app.MapPost("/system/close-game", async (HttpRequest req, GameLibraryService library) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    var id = GetLong(body, "id") ?? GetLong(body, "gameId");
+    return Results.Ok(await library.CloseGameAsync(id));
+});
+
+app.MapPost("/system/clear-active", async (HttpRequest req, GameLibraryService library) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    var id = GetLong(body, "id");
+    if (id.HasValue)
+    {
+        await library.FinishActiveGameSessionAsync(id.Value);
+    }
+    else
+    {
+        foreach (var g in library.GetActiveGamesSnapshot())
+            await library.FinishActiveGameSessionAsync(g.GameId);
+    }
+    return Results.Ok(new { success = true, activeGames = library.GetActiveGamesSnapshot() });
+});
+
+// ===== Saves =====
+app.MapGet("/games/{id:long}/saves", async (long id, DatabaseService db) =>
+{
+    var game = await db.GetGameByIdAsync(id);
+    if (game is null) return Results.NotFound(new { success = false, message = "Jogo não encontrado." });
+    var backups = await db.GetSaveBackupsAsync(id);
+    return Results.Ok(new
+    {
+        success = true,
+        savePath = game.SavePath ?? string.Empty,
+        autoBackup = game.SaveAutoBackup == 1,
+        lastBackupAt = game.LastSaveBackupAt,
+        backups
+    });
+});
+
+app.MapPost("/games/{id:long}/saves/detect", async (long id, DatabaseService db) =>
+{
+    var game = await db.GetGameByIdAsync(id);
+    if (game is null) return Results.NotFound(new { success = false, message = "Jogo não encontrado." });
+    var detected = SaveBackupService.DetectSavePath(game);
+    if (!string.IsNullOrWhiteSpace(detected))
+        await db.ExecuteAsync("UPDATE games SET save_path = $sp WHERE id = $id", ("$sp", detected), ("$id", id));
+    return Results.Ok(new { success = !string.IsNullOrWhiteSpace(detected), savePath = detected ?? string.Empty });
+});
+
+app.MapPost("/games/{id:long}/saves/backup", async (long id, DatabaseService db, SaveBackupService saves) =>
+{
+    var game = await db.GetGameByIdAsync(id);
+    if (game is null) return Results.NotFound(new { success = false, message = "Jogo não encontrado." });
+    return Results.Ok(await saves.BackupGameAsync(game, "manual"));
+});
+
+app.MapPost("/games/{id:long}/saves/restore", async (long id, HttpRequest req, DatabaseService db, SaveBackupService saves) =>
+{
+    var game = await db.GetGameByIdAsync(id);
+    if (game is null) return Results.NotFound(new { success = false, message = "Jogo não encontrado." });
+    var body = await ReadJsonBodyAsync(req);
+    var backupId = GetLong(body, "backupId");
+    if (!backupId.HasValue) return Results.BadRequest(new { success = false, message = "backupId obrigatório." });
+    return Results.Ok(await saves.RestoreBackupAsync(game, backupId.Value));
+});
+
+app.MapDelete("/games/{id:long}/saves/{backupId:long}", async (long id, long backupId, DatabaseService db) =>
+{
+    var rec = await db.GetSaveBackupByIdAsync(backupId);
+    if (rec is null || rec.GameId != id) return Results.NotFound(new { success = false, message = "Backup não encontrado." });
+    try { if (File.Exists(rec.StoragePath)) File.Delete(rec.StoragePath); } catch { }
+    await db.ExecuteAsync("DELETE FROM save_backups WHERE id = $id", ("$id", backupId));
+    return Results.Ok(new { success = true });
+});
+
+app.MapPost("/saves/backup-all", async (DatabaseService db, SaveBackupService saves) =>
+{
+    var games = await db.GetAllGamesAsync();
+    int done = 0;
+    foreach (var g in games.Where(x => !string.IsNullOrWhiteSpace(x.SavePath)))
+    {
+        await saves.BackupGameAsync(g, "batch");
+        done++;
+    }
+    return Results.Ok(new { success = true, backedUp = done });
+});
+
+// ===== Conquistas =====
+app.MapGet("/games/{id:long}/achievements", async (long id, AchievementsService ach) =>
+    Results.Ok(await ach.GetGameAchievementsResponseAsync(id)));
+
+app.MapPost("/games/{id:long}/sync-achievements", async (long id, HttpRequest req, DatabaseService db, AchievementsService ach) =>
+{
+    var game = await db.GetGameByIdAsync(id);
+    if (game is null) return Results.NotFound(new { success = false, message = "Jogo não encontrado." });
+    var body = await ReadJsonBodyAsync(req);
+    return Results.Ok(await ach.SyncGameAchievementsAsync(game, GetString(body, "steamId")));
+});
+
+app.MapPost("/steam/sync-all-achievements", async (DatabaseService db, AchievementsService ach) =>
+{
+    var games = await db.GetAllGamesAsync();
+    int synced = 0;
+    foreach (var g in games.Where(x => !string.IsNullOrWhiteSpace(x.SteamId)))
+    {
+        await ach.SyncGameAchievementsAsync(g);
+        synced++;
+    }
+    return Results.Ok(new { success = true, synced });
+});
+
+// ===== Tempos de Jogo =====
+app.MapGet("/times", async (DatabaseService db) =>
+{
+    var games = await db.GetAllGamesAsync();
+    var sessions = await db.GetSessionsAsync(100);
+    return Results.Ok(new
+    {
+        games = games.Select(g => new
+        {
+            id = g.Id,
+            name = g.CustomName ?? g.Name,
+            playTime = g.PlayTime,
+            playTimeFormatted = GameLibraryService.FormatDurationText(g.PlayTime),
+            playCount = g.PlayCount,
+            lastPlayed = g.LastPlayed
+        }),
+        sessions
+    });
+});
+
+app.MapGet("/times/export", async (DatabaseService db) =>
+{
+    var games = await db.GetAllGamesAsync();
+    return Results.Ok(new
+    {
+        exportedAt = DateTime.UtcNow.ToString("O"),
+        games = games.Select(g => new
+        {
+            name = g.CustomName ?? g.Name,
+            originalName = g.Name,
+            path = g.Path,
+            steamId = g.SteamId,
+            playTime = g.PlayTime,
+            playTimeFormatted = GameLibraryService.FormatDurationText(g.PlayTime),
+            playCount = g.PlayCount,
+            lastPlayed = g.LastPlayed
+        })
+    });
+});
+
+app.MapPost("/times/import", async (HttpRequest req, DatabaseService db) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    if (!body.HasValue || !body.Value.TryGetProperty("games", out var arr) || arr.ValueKind != JsonValueKind.Array)
+        return Results.BadRequest(new { success = false, message = "Lista de jogos inválida." });
+
+    var dbGames = await db.GetAllGamesAsync();
+    int updated = 0;
+    foreach (var item in arr.EnumerateArray())
+    {
+        var p = GetString(item, "path");
+        var nm = GetString(item, "name") ?? GetString(item, "originalName");
+        var matched = dbGames.FirstOrDefault(g =>
+            (!string.IsNullOrEmpty(p) && g.Path.Equals(p, StringComparison.OrdinalIgnoreCase)) ||
+            (!string.IsNullOrEmpty(nm) && (g.Name.Equals(nm, StringComparison.OrdinalIgnoreCase) || (g.CustomName?.Equals(nm, StringComparison.OrdinalIgnoreCase) ?? false))));
+
+        if (matched is null) continue;
+        long? pt = GetLong(item, "playTime");
+        if (!pt.HasValue) pt = GameLibraryService.ParseHumanDuration(GetString(item, "playTimeFormatted"));
+        if (pt.HasValue && pt.Value > matched.PlayTime)
+        {
+            await db.ExecuteAsync("UPDATE games SET play_time = $pt WHERE id = $id", ("$pt", pt.Value), ("$id", matched.Id));
+            updated++;
+        }
+    }
+    return Results.Ok(new { success = true, updated });
+});
+
+app.MapGet("/supabase/status", (EnvConfigService cfg) => Results.Ok(new
+{
+    configured = !string.IsNullOrWhiteSpace(cfg.SupabaseUrl) && !string.IsNullOrWhiteSpace(cfg.SupabaseKey),
+    url = cfg.SupabaseUrl
+}));
+
+// ===== Settings (GET mascarado, PUT campos sensíveis somente via loopback) =====
+app.MapGet("/settings", (EnvConfigService cfg) =>
+{
+    var wol = WolService.DetectTarget(serverIp: cfg.ServerIp, envMac: cfg.WolMac, envBroadcast: cfg.WolBroadcastIp);
+    var uploadDir = FileTransferService.ResolveUploadFolder(cfg.UploadFolder);
+    return Results.Ok(cfg.GetMaskedSettingsSnapshot(wol, uploadDir));
+});
+
+app.MapPut("/settings", async (HttpContext ctx, EnvConfigService cfg) =>
+{
+    var body = await ReadJsonBodyAsync(ctx.Request);
+    if (!body.HasValue) return Results.BadRequest(new { success = false, message = "Payload inválido." });
+
+    var remoteIp = ctx.Connection.RemoteIpAddress?.ToString() ?? string.Empty;
+    bool isLoopback = SecurityGuard.IsLoopbackIp(remoteIp);
+
+    string[] sensitiveFields = { "apiToken", "authToken", "supabaseUrl", "supabaseKey", "steamApiKey", "steamGridDbKey", "serverIp", "port", "frontendPort" };
+    if (!isLoopback && sensitiveFields.Any(f => body.Value.TryGetProperty(f, out _)))
+    {
+        return Results.Json(new
+        {
+            success = false,
+            message = "Alteração de credenciais e configurações sensíveis é permitida apenas localmente no PC (127.0.0.1)."
+        }, statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    var updates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    void MapIfPresent(string jsonKey, string envKey)
+    {
+        if (body.Value.TryGetProperty(jsonKey, out var el) && el.ValueKind == JsonValueKind.String)
+            updates[envKey] = el.GetString() ?? string.Empty;
+    }
+
+    MapIfPresent("gameFolder", "GAME_FOLDER");
+    MapIfPresent("serverIp", "SERVER_IP");
+    MapIfPresent("port", "PORT");
+    MapIfPresent("frontendPort", "FRONTEND_PORT");
+    MapIfPresent("apiToken", "AUTH_TOKEN");
+    MapIfPresent("authToken", "AUTH_TOKEN");
+    MapIfPresent("steamGridDbKey", "STEAMGRIDDB_API_KEY");
+    MapIfPresent("steamApiKey", "STEAM_API_KEY");
+    MapIfPresent("steamId", "STEAM_ID");
+    MapIfPresent("wolMac", "WOL_MAC");
+    MapIfPresent("wolBroadcastIp", "WOL_BROADCAST_IP");
+    MapIfPresent("uploadFolder", "UPLOAD_FOLDER");
+
+    if (body.Value.TryGetProperty("supabaseUrl", out var sbUrlEl) && sbUrlEl.ValueKind == JsonValueKind.String)
+    {
+        var sbUrl = sbUrlEl.GetString() ?? string.Empty;
+        if (!SecurityGuard.IsAllowedSupabaseUrl(sbUrl))
+            return Results.BadRequest(new { success = false, message = "URL Supabase inválida (use apenas HTTPS *.supabase.co)." });
+        updates["SUPABASE_URL"] = sbUrl;
+    }
+    MapIfPresent("supabaseKey", "SUPABASE_KEY");
+
+    if (updates.TryGetValue("WOL_BROADCAST_IP", out var bIp) && !string.IsNullOrWhiteSpace(bIp) && !SecurityGuard.IsValidWolBroadcastIp(bIp))
+        return Results.BadRequest(new { success = false, message = "Broadcast WoL inválido." });
+
+    cfg.UpdateSettings(updates);
+    var wol = WolService.DetectTarget(serverIp: cfg.ServerIp, envMac: cfg.WolMac, envBroadcast: cfg.WolBroadcastIp);
+    return Results.Ok(new
+    {
+        success = true,
+        settings = cfg.GetMaskedSettingsSnapshot(wol, FileTransferService.ResolveUploadFolder(cfg.UploadFolder))
+    });
+});
+
+app.MapPost("/settings/validate-folder", async (HttpRequest req) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    var folder = GetString(body, "folder") ?? GetString(body, "path") ?? string.Empty;
+    bool exists = !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder);
+    int count = exists ? Directory.EnumerateFiles(folder).Count(f => Path.GetExtension(f).ToLowerInvariant() is ".lnk" or ".url" or ".exe") : 0;
+    return Results.Ok(new { valid = exists, exists, gameCount = count });
+});
+
+app.MapPost("/settings/test-steamgriddb", async (HttpRequest req, GenreAndCoverService gc) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    return Results.Ok(await gc.TestSteamGridDbKeyAsync(GetString(body, "apiKey")));
+});
+
+app.MapGet("/settings/detect-steam", () => Results.Ok(AchievementsService.DetectLocalSteamUser()));
+
+app.MapPost("/settings/test-steam", async (HttpRequest req, AchievementsService ach) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    return Results.Ok(await ach.TestSteamApiKeyAsync(GetString(body, "apiKey"), GetString(body, "steamId")));
+});
+
+// ===== Sistema: Stats, Áudio, Tela, Volume, Mídia, Mouse, Teclado =====
+app.MapGet("/system/stats", (SystemCommandDispatcher sys) => Results.Ok(sys.Local.GetSystemStats()));
+
+app.MapGet("/system/audio", async (SystemCommandDispatcher sys, WsConnectionManager ws) =>
+{
+    var (vol, devs) = await sys.GetAudioStatusAsync();
+    ws.UpdateCachedAudio(vol.Volume, vol.Muted, devs);
+    return Results.Ok(new { volume = vol.Volume, muted = vol.Muted, devices = devs });
+});
+
+app.MapPost("/system/audio/device", async (HttpRequest req, SystemCommandDispatcher sys, WsConnectionManager ws) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    var deviceId = GetString(body, "deviceId");
+    if (string.IsNullOrWhiteSpace(deviceId))
+        return Results.BadRequest(new { success = false, message = "deviceId obrigatório" });
+
+    var (_, currentDevs) = await sys.GetAudioStatusAsync();
+    var matched = currentDevs.FirstOrDefault(d => d.Id == deviceId);
+    if (matched is null)
+        return Results.BadRequest(new { success = false, message = "Dispositivo de áudio inválido" });
+
+    await sys.SetDefaultAudioDeviceAsync(matched.Id);
+    var (vol, devs) = await sys.GetAudioStatusAsync();
+    ws.UpdateCachedAudio(vol.Volume, vol.Muted, devs);
+    await ws.BroadcastVolumeAsync("device_switch");
+    return Results.Ok(new { success = true, devices = devs });
+});
+
+app.MapGet("/system/display", async (SystemCommandDispatcher sys) =>
+{
+    var d = await sys.GetDisplayStateAsync();
+    return Results.Ok(new { success = true, mode = d.Mode, label = d.Label });
+});
+
+app.MapPost("/system/display", async (HttpRequest req, SystemCommandDispatcher sys, WsConnectionManager ws) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    var mode = (GetString(body, "mode") ?? "toggle").Trim().ToLowerInvariant();
+    if (mode is not ("toggle" or "internal" or "external" or "clone" or "extend" or "pc" or "tv"))
+        return Results.BadRequest(new { success = false, message = "Modo de tela inválido" });
+
+    var updated = await sys.SetDisplayModeAsync(mode);
+    await ws.BroadcastDisplayAsync(updated);
+    return Results.Ok(new { success = true, mode = updated.Mode, label = updated.Label });
+});
+
+app.MapPost("/system/volume", async (HttpRequest req, SystemCommandDispatcher sys, WsConnectionManager ws) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    var action = (GetString(body, "action") ?? string.Empty).ToLowerInvariant();
+    VolumeState st;
+    if (action == "up") st = await sys.AdjustVolumeRelativeAsync(3);
+    else if (action == "down") st = await sys.AdjustVolumeRelativeAsync(-3);
+    else if (action == "mute") st = await sys.ToggleMuteAsync();
+    else if (action == "set" && body.HasValue && body.Value.TryGetProperty("value", out var vEl) && vEl.TryGetDouble(out double dv))
+        st = await sys.SetVolumeAsync((int)Math.Round(dv));
+    else
+        return Results.BadRequest(new { success = false, message = "Ação de volume inválida" });
+
+    ws.UpdateCachedAudio(st.Volume, st.Muted);
+    await ws.BroadcastVolumeAsync("http");
+    return Results.Ok(new { success = true, action, volume = st.Volume, muted = st.Muted });
+});
+
+app.MapPost("/system/media", async (HttpRequest req, SystemCommandDispatcher sys) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    var action = (GetString(body, "action") ?? string.Empty).ToLowerInvariant();
+    if (action is not ("play_pause" or "playpause" or "next" or "prev"))
+        return Results.BadRequest(new { success = false, message = "Ação de mídia inválida" });
+
+    await sys.ExecuteKeyAsync(action);
+    return Results.Ok(new { success = true, action });
+});
+
+app.MapPost("/system/mouse", async (HttpRequest req, SystemCommandDispatcher sys) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    var action = (GetString(body, "action") ?? "move").ToLowerInvariant();
+    switch (action)
+    {
+        case "move": await sys.MoveMouseAsync(GetInt(body, "dx"), GetInt(body, "dy")); break;
+        case "down": await sys.MouseDownAsync(GetString(body, "button") ?? "left"); break;
+        case "up": await sys.MouseUpAsync(GetString(body, "button") ?? "left"); break;
+        case "click": await sys.MouseClickAsync(GetString(body, "button") ?? "left"); break;
+        case "scroll": await sys.MouseScrollAsync(GetInt(body, "delta")); break;
+        default: return Results.BadRequest(new { success = false, message = "Ação de mouse inválida" });
+    }
+    return Results.Ok(new { success = true, action });
+});
+
+app.MapPost("/system/key", async (HttpRequest req, SystemCommandDispatcher sys) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    var key = GetString(body, "key") ?? GetString(body, "action") ?? string.Empty;
+    var mode = GetString(body, "mode") ?? "press";
+    if (!await sys.ExecuteKeyAsync(key, mode))
+        return Results.BadRequest(new { success = false, message = "Tecla não suportada" });
+    return Results.Ok(new { success = true, key, mode });
+});
+
+app.MapPost("/system/keyboard", async (HttpRequest req, SystemCommandDispatcher sys) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    var text = GetString(body, "text") ?? string.Empty;
+    if (text.Length > 2000) return Results.BadRequest(new { success = false, message = "Texto excede limite de 2000 caracteres." });
+    await sys.TypeTextAsync(text);
+    return Results.Ok(new { success = true, length = text.Length });
+});
+
+// ===== Envio de Arquivos (stream seguro + bloqueio de extensões executáveis) =====
+app.MapGet("/system/files/config", (EnvConfigService cfg) => Results.Ok(new
+{
+    success = true,
+    uploadFolder = FileTransferService.ResolveUploadFolder(cfg.UploadFolder),
+    blockedExtensions = FileTransferService.BlockedUploadExtensions.OrderBy(e => e).ToArray()
+}));
+
+app.MapPost("/system/files/upload", async (HttpRequest req, EnvConfigService cfg) =>
+{
+    var rawName = req.Headers["x-file-name"].ToString();
+    if (string.IsNullOrWhiteSpace(rawName))
+        rawName = req.Query["filename"].ToString();
+
+    var safeName = FileTransferService.SanitizeUploadFilename(rawName);
+    if (FileTransferService.IsBlockedUploadExtension(safeName))
+    {
+        return Results.BadRequest(new
+        {
+            success = false,
+            code = "BLOCKED_FILE_EXTENSION",
+            message = $"Extensão de arquivo bloqueada por segurança ({Path.GetExtension(safeName)})."
+        });
+    }
+
+    var destDir = FileTransferService.ResolveUploadFolder(cfg.UploadFolder);
+    Directory.CreateDirectory(destDir);
+    var (fileName, filePath) = FileTransferService.ResolveUniqueFilePath(destDir, safeName);
+
+    long written = 0;
+    await using (var fs = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true))
+    {
+        await req.Body.CopyToAsync(fs);
+        written = fs.Length;
+    }
+
+    return Results.Ok(new
+    {
+        success = true,
+        fileName,
+        filePath,
+        sizeBytes = written
+    });
+});
+
+// ===== Energia & Wake-on-LAN =====
+app.MapGet("/system/power", (PowerTimerService power) => Results.Ok(new
+{
+    success = true,
+    schedule = power.GetCurrentSnapshot()
+}));
+
+app.MapPost("/system/power", async (HttpRequest req, PowerTimerService power) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    var action = (GetString(body, "action") ?? string.Empty).Trim().ToLowerInvariant();
+
+    if (action is "cancel" or "abort")
+    {
+        bool had = power.Cancel();
+        return Results.Ok(new { success = true, cancelled = had, schedule = (object?)null });
+    }
+
+    if (action is not ("shutdown" or "restart" or "reboot" or "sleep" or "suspend"))
+        return Results.BadRequest(new { success = false, message = "Ação de energia inválida." });
+
+    double? delaySec = GetDouble(body, "delaySeconds") ?? GetDouble(body, "seconds") ?? GetDouble(body, "timerSec");
+    double? delayMin = GetDouble(body, "delayMinutes") ?? GetDouble(body, "minutes");
+
+    if (delaySec.HasValue || delayMin.HasValue)
+    {
+        var val = PowerTimerService.ResolveSleepTimerSeconds(delaySec, delayMin);
+        if (!val.Valid) return Results.BadRequest(new { success = false, message = val.Error });
+
+        var sched = power.Schedule(action, val.Seconds);
+        return Results.Ok(new
+        {
+            success = true,
+            scheduled = true,
+            schedule = sched,
+            message = $"Ação '{action}' agendada para {PowerTimerService.FormatPowerDurationPt(val.Seconds)}."
+        });
+    }
+
+    // Ação imediata com atraso de 500ms para garantir entrega da resposta HTTP antes do desligamento
+    _ = Task.Run(async () =>
+    {
+        await Task.Delay(500);
+        NativeSystemControl.ExecutePowerAction(action);
+    });
+    return Results.Ok(new { success = true, action, immediate = true });
+});
+
+app.MapPost("/system/wake", async (HttpRequest req, EnvConfigService cfg) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    var wol = WolService.DetectTarget(serverIp: cfg.ServerIp, envMac: cfg.WolMac, envBroadcast: cfg.WolBroadcastIp);
+    var mac = WolService.NormalizeMacAddress(GetString(body, "mac") ?? wol.Mac);
+    var broadcastIp = (GetString(body, "broadcastIp") ?? wol.BroadcastIp ?? "255.255.255.255").Trim();
+    int port = GetInt(body, "port") is > 0 and <= 65535 ? GetInt(body, "port") : 9;
+
+    if (string.IsNullOrEmpty(mac))
+        return Results.BadRequest(new { success = false, message = "Endereço MAC inválido ou não configurado." });
+    if (!SecurityGuard.IsValidWolBroadcastIp(broadcastIp))
+        return Results.BadRequest(new { success = false, message = "Endereço de broadcast WoL inválido." });
+
+    await WolService.SendMagicPacketAsync(mac, broadcastIp, port);
+    return Results.Ok(new { success = true, mac, broadcastIp, port });
+});
+
+// ===== Auto-Update APK Android =====
+app.MapGet("/system/app-update/check", async (string? currentVersion, string? force, UpdateServices updates) =>
+{
+    bool forceRefresh = force is "1" or "true";
+    return Results.Ok(await updates.CheckApkUpdateAsync(currentVersion, forceRefresh));
+});
+
+app.MapGet("/system/app-update/download", async (string? version, HttpContext ctx, UpdateServices updates) =>
+{
+    var resolved = await updates.ResolveApkDownloadAsync(version);
+    if (resolved is null)
+        return Results.NotFound(new { success = false, message = "APK não encontrado para a versão solicitada." });
+
+    ctx.Response.Headers["X-Apk-Sha256"] = resolved.Value.Sha256;
+    ctx.Response.Headers["Content-Disposition"] = $"attachment; filename=\"{resolved.Value.FileName}\"";
+    return Results.File(resolved.Value.FilePath, "application/vnd.android.package-archive", resolved.Value.FileName);
+});
+
+app.Run();
+
+// ===== Helpers =====
+static async Task<JsonElement?> ReadJsonBodyAsync(HttpRequest req)
+{
+    try
+    {
+        if (req.ContentLength == 0) return null;
+        using var doc = await JsonDocument.ParseAsync(req.Body);
+        return doc.RootElement.Clone();
+    }
+    catch { return null; }
+}
+
+static string? GetString(JsonElement? el, string prop)
+    => el.HasValue && el.Value.ValueKind == JsonValueKind.Object && el.Value.TryGetProperty(prop, out var p) && p.ValueKind == JsonValueKind.String
+        ? p.GetString()
+        : null;
+
+static int GetInt(JsonElement? el, string prop)
+    => el.HasValue && el.Value.ValueKind == JsonValueKind.Object && el.Value.TryGetProperty(prop, out var p) && p.TryGetInt32(out int v)
+        ? v
+        : 0;
+
+static long? GetLong(JsonElement? el, string prop)
+    => el.HasValue && el.Value.ValueKind == JsonValueKind.Object && el.Value.TryGetProperty(prop, out var p) && p.TryGetInt64(out long v)
+        ? v
+        : null;
+
+static double? GetDouble(JsonElement? el, string prop)
+    => el.HasValue && el.Value.ValueKind == JsonValueKind.Object && el.Value.TryGetProperty(prop, out var p) && p.TryGetDouble(out double v)
+        ? v
+        : null;
+
+static object ToFrontendGameDto(GameRecord g) => new
+{
+    id = g.Id,
+    name = g.CustomName ?? g.Name,
+    originalName = g.Name,
+    customName = g.CustomName,
+    path = g.Path,
+    extension = g.Extension,
+    cover = g.Cover,
+    resolvedExe = g.ResolvedExe,
+    steamId = g.SteamId,
+    playTime = g.PlayTime,
+    playTimeFormatted = GameLibraryService.FormatDurationText(g.PlayTime),
+    playCount = g.PlayCount,
+    favorite = g.Favorite == 1,
+    lastPlayed = g.LastPlayed,
+    genre = g.Genre ?? "Ação",
+    savePath = g.SavePath,
+    saveAutoBackup = g.SaveAutoBackup == 1,
+    lastSaveBackupAt = g.LastSaveBackupAt
+};
+
+public partial class Program { }

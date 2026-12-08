@@ -1,0 +1,40 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameLauncher.Core", "GameLauncher.Core\GameLauncher.Core.csproj", "{3A412AE8-8BBA-44E2-BF66-36ACDC5B5AD8}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameLauncher.Service", "GameLauncher.Service\GameLauncher.Service.csproj", "{2A5C2167-F7DD-4424-A735-69BBA80D8B98}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameLauncher.Tray", "GameLauncher.Tray\GameLauncher.Tray.csproj", "{6303A98B-6740-424A-AA5F-77486D281B77}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameLauncher.Tests", "GameLauncher.Tests\GameLauncher.Tests.csproj", "{BC296A83-C937-43DC-875C-DBCF510D0476}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{3A412AE8-8BBA-44E2-BF66-36ACDC5B5AD8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3A412AE8-8BBA-44E2-BF66-36ACDC5B5AD8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3A412AE8-8BBA-44E2-BF66-36ACDC5B5AD8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3A412AE8-8BBA-44E2-BF66-36ACDC5B5AD8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2A5C2167-F7DD-4424-A735-69BBA80D8B98}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2A5C2167-F7DD-4424-A735-69BBA80D8B98}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2A5C2167-F7DD-4424-A735-69BBA80D8B98}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2A5C2167-F7DD-4424-A735-69BBA80D8B98}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6303A98B-6740-424A-AA5F-77486D281B77}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6303A98B-6740-424A-AA5F-77486D281B77}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6303A98B-6740-424A-AA5F-77486D281B77}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6303A98B-6740-424A-AA5F-77486D281B77}.Release|Any CPU.Build.0 = Release|Any CPU
+		{BC296A83-C937-43DC-875C-DBCF510D0476}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{BC296A83-C937-43DC-875C-DBCF510D0476}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BC296A83-C937-43DC-875C-DBCF510D0476}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{BC296A83-C937-43DC-875C-DBCF510D0476}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

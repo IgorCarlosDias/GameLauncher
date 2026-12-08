@@ -1,0 +1,444 @@
+using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace GameLauncher.Core.Services;
+
+public sealed class SessionIpcRequest
+{
+    [JsonPropertyName("cmd")]
+    public string Cmd { get; set; } = string.Empty;
+
+    [JsonPropertyName("a")]
+    public string? Arg1 { get; set; }
+
+    [JsonPropertyName("b")]
+    public string? Arg2 { get; set; }
+
+    [JsonPropertyName("c")]
+    public string? Arg3 { get; set; }
+
+    [JsonPropertyName("x")]
+    public int X { get; set; }
+
+    [JsonPropertyName("y")]
+    public int Y { get; set; }
+}
+
+public sealed class SessionIpcResponse
+{
+    [JsonPropertyName("ok")]
+    public bool Ok { get; set; }
+
+    [JsonPropertyName("json")]
+    public string? JsonPayload { get; set; }
+
+    [JsonPropertyName("error")]
+    public string? Error { get; set; }
+}
+
+/// <summary>
+/// Servidor Named Pipe executado dentro do GameLauncher.exe (sessão interativa do usuário — Session N),
+/// seguindo o padrão do RemotePC Host: recebe comandos de UI/input/áudio/launch vindos do
+/// GameLauncher.Service (Session 0 / LocalSystem) com ACL restrita a SYSTEM + Administradores + usuário atual.
+/// </summary>
+public sealed class SessionAgentPipeServer : IDisposable
+{
+    public const string PipeName = "GameLauncherSessionAgent";
+
+    private readonly NativeSystemControl _sys;
+    private readonly Action<string>? _log;
+    private CancellationTokenSource? _cts;
+
+    public SessionAgentPipeServer(NativeSystemControl sys, Action<string>? log = null)
+    {
+        _sys = sys;
+        _log = log;
+    }
+
+    public void Start()
+    {
+        if (_cts is not null) return;
+        _cts = new CancellationTokenSource();
+        _ = Task.Run(() => AcceptLoopAsync(_cts.Token));
+    }
+
+    private async Task AcceptLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            NamedPipeServerStream? server = null;
+            try
+            {
+                var security = BuildPipeSecurity();
+                server = NamedPipeServerStreamAcl.Create(
+                    PipeName,
+                    PipeDirection.InOut,
+                    NamedPipeServerStream.MaxAllowedServerInstances,
+                    PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous,
+                    4096,
+                    4096,
+                    security);
+
+                await server.WaitForConnectionAsync(ct);
+                var connected = server;
+                server = null;
+                _ = Task.Run(() => HandleClientAsync(connected, ct), ct);
+            }
+            catch (OperationCanceledException)
+            {
+                server?.Dispose();
+                break;
+            }
+            catch (Exception ex)
+            {
+                server?.Dispose();
+                _log?.Invoke($"[SessionAgent] Erro no Named Pipe: {ex.Message}");
+                await Task.Delay(500, ct);
+            }
+        }
+    }
+
+    private async Task HandleClientAsync(NamedPipeServerStream pipe, CancellationToken ct)
+    {
+        await using (pipe)
+        using (var reader = new StreamReader(pipe, Encoding.UTF8, false, 4096, leaveOpen: true))
+        await using (var writer = new StreamWriter(pipe, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true })
+        {
+            while (!ct.IsCancellationRequested && pipe.IsConnected)
+            {
+                var line = await reader.ReadLineAsync(ct);
+                if (line is null) break;
+
+                var resp = DispatchLocal(line);
+                await writer.WriteLineAsync(JsonSerializer.Serialize(resp));
+            }
+        }
+    }
+
+    private SessionIpcResponse DispatchLocal(string rawJson)
+    {
+        try
+        {
+            var req = JsonSerializer.Deserialize<SessionIpcRequest>(rawJson);
+            if (req is null || string.IsNullOrWhiteSpace(req.Cmd))
+                return new SessionIpcResponse { Ok = false, Error = "Invalid command" };
+
+            switch (req.Cmd.ToLowerInvariant())
+            {
+                case "ping":
+                    return new SessionIpcResponse { Ok = true, JsonPayload = "{\"pong\":true}" };
+                case "mouse_move":
+                    _sys.MoveMouseRelative(req.X, req.Y);
+                    return new SessionIpcResponse { Ok = true };
+                case "mouse_down":
+                    _sys.MouseDown(req.Arg1 ?? "left");
+                    return new SessionIpcResponse { Ok = true };
+                case "mouse_up":
+                    _sys.MouseUp(req.Arg1 ?? "left");
+                    return new SessionIpcResponse { Ok = true };
+                case "mouse_click":
+                    _sys.MouseClick(req.Arg1 ?? "left");
+                    return new SessionIpcResponse { Ok = true };
+                case "mouse_scroll":
+                    _sys.MouseScroll(req.X);
+                    return new SessionIpcResponse { Ok = true };
+                case "key":
+                    return new SessionIpcResponse { Ok = _sys.ExecuteKeyAction(req.Arg1 ?? "", req.Arg2 ?? "press") };
+                case "type_text":
+                    _sys.TypeUnicodeText(req.Arg1 ?? "");
+                    return new SessionIpcResponse { Ok = true };
+                case "launch":
+                    return new SessionIpcResponse { Ok = _sys.Launch(req.Arg1 ?? "", req.Arg2, req.Arg3) };
+                case "kill_foreground":
+                    _sys.KillForegroundWindowProcess();
+                    return new SessionIpcResponse { Ok = true };
+                case "audio_get":
+                    return new SessionIpcResponse
+                    {
+                        Ok = true,
+                        JsonPayload = JsonSerializer.Serialize(new
+                        {
+                            vol = _sys.GetVolume(),
+                            devices = _sys.ListAudioDevices()
+                        })
+                    };
+                case "audio_set_vol":
+                    return new SessionIpcResponse { Ok = true, JsonPayload = JsonSerializer.Serialize(_sys.SetVolume(req.X)) };
+                case "audio_step":
+                    return new SessionIpcResponse { Ok = true, JsonPayload = JsonSerializer.Serialize(_sys.AdjustVolumeRelative(req.X)) };
+                case "audio_mute":
+                    return new SessionIpcResponse { Ok = true, JsonPayload = JsonSerializer.Serialize(_sys.ToggleMute()) };
+                case "audio_set_device":
+                    return new SessionIpcResponse { Ok = _sys.SetDefaultAudioDevice(req.Arg1 ?? "") };
+                case "display_get":
+                    return new SessionIpcResponse { Ok = true, JsonPayload = JsonSerializer.Serialize(_sys.GetDisplayState()) };
+                case "display_set":
+                    return new SessionIpcResponse { Ok = true, JsonPayload = JsonSerializer.Serialize(_sys.SetDisplayMode(req.Arg1 ?? "toggle")) };
+                case "steam_running_appid":
+                    return new SessionIpcResponse { Ok = true, JsonPayload = NativeSystemControl.GetSteamRunningAppId() ?? string.Empty };
+                default:
+                    return new SessionIpcResponse { Ok = false, Error = "Unknown cmd" };
+            }
+        }
+        catch (Exception ex)
+        {
+            return new SessionIpcResponse { Ok = false, Error = ex.Message };
+        }
+    }
+
+    private static PipeSecurity BuildPipeSecurity()
+    {
+        var ps = new PipeSecurity();
+        ps.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            PipeAccessRights.FullControl,
+            AccessControlType.Allow));
+        ps.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+            PipeAccessRights.FullControl,
+            AccessControlType.Allow));
+
+        var currentUser = WindowsIdentity.GetCurrent().User;
+        if (currentUser is not null)
+        {
+            ps.AddAccessRule(new PipeAccessRule(
+                currentUser,
+                PipeAccessRights.FullControl,
+                AccessControlType.Allow));
+        }
+
+        return ps;
+    }
+
+    public void Stop()
+    {
+        try { _cts?.Cancel(); } catch { }
+        _cts?.Dispose();
+        _cts = null;
+    }
+
+    public void Dispose() => Stop();
+}
+
+/// <summary>
+/// Fachada unificada usada pelo GameLauncher.Service:
+/// - Quando o serviço roda em Session 0 (Windows Service), delega ações interativas via Named Pipe ao GameLauncher.exe (Session N).
+/// - Quando o serviço roda interativamente (dev/console) ou quando o pipe não está conectado em sessão interativa, executa in-process diretamente.
+/// </summary>
+public sealed class SystemCommandDispatcher : IDisposable
+{
+    public NativeSystemControl Local { get; }
+    private readonly bool _isSessionZero;
+    private readonly SemaphoreSlim _pipeLock = new(1, 1);
+
+    public event Action<int, bool, string, bool>? VolumeChanged;
+
+    public SystemCommandDispatcher(NativeSystemControl local)
+    {
+        Local = local;
+        _isSessionZero = System.Diagnostics.Process.GetCurrentProcess().SessionId == 0;
+        Local.VolumeChanged += (v, m, src, devCh) => VolumeChanged?.Invoke(v, m, src, devCh);
+        if (!_isSessionZero)
+        {
+            Local.StartVolumeWatcher();
+        }
+    }
+
+    public bool IsSessionZero => _isSessionZero;
+
+    private async Task<SessionIpcResponse?> TrySendToSessionAgentAsync(SessionIpcRequest req, int timeoutMs = 1500)
+    {
+        await _pipeLock.WaitAsync();
+        try
+        {
+            using var client = new NamedPipeClientStream(".", SessionAgentPipeServer.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            using var cts = new CancellationTokenSource(timeoutMs);
+            await client.ConnectAsync(cts.Token);
+
+            using var writer = new StreamWriter(client, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true };
+            using var reader = new StreamReader(client, Encoding.UTF8, false, 4096, leaveOpen: true);
+
+            await writer.WriteLineAsync(JsonSerializer.Serialize(req));
+            var respLine = await reader.ReadLineAsync(cts.Token);
+            if (string.IsNullOrWhiteSpace(respLine)) return null;
+            return JsonSerializer.Deserialize<SessionIpcResponse>(respLine);
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            _pipeLock.Release();
+        }
+    }
+
+    public async Task MoveMouseAsync(int dx, int dy)
+    {
+        if (_isSessionZero)
+        {
+            await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "mouse_move", X = dx, Y = dy }, 300);
+            return;
+        }
+        Local.MoveMouseRelative(dx, dy);
+    }
+
+    public async Task MouseDownAsync(string button)
+    {
+        if (_isSessionZero) { await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "mouse_down", Arg1 = button }, 300); return; }
+        Local.MouseDown(button);
+    }
+
+    public async Task MouseUpAsync(string button)
+    {
+        if (_isSessionZero) { await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "mouse_up", Arg1 = button }, 300); return; }
+        Local.MouseUp(button);
+    }
+
+    public async Task MouseClickAsync(string button)
+    {
+        if (_isSessionZero) { await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "mouse_click", Arg1 = button }, 500); return; }
+        Local.MouseClick(button);
+    }
+
+    public async Task MouseScrollAsync(int delta)
+    {
+        if (_isSessionZero) { await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "mouse_scroll", X = delta }, 300); return; }
+        Local.MouseScroll(delta);
+    }
+
+    public async Task<bool> ExecuteKeyAsync(string key, string mode = "press")
+    {
+        if (_isSessionZero)
+        {
+            var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "key", Arg1 = key, Arg2 = mode }, 600);
+            return r?.Ok ?? false;
+        }
+        return Local.ExecuteKeyAction(key, mode);
+    }
+
+    public async Task TypeTextAsync(string text)
+    {
+        if (_isSessionZero) { await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "type_text", Arg1 = text }, 1500); return; }
+        Local.TypeUnicodeText(text);
+    }
+
+    public async Task<bool> LaunchAsync(string filePath, string? workingDir = null, string? arguments = null)
+    {
+        if (_isSessionZero)
+        {
+            var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "launch", Arg1 = filePath, Arg2 = workingDir, Arg3 = arguments }, 3000);
+            if (r is not null) return r.Ok;
+        }
+        return Local.Launch(filePath, workingDir, arguments);
+    }
+
+    public async Task KillForegroundAsync()
+    {
+        if (_isSessionZero) { await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "kill_foreground" }, 1000); return; }
+        Local.KillForegroundWindowProcess();
+    }
+
+    public async Task<(VolumeState Volume, List<AudioDeviceInfo> Devices)> GetAudioStatusAsync()
+    {
+        if (_isSessionZero)
+        {
+            var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "audio_get" }, 1500);
+            if (r is { Ok: true, JsonPayload: not null })
+            {
+                using var doc = JsonDocument.Parse(r.JsonPayload);
+                var vol = doc.RootElement.GetProperty("vol").Deserialize<VolumeState>() ?? new VolumeState(50, false);
+                var devs = doc.RootElement.GetProperty("devices").Deserialize<List<AudioDeviceInfo>>() ?? new();
+                return (vol, devs);
+            }
+        }
+        return (Local.GetVolume(), Local.ListAudioDevices());
+    }
+
+    public async Task<VolumeState> SetVolumeAsync(int pct)
+    {
+        if (_isSessionZero)
+        {
+            var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "audio_set_vol", X = pct }, 800);
+            if (r is { Ok: true, JsonPayload: not null })
+                return JsonSerializer.Deserialize<VolumeState>(r.JsonPayload) ?? new VolumeState(pct, false);
+        }
+        return Local.SetVolume(pct);
+    }
+
+    public async Task<VolumeState> AdjustVolumeRelativeAsync(int delta)
+    {
+        if (_isSessionZero)
+        {
+            var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "audio_step", X = delta }, 800);
+            if (r is { Ok: true, JsonPayload: not null })
+                return JsonSerializer.Deserialize<VolumeState>(r.JsonPayload) ?? new VolumeState(50, false);
+        }
+        return Local.AdjustVolumeRelative(delta);
+    }
+
+    public async Task<VolumeState> ToggleMuteAsync()
+    {
+        if (_isSessionZero)
+        {
+            var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "audio_mute" }, 800);
+            if (r is { Ok: true, JsonPayload: not null })
+                return JsonSerializer.Deserialize<VolumeState>(r.JsonPayload) ?? new VolumeState(50, false);
+        }
+        return Local.ToggleMute();
+    }
+
+    public async Task<bool> SetDefaultAudioDeviceAsync(string deviceId)
+    {
+        if (_isSessionZero)
+        {
+            var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "audio_set_device", Arg1 = deviceId }, 1500);
+            if (r is not null) return r.Ok;
+        }
+        return Local.SetDefaultAudioDevice(deviceId);
+    }
+
+    public async Task<DisplayState> GetDisplayStateAsync()
+    {
+        if (_isSessionZero)
+        {
+            var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "display_get" }, 1500);
+            if (r is { Ok: true, JsonPayload: not null })
+                return JsonSerializer.Deserialize<DisplayState>(r.JsonPayload) ?? new DisplayState("unknown", "Desconhecido");
+        }
+        return Local.GetDisplayState();
+    }
+
+    public async Task<DisplayState> SetDisplayModeAsync(string target)
+    {
+        if (_isSessionZero)
+        {
+            var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "display_set", Arg1 = target }, 4000);
+            if (r is { Ok: true, JsonPayload: not null })
+                return JsonSerializer.Deserialize<DisplayState>(r.JsonPayload) ?? new DisplayState(target, target);
+        }
+        return Local.SetDisplayMode(target);
+    }
+
+    public async Task<string?> GetSteamRunningAppIdAsync()
+    {
+        if (_isSessionZero)
+        {
+            var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "steam_running_appid" }, 600);
+            if (r is { Ok: true } && !string.IsNullOrWhiteSpace(r.JsonPayload))
+                return r.JsonPayload;
+        }
+        return NativeSystemControl.GetSteamRunningAppId();
+    }
+
+    public void Dispose()
+    {
+        Local.Dispose();
+        _pipeLock.Dispose();
+    }
+}

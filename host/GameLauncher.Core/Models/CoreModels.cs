@@ -1,0 +1,268 @@
+using System.Text.Json.Serialization;
+
+namespace GameLauncher.Core.Models;
+
+public sealed record NetworkInterfaceEntry(
+    string Name,
+    string Address,
+    string Netmask,
+    string Mac,
+    bool IsTailscale,
+    bool IsInternal = false
+);
+
+public sealed record WolCandidate(
+    string Name,
+    string Address,
+    string Netmask,
+    string Mac,
+    string BroadcastIp,
+    bool IsVirtual,
+    bool IsLan,
+    bool IsWired,
+    int Score
+);
+
+public sealed record WolTarget(
+    string Mac,
+    string BroadcastIp,
+    string LanIp,
+    string InterfaceName,
+    string Source,
+    IReadOnlyList<WolCandidate> Candidates
+);
+
+public sealed record HostSnapshot(
+    string LanIp,
+    string TailscaleIp,
+    int Port,
+    string Mac,
+    string BroadcastIp,
+    string Version
+);
+
+public sealed class PairedDevice
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = Guid.NewGuid().ToString();
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = "Dispositivo Android";
+
+    [JsonPropertyName("tokenHash")]
+    public string TokenHash { get; set; } = string.Empty;
+
+    [JsonPropertyName("createdAt")]
+    public string CreatedAt { get; set; } = DateTime.UtcNow.ToString("O");
+
+    [JsonPropertyName("lastUsedAt")]
+    public string LastUsedAt { get; set; } = string.Empty;
+}
+
+public sealed class HostIdentity
+{
+    [JsonPropertyName("hostId")]
+    public string HostId { get; set; } = string.Empty;
+
+    [JsonPropertyName("userId")]
+    public string UserId { get; set; } = string.Empty;
+
+    [JsonPropertyName("hostname")]
+    public string Hostname { get; set; } = Environment.MachineName;
+
+    [JsonPropertyName("hostSecret")]
+    public string HostSecret { get; set; } = string.Empty;
+
+    [JsonPropertyName("localSecret")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LegacyLocalSecret { get; set; }
+
+    [JsonPropertyName("pairedAt")]
+    public string PairedAt { get; set; } = string.Empty;
+
+    [JsonPropertyName("pairedDevices")]
+    public List<PairedDevice> PairedDevices { get; set; } = new();
+}
+
+public sealed class GameRecord
+{
+    [JsonPropertyName("id")]
+    public long Id { get; set; }
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("custom_name")]
+    public string? CustomName { get; set; }
+
+    [JsonPropertyName("path")]
+    public string Path { get; set; } = string.Empty;
+
+    [JsonPropertyName("extension")]
+    public string? Extension { get; set; }
+
+    [JsonPropertyName("cover")]
+    public string? Cover { get; set; }
+
+    [JsonPropertyName("resolved_exe")]
+    public string? ResolvedExe { get; set; }
+
+    [JsonPropertyName("steam_id")]
+    public string? SteamId { get; set; }
+
+    [JsonPropertyName("play_time")]
+    public long PlayTime { get; set; }
+
+    [JsonPropertyName("play_count")]
+    public long PlayCount { get; set; }
+
+    [JsonPropertyName("favorite")]
+    public int Favorite { get; set; }
+
+    [JsonPropertyName("last_played")]
+    public string? LastPlayed { get; set; }
+
+    [JsonPropertyName("genre")]
+    public string? Genre { get; set; }
+
+    [JsonPropertyName("save_path")]
+    public string? SavePath { get; set; }
+
+    [JsonPropertyName("save_auto_backup")]
+    public int SaveAutoBackup { get; set; } = 1;
+
+    [JsonPropertyName("last_save_hash")]
+    public string? LastSaveHash { get; set; }
+
+    [JsonPropertyName("last_save_backup_at")]
+    public string? LastSaveBackupAt { get; set; }
+}
+
+public sealed class SessionRecord
+{
+    [JsonPropertyName("id")]
+    public long Id { get; set; }
+
+    [JsonPropertyName("game_id")]
+    public long GameId { get; set; }
+
+    [JsonPropertyName("started_at")]
+    public string? StartedAt { get; set; }
+
+    [JsonPropertyName("ended_at")]
+    public string? EndedAt { get; set; }
+
+    [JsonPropertyName("duration")]
+    public long Duration { get; set; }
+}
+
+public sealed class AchievementRecord
+{
+    [JsonPropertyName("id")]
+    public long Id { get; set; }
+
+    [JsonPropertyName("game_id")]
+    public long GameId { get; set; }
+
+    [JsonPropertyName("steam_id")]
+    public string SteamId { get; set; } = string.Empty;
+
+    [JsonPropertyName("api_name")]
+    public string ApiName { get; set; } = string.Empty;
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("description")]
+    public string? Description { get; set; }
+
+    [JsonPropertyName("icon_url")]
+    public string? IconUrl { get; set; }
+
+    [JsonPropertyName("icon_gray_url")]
+    public string? IconGrayUrl { get; set; }
+
+    [JsonPropertyName("hidden")]
+    public int Hidden { get; set; }
+
+    [JsonPropertyName("achieved")]
+    public int Achieved { get; set; }
+
+    [JsonPropertyName("unlock_time")]
+    public long UnlockTime { get; set; }
+
+    [JsonPropertyName("updated_at")]
+    public string? UpdatedAt { get; set; }
+}
+
+public sealed class SaveBackupRecord
+{
+    [JsonPropertyName("id")]
+    public long Id { get; set; }
+
+    [JsonPropertyName("cloud_id")]
+    public long? CloudId { get; set; }
+
+    [JsonPropertyName("game_id")]
+    public long GameId { get; set; }
+
+    [JsonPropertyName("game_identifier")]
+    public string GameIdentifier { get; set; } = string.Empty;
+
+    [JsonPropertyName("storage_path")]
+    public string StoragePath { get; set; } = string.Empty;
+
+    [JsonPropertyName("part_count")]
+    public int PartCount { get; set; } = 1;
+
+    [JsonPropertyName("file_size")]
+    public long FileSize { get; set; }
+
+    [JsonPropertyName("uncompressed_size")]
+    public long UncompressedSize { get; set; }
+
+    [JsonPropertyName("file_count")]
+    public int FileCount { get; set; }
+
+    [JsonPropertyName("file_hash")]
+    public string FileHash { get; set; } = string.Empty;
+
+    [JsonPropertyName("save_path")]
+    public string? SavePath { get; set; }
+
+    [JsonPropertyName("source")]
+    public string Source { get; set; } = "manual";
+
+    [JsonPropertyName("device_name")]
+    public string? DeviceName { get; set; }
+
+    [JsonPropertyName("created_at")]
+    public string CreatedAt { get; set; } = string.Empty;
+}
+
+public sealed class ActiveGameState
+{
+    [JsonPropertyName("gameId")]
+    public long GameId { get; set; }
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("cover")]
+    public string? Cover { get; set; }
+
+    [JsonPropertyName("startedAt")]
+    public string StartedAt { get; set; } = DateTime.UtcNow.ToString("O");
+
+    [JsonPropertyName("elapsedSeconds")]
+    public long ElapsedSeconds { get; set; }
+
+    [JsonPropertyName("pid")]
+    public int? Pid { get; set; }
+
+    [JsonPropertyName("processName")]
+    public string? ProcessName { get; set; }
+
+    [JsonPropertyName("steamId")]
+    public string? SteamId { get; set; }
+}
