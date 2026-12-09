@@ -13,7 +13,7 @@ export function useCoverSearch({ toast }) {
     try {
       setResults(await gamesApi.searchCovers(gameId, term));
     } catch (err) {
-      toast.show(errorMessage(err, "Erro ao buscar capas no SteamGridDB"), "error");
+      toast.show(errorMessage(err, "Erro ao buscar capas"), "error");
     } finally {
       setLoading(false);
     }

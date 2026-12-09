@@ -31,7 +31,7 @@ export default function SteamAchievementsSheet({ game, onClose }) {
         setError(res?.error || "Conquistas indisponíveis para este jogo.");
       }
     } catch (err) {
-      setError(err?.message || "Erro ao consultar conquistas na nuvem.");
+      setError(err?.message || "Erro ao consultar conquistas na Cloud.");
     } finally {
       setLoading(false);
     }
@@ -96,7 +96,7 @@ export default function SteamAchievementsSheet({ game, onClose }) {
                       border: "1px solid rgba(255, 255, 255, 0.08)",
                     }}
                   >
-                    {unlocked ? <CheckCircle2 size={18} color="#22c55e" /> : <Lock size={16} style={{ opacity: 0.5 }} />}
+                    {unlocked ? <CheckCircle2 size={18} color="var(--sem-play)" /> : <Lock size={16} style={{ opacity: 0.5 }} />}
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontWeight: 600, fontSize: "0.9rem" }}>{ach.name || ach.apiname}</div>
                       {ach.description && (

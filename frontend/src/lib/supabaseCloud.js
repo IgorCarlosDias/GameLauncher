@@ -78,7 +78,7 @@ export function formatOAuthErrorMessage(rawCodeOrMsg, rawDescription = "") {
     return "A vinculação manual está desativada no Supabase. Ative 'Enable Manual Linking' em Authentication → Settings no painel do Supabase.";
   }
   if (combined.includes("identity_already_exists") || combined.includes("already linked")) {
-    return "Esta conta Google já está vinculada a outro perfil GameLauncher.";
+    return "Esta conta Google já está vinculada a outro perfil SyncRemote PC.";
   }
   if (combined.includes("access_denied")) {
     return "Autorização cancelada na tela do Google.";

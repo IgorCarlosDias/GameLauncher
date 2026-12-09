@@ -35,9 +35,9 @@
 /* Primário / Jogar / Confirmar Positivo — Jade Fosco */
 .btn-primary {
   background-color: var(--sem-play-strong);
-  border-color: rgba(255, 255, 255, 0.08);
+  border-color: rgba(245, 242, 236, 0.08);
   box-shadow: var(--bevel-top);
-  color: #ffffff;
+  color: var(--brand-sand);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -95,14 +95,14 @@
 }
 
 .btn-audio-soft:hover:not(:disabled) {
-  background-color: rgba(212, 148, 62, 0.22);
+  background-color: rgba(184, 74, 50, 0.22);
 }
 
 /* Atalhos / Teclado / Touchpad — Grafite Estanho Fosco */
 .btn-input {
   background-color: var(--sem-input-strong);
-  border-color: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
+  border-color: rgba(245, 242, 236, 0.08);
+  color: var(--brand-sand);
 }
 
 .btn-input:hover:not(:disabled) {
@@ -124,7 +124,7 @@
 /* Alerta / Suspender / Reiniciar — Ocre Queimado */
 .btn-warn {
   background-color: var(--sem-warn-strong);
-  color: #ffffff;
+  color: var(--brand-sand);
 }
 
 .btn-warn:hover:not(:disabled) {
@@ -141,7 +141,7 @@
 /* Destrutivo: Alt+F4 / Desligar / Excluir — Carmesim Fosco */
 .btn-danger {
   background-color: var(--sem-danger);
-  color: #ffffff;
+  color: var(--brand-sand);
 }
 
 .btn-danger:hover:not(:disabled) {
@@ -242,7 +242,7 @@
 
 .icon-btn--danger:hover:not(:disabled) {
   background-color: var(--sem-danger);
-  color: #ffffff;
+  color: var(--brand-sand);
 }
 
 /* ==========================================================================
@@ -360,7 +360,7 @@
   height: 26px;
   border-radius: var(--radius-xs);
   background-color: rgba(0, 0, 0, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(245, 242, 236, 0.14);
   color: var(--text-primary);
   flex-shrink: 0;
 }
@@ -927,12 +927,12 @@ select.field__input {
 }
 
 .toggle-switch input:checked + .toggle-slider {
-  background-color: var(--sem-play-strong);
-  border-color: var(--sem-play);
+  background-color: var(--gl-accent);
+  border-color: var(--gl-accent-strong);
 }
 
 .toggle-switch input:checked + .toggle-slider::before {
-  background-color: #ffffff;
+  background-color: var(--brand-sand);
   transform: translateX(20px);
 }
 
@@ -1426,4 +1426,13 @@ select.field__input {
   .update-sheet__footer .btn {
     flex: 0 0 auto;
   }
+}
+
+/* Logos de provedores de login (Google / Steam) */
+.provider-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
 }

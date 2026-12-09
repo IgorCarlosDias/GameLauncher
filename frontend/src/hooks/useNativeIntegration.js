@@ -19,7 +19,7 @@ export function useNativeIntegration({ page, navigate }) {
     if (!isNativeApp()) return undefined;
 
     StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
-    StatusBar.setBackgroundColor({ color: "#000000" }).catch(() => {});
+    StatusBar.setBackgroundColor({ color: "#23272D" }).catch(() => {});
     StatusBar.setStyle({ style: StatusBarStyle.Dark }).catch(() => {});
 
     let listenerHandle = null;

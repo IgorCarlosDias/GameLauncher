@@ -622,7 +622,7 @@
   position: relative;
   border-radius: var(--radius-lg);
   overflow: hidden;
-  background-color: #000000;
+  background-color: var(--surface-1);
   border: 1px solid var(--border-subtle);
   transition: transform var(--duration-fast) var(--ease-out), border-color var(--duration-fast);
 }
@@ -671,7 +671,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  background: #0b1120;
+  background: var(--surface-1);
 }
 
 .game-card__img {
@@ -722,7 +722,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  background-color: #090a0d;
+  background-color: var(--surface-1);
   color: var(--text-tertiary);
 }
 
@@ -776,7 +776,7 @@
   height: 24px;
   border-radius: var(--radius-xs);
   background-color: rgba(0, 0, 0, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(245, 242, 236, 0.12);
   color: var(--gl-accent);
   flex-shrink: 0;
 }
@@ -789,7 +789,7 @@
   padding: 0 7px;
   border-radius: var(--radius-xs);
   background-color: var(--sem-play-strong);
-  color: #ffffff;
+  color: var(--brand-sand);
   font-family: var(--font-mono);
   font-size: 0.6rem;
   font-weight: 700;
@@ -801,7 +801,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background-color: #ffffff;
+  background-color: var(--brand-sand);
   animation: gl-pulse 1.2s ease-in-out infinite;
 }
 
@@ -875,7 +875,7 @@
   height: 28px;
   border-radius: var(--radius-full);
   background-color: rgba(0, 0, 0, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(245, 242, 236, 0.16);
   color: var(--text-primary);
   display: flex;
   align-items: center;
@@ -1064,7 +1064,7 @@
   position: absolute;
   inset: 0;
   transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.035), transparent);
+  background: linear-gradient(90deg, transparent, rgba(245, 242, 236, 0.035), transparent);
   animation: gl-shimmer 1.5s infinite;
 }
 
@@ -1859,7 +1859,7 @@
   height: 17px;
   border-radius: 50%;
   background-color: var(--sem-play);
-  color: #050506;
+  color: var(--gl-titanium-ink);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1976,7 +1976,7 @@
 .game-card__play {
   background-color: var(--sem-play-strong);
   border-color: var(--sem-play-border);
-  color: #fff;
+  color: var(--brand-sand);
 }
 
 .game-card__play:hover {
@@ -1992,7 +1992,7 @@
 
 .game-row__play:hover {
   background-color: var(--sem-play-strong);
-  color: #fff;
+  color: var(--brand-sand);
 }
 
 .game-card__meta-time--muted {

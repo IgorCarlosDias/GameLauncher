@@ -131,10 +131,10 @@ export default function SaveManagerSheet({
 
       const res = await gamesApi.backupSave(gameId, { force });
       if (res?.skipped) {
-        toast.show(res.message || "O save na nuvem já está atualizado!", "info");
+        toast.show(res.message || "O save na Cloud já está atualizado!", "info");
       } else if (res?.success) {
         toast.show(
-          `☁️ Backup salvo na nuvem (${formatBytes(res.backup?.fileSize || 0)})!`,
+          `☁️ Backup salvo na Cloud (${formatBytes(res.backup?.fileSize || 0)})!`,
           "success"
         );
         await loadSaveDetails(gameId);
@@ -143,7 +143,7 @@ export default function SaveManagerSheet({
     } catch (err) {
       const data = err?.response?.data;
       if (data?.setupSql) setSetupSql(data.setupSql);
-      toast.show(errorMessage(err, "Erro ao enviar save para a Nuvem"), "error");
+      toast.show(errorMessage(err, "Erro ao enviar save para a Cloud"), "error");
     } finally {
       setBusyAction("");
     }
@@ -169,7 +169,7 @@ export default function SaveManagerSheet({
         onUpdated?.();
       }
     } catch (err) {
-      toast.show(errorMessage(err, "Falha ao restaurar save da nuvem"), "error");
+      toast.show(errorMessage(err, "Falha ao restaurar save da Cloud"), "error");
     } finally {
       setBusyAction("");
     }
@@ -182,7 +182,7 @@ export default function SaveManagerSheet({
     setBusyAction("delete");
     try {
       await gamesApi.deleteSaveBackup(gameId, backup.id);
-      toast.show("Versão de backup removida da nuvem", "info");
+      toast.show("Versão de backup removida da Cloud", "info");
       await loadSaveDetails(gameId);
       onUpdated?.();
     } catch (err) {
@@ -207,10 +207,10 @@ export default function SaveManagerSheet({
     try {
       await navigator.clipboard.writeText(sqlText);
       setCopiedSql(true);
-      toast.show("Script SQL copiado! Cole no SQL Editor da Nuvem e clique em Run.", "success");
+      toast.show("Script SQL copiado! Cole no SQL Editor da Cloud e clique em Run.", "success");
       setTimeout(() => setCopiedSql(false), 3000);
     } catch {
-      toast.show("Não foi possível copiar automaticamente. Veja backend/supabase_game_saves.sql", "warning");
+      toast.show("Não foi possível copiar automaticamente.", "warning");
     }
   }
 
@@ -221,7 +221,7 @@ export default function SaveManagerSheet({
       <Sheet
         open={open}
         onClose={onClose}
-        title="Saves na Nuvem"
+        title="Saves na Cloud"
         subtitle={game?.name || ""}
         footer={
           <>
@@ -230,7 +230,7 @@ export default function SaveManagerSheet({
               className="btn btn-secondary"
               onClick={() => setConfirmRestore("latest")}
               disabled={Boolean(busyAction) || loading || running || backups.length === 0 || !storageReady}
-              title={running ? "Feche o jogo antes de restaurar" : "Baixar último save da nuvem"}
+              title={running ? "Feche o jogo antes de restaurar" : "Baixar último save da Cloud"}
             >
               {busyAction === "restore" ? <Loader2 size={16} className="spin" /> : <CloudDownload size={16} />}
               Restaurar
@@ -250,18 +250,18 @@ export default function SaveManagerSheet({
         {loading ? (
           <div className="save-sheet-loading">
             <Loader2 size={22} className="spin" />
-            <span>Verificando saves locais e na nuvem…</span>
+            <span>Verificando saves locais e na Cloud…</span>
           </div>
         ) : (
           <div className="form-stack">
-            {/* Aviso caso o Supabase não esteja configurado ou falte rodar o SQL do bucket */}
+            {/* Aviso caso a Cloud não esteja configurado ou falte rodar o SQL do bucket */}
             {storageStatus && !storageStatus.ready && (
               <div className="save-alert-box">
                 <div className="save-alert-box__header">
                   <AlertTriangle size={18} />
                   <strong>
                     {storageStatus.needSetupSql
-                      ? "Configuração inicial do Bucket na Nuvem"
+                      ? "Configuração inicial da Cloud"
                       : "Serviço Cloud pendente"}
                   </strong>
                 </div>
@@ -383,7 +383,7 @@ export default function SaveManagerSheet({
             <div className="save-toggle-row">
               <div>
                 <strong>Backup automático ao fechar</strong>
-                <small>Compacta e envia para o Supabase sempre que houver novo progresso</small>
+                <small>Compacta e envia para a Cloud sempre que houver novo progresso</small>
               </div>
               <label className="toggle-switch">
                 <input
@@ -402,7 +402,7 @@ export default function SaveManagerSheet({
             {/* Histórico de Backups na Nuvem */}
             <div className="save-history">
               <div className="save-history__header">
-                <span className="field__label">Versões salvas na nuvem ({backups.length})</span>
+                <span className="field__label">Versões salvas na Cloud ({backups.length})</span>
                 {backups.length > 0 && storageReady && (
                   <button
                     type="button"
@@ -471,7 +471,7 @@ export default function SaveManagerSheet({
 
       <ConfirmDialog
         open={Boolean(confirmRestore)}
-        title="📥 Restaurar save da nuvem?"
+        title="📥 Restaurar save da Cloud?"
         message={
           confirmRestore === "latest"
             ? `O save mais recente de "${game?.name}" (${formatDateTime(backups[0]?.createdAt)}) será baixado e extraído no PC. Uma cópia de segurança local do save atual será guardada automaticamente antes de sobrescrever.`
@@ -485,8 +485,8 @@ export default function SaveManagerSheet({
 
       <ConfirmDialog
         open={Boolean(confirmDelete)}
-        title="🗑️ Excluir backup da nuvem?"
-        message={`Remover permanentemente o backup de ${formatDateTime(confirmDelete?.createdAt)} do Supabase Storage?`}
+        title="🗑️ Excluir backup da Cloud?"
+        message={`Remover permanentemente o backup de ${formatDateTime(confirmDelete?.createdAt)} da Cloud?`}
         confirmLabel="Excluir"
         cancelLabel="Cancelar"
         tone="danger"

@@ -14,6 +14,13 @@ import Sheet from "../ui/Sheet";
 import { formatBytes } from "../../lib/appUpdater";
 import { haptic } from "../../lib/haptics";
 
+/** Títulos de release ainda publicados com o nome antigo são exibidos com a marca atual. */
+function displayReleaseTitle(rawTitle, latestVersion) {
+  const title = String(rawTitle || "").trim();
+  if (!title) return `SyncRemote PC v${latestVersion}`;
+  return title.replace(/game\s*launcher(\s+remote)?/gi, "SyncRemote PC");
+}
+
 function formatPublishedDate(iso) {
   if (!iso) return "";
   try {
@@ -146,7 +153,7 @@ export default function UpdateSheet({ appUpdate }) {
       open={sheetOpen}
       onClose={isDownloading ? () => {} : closeSheet}
       title="Atualização Disponível"
-      subtitle={updateInfo?.releaseTitle || `GameLauncher v${latestVersion}`}
+      subtitle={displayReleaseTitle(updateInfo?.releaseTitle, latestVersion)}
       footer={footer}
       className="update-sheet"
     >
@@ -259,7 +266,7 @@ export default function UpdateSheet({ appUpdate }) {
           </ul>
         ) : (
           <p className="update-notes__empty">
-            Melhorias de estabilidade, correções e recursos mais recentes do GameLauncher.
+            Melhorias de estabilidade, correções e recursos mais recentes do SyncRemote PC.
           </p>
         )}
       </div>

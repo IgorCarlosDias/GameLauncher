@@ -1,14 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
-  Gamepad2,
   KeyRound,
   Loader2,
-  LogIn,
   LogOut,
   Plus,
   Radar,
   Server,
-  Wifi,
   X,
 } from "lucide-react";
 import { DEFAULT_API_PORT, getServerConfig } from "../../api";
@@ -35,6 +32,8 @@ import {
   syncCloudLinkedHosts,
   waitForLinkedHostTokens,
 } from "../../lib/linkedHosts";
+import BrandMark from "../brand/BrandMark";
+import ProviderIcon from "./ProviderIcon";
 
 /**
  * Modal de conta e conexão automática com o PC Host.
@@ -74,7 +73,7 @@ export default function AuthModal({ open, reason = "", canDismiss = false, onClo
     }
     if (!host.deviceToken) {
       setStatusMessage(
-        `O PC "${host.hostname}" precisa ser pareado neste dispositivo. Abra "Vincular Celular" no GameLauncher do PC e digite o código de 6 dígitos abaixo.`
+        `O PC "${host.hostname}" precisa ser pareado neste dispositivo. Abra "Vincular Celular" no SyncRemote PC do computador e digite o código de 6 dígitos abaixo.`
       );
       return;
     }
@@ -91,7 +90,7 @@ export default function AuthModal({ open, reason = "", canDismiss = false, onClo
     if (!srv?.ip) return;
     if (srv.requiresAuth && !srv.localToken) {
       setStatusMessage(
-        `O PC "${srv.hostname || srv.ip}" exige autenticação. Abra "Vincular Celular" no GameLauncher do PC e informe o código de 6 dígitos acima.`
+        `O PC "${srv.hostname || srv.ip}" exige autenticação. Abra "Vincular Celular" no SyncRemote PC do computador e informe o código de 6 dígitos acima.`
       );
       return;
     }
@@ -142,7 +141,7 @@ export default function AuthModal({ open, reason = "", canDismiss = false, onClo
     } catch (err) {
       const msg = String(err?.message || "");
       if (msg.toLowerCase().includes("failed to fetch")) {
-        setStatusMessage("Não foi possível consultar seus PCs na nuvem agora. Você pode usar 'Detectar PC na Rede Local'.");
+        setStatusMessage("Não foi possível consultar seus PCs na Cloud agora. Você pode usar 'Detectar PC na Rede Local'.");
       } else {
         setStatusMessage(msg || "Erro ao consultar PCs vinculados.");
       }
@@ -215,7 +214,7 @@ export default function AuthModal({ open, reason = "", canDismiss = false, onClo
 
     if (isAuthRejection) {
       setStatusMessage(
-        "Autorização necessária neste PC. Abra \"Vincular Celular\" no GameLauncher do computador e digite o código de 6 dígitos."
+        "Autorização necessária neste PC. Abra \"Vincular Celular\" no SyncRemote PC do computador e digite o código de 6 dígitos."
       );
     }
 
@@ -336,11 +335,11 @@ export default function AuthModal({ open, reason = "", canDismiss = false, onClo
         )}
 
         <div className="auth-modal-icon-wrap" aria-hidden="true">
-          <Wifi size={24} />
+          <BrandMark size={28} />
         </div>
 
         <h2 id="auth-modal-title" className="auth-modal-title">
-          {session ? "Seus PCs Vinculados" : "Conectar ao GameLauncher"}
+          {session ? "Seus PCs Vinculados" : "Conectar ao SyncRemote PC"}
         </h2>
 
         <p className="auth-modal-desc">
@@ -360,7 +359,7 @@ export default function AuthModal({ open, reason = "", canDismiss = false, onClo
                 onClick={handleGoogleLogin}
                 disabled={loadingCloud}
               >
-                <LogIn size={16} />
+                <ProviderIcon provider="google" size={16} />
                 <span>Entrar com Google</span>
               </button>
 
@@ -370,7 +369,7 @@ export default function AuthModal({ open, reason = "", canDismiss = false, onClo
                 onClick={handleSteamLogin}
                 disabled={loadingCloud}
               >
-                <Gamepad2 size={16} />
+                <ProviderIcon provider="steam" size={16} />
                 <span>Entrar com Steam</span>
               </button>
             </div>

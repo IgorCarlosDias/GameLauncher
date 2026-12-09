@@ -4,6 +4,7 @@ import { NAV_TABS } from "./navTabs";
 import PowerStatusBadge from "./PowerStatusBadge";
 import QuickBar from "./QuickBar";
 import { haptic } from "../../lib/haptics";
+import BrandMark from "../brand/BrandMark";
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION || "1.15.0";
 
@@ -30,9 +31,9 @@ export default function AppSidebar({
     <aside className="app-sidebar" aria-label="Navegação desktop">
       <div className="app-sidebar__top">
         <div className="app-sidebar__brand">
-          <img src="/gamepad.svg" alt="" className="app-sidebar__logo" width="34" height="34" />
+          <BrandMark size={34} className="app-sidebar__logo" />
           <div className="app-sidebar__brand-text">
-            <span className="app-sidebar__title">GameLauncher</span>
+            <span className="app-sidebar__title">SyncRemote PC</span>
             <div className="app-sidebar__version-row">
               <span className="app-sidebar__version">v{APP_VERSION}</span>
               {appUpdate?.hasUpdate && (

@@ -31,7 +31,7 @@ const SETTINGS_SECTIONS = [
     id: "account",
     label: "Conta",
     title: "Conta & Privacidade",
-    subtitle: "Gerencie seu perfil GameLauncher na nuvem, provedores vinculados e exclusão de dados.",
+    subtitle: "Gerencie seu perfil SyncRemote PC na Cloud, provedores vinculados e exclusão de dados.",
     Icon: User,
   },
   {
@@ -126,7 +126,7 @@ export default function SettingsPage({
     cloudSession?.user?.user_metadata?.name ||
     googleIdentity?.name ||
     cloudSession?.user?.email?.split("@")[0] ||
-    "Usuário GameLauncher";
+    "Usuário SyncRemote PC";
 
   useEffect(() => {
     if (!isCloudAuthConfigured) return undefined;
@@ -336,7 +336,7 @@ export default function SettingsPage({
   async function handleDeleteAccount() {
     fireHaptic(30);
     const ok = window.confirm(
-      "Tem certeza que deseja excluir permanentemente sua conta e todos os dados na nuvem? Esta ação não pode ser desfeita."
+      "Tem certeza que deseja excluir permanentemente sua conta e todos os dados na Cloud? Esta ação não pode ser desfeita."
     );
     if (!ok) return;
     try {
@@ -355,7 +355,7 @@ export default function SettingsPage({
       await linkSteamAccount({ keepHost: true });
       setTimeout(() => setLinkingSteam(false), 6000);
     } catch (err) {
-      showToast?.(err?.message || "Configure o Supabase Cloud para vincular a Steam.", "info");
+      showToast?.(err?.message || "Entre na sua conta Cloud para vincular a Steam.", "info");
       setLinkingSteam(false);
     }
   }

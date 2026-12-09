@@ -468,9 +468,9 @@
 }
 
 .stats-rank-badge--silver {
-  background-color: rgba(154, 159, 171, 0.14);
-  border: 1px solid rgba(154, 159, 171, 0.34);
-  color: #dcdfe6;
+  background-color: rgba(171, 166, 157, 0.14);
+  border: 1px solid rgba(171, 166, 157, 0.34);
+  color: var(--text-primary);
 }
 
 .stats-rank-badge--bronze {
@@ -650,9 +650,9 @@
 .auth-modal-icon-wrap {
   width: 48px;
   height: 48px;
-  border-radius: var(--radius-full);
-  background-color: var(--gl-accent-soft);
-  border: 1px solid var(--gl-accent-border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-1);
+  border: 1px solid var(--border-card);
   color: var(--gl-accent);
   display: flex;
   align-items: center;

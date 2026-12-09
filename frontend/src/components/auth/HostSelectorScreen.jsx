@@ -39,6 +39,7 @@ import {
 } from "../../lib/supabaseCloud";
 import { triggerWakeOnLan } from "../../lib/wol";
 import "../../styles/host-menu.css";
+import BrandMark from "../brand/BrandMark";
 
 const HOST_PROBE_TIMEOUT_MS = 1800;
 const WOL_POLL_INTERVAL_MS = 2500;
@@ -200,7 +201,7 @@ export default function HostSelectorScreen({
       if (anyCleartextBlocked) {
         setFeedbackTone("error");
         setMessage(
-          "Conexão HTTP bloqueada pela política de rede/cleartext do Android. Use Tailscale HTTPS (https://<seu-pc>.ts.net) ou verifique o IP/TLS do host."
+          "Conexão HTTP bloqueada pela política de rede/cleartext do Android. Use o endereço HTTPS de acesso remoto do PC ou verifique o IP/TLS do host."
         );
       }
     },
@@ -475,7 +476,10 @@ export default function HostSelectorScreen({
         </button>
 
         <div className="host-selector-header__center">
-          <span className="host-selector-header__brand">GAMELAUNCHER</span>
+          <span className="host-selector-header__brand">
+            <BrandMark size={14} />
+            SyncRemote PC
+          </span>
           <span className="host-selector-header__user">{userName}</span>
         </div>
 
@@ -530,7 +534,7 @@ export default function HostSelectorScreen({
                     : "";
                 const secondaryNet =
                   host.lanIp && host.tailscaleIp && host.lanIp !== host.tailscaleIp
-                    ? ` · Tailscale ${host.tailscaleIp}`
+                    ? ` · Remoto ${host.tailscaleIp}`
                     : "";
 
                 return (

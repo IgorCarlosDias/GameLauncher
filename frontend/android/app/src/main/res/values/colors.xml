@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="colorPrimary">#D4943E</color>
-    <color name="colorPrimaryDark">#000000</color>
-    <color name="colorAccent">#D4943E</color>
-    <color name="splashBackground">#000000</color>
+    <!-- Paleta oficial SyncRemote PC -->
+    <color name="brandGraphite">#23272D</color>
+    <color name="brandTerracotta">#B84A32</color>
+    <color name="brandSand">#F5F2EC</color>
+
+    <color name="colorPrimary">@color/brandGraphite</color>
+    <color name="colorPrimaryDark">@color/brandGraphite</color>
+    <color name="colorAccent">@color/brandTerracotta</color>
+    <color name="splashBackground">@color/brandGraphite</color>
 </resources>

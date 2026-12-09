@@ -186,7 +186,7 @@ export async function startNativeApkUpdate({ githubDownloadUrl = "", downloadPat
   }
   return NativeAppUpdater.downloadAndInstall({
     url,
-    fileName: fileName || "GameLauncher-update.apk",
+    fileName: fileName || "SyncRemotePC-update.apk",
     expectedSha256: cleanSha,
   });
 }
@@ -238,7 +238,7 @@ export async function subscribeNativeDownloadProgress(callback) {
  * Fallback seguro para navegador Web: baixa o APK com Bearer Token (sem expor token na URL)
  * e inicia o salvamento local no dispositivo.
  */
-export async function downloadApkInBrowser({ downloadPath, fileName = "GameLauncher-android.apk" }) {
+export async function downloadApkInBrowser({ downloadPath, fileName = "SyncRemotePC-android.apk" }) {
   const url = buildApkDownloadUrl(downloadPath);
   if (!url) {
     throw new Error("Endereço do servidor não configurado.");

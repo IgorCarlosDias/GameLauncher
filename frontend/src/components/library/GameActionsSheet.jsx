@@ -82,11 +82,11 @@ export default function GameActionsSheet({
             {getPlatform(current) === "local" && onSaves && (
               <Action
                 icon={CloudUpload}
-                label="Saves na Nuvem"
+                label="Saves na Cloud"
                 hint={
                   current.lastSaveBackupAt
                     ? `Último backup: ${formatDateTime(current.lastSaveBackupAt)}`
-                    : "Backup e restauração na Nuvem"
+                    : "Backup e restauração na Cloud"
                 }
                 onClick={act(onSaves)}
               />

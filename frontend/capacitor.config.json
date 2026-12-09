@@ -1,8 +1,8 @@
 {
   "appId": "com.gamelauncher.remote",
-  "appName": "GameLauncher",
+  "appName": "SyncRemote PC",
   "webDir": "dist",
-  "backgroundColor": "#000000",
+  "backgroundColor": "#23272D",
   "server": {
     "androidScheme": "https",
     "cleartext": false,
@@ -16,7 +16,7 @@
   "plugins": {
     "StatusBar": {
       "style": "DARK",
-      "backgroundColor": "#000000",
+      "backgroundColor": "#23272D",
       "overlaysWebView": false
     }
   }
