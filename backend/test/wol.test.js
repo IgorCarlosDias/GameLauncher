@@ -82,7 +82,7 @@ describe("detectWakeOnLanTarget", () => {
       serverIp: "192.168.1.50",
     });
     assert.equal(res.mac, "D8:BB:C1:44:55:66");
-    assert.equal(res.broadcastIp, "192.168.0.255");
+    assert.equal(res.broadcastIp, "192.168.1.255");
     assert.equal(res.lanIp, "192.168.1.50");
     assert.equal(res.interfaceName, "Ethernet");
   });

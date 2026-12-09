@@ -89,8 +89,12 @@ function parseSha256Content(content) {
  */
 function resolveSafeDistFile(distDir, fileName) {
   const baseDir = path.resolve(distDir);
-  const safeName = path.basename(String(fileName || ""));
-  if (!safeName || safeName !== String(fileName || "")) return null;
+  const rawName = String(fileName || "");
+  // Rejeita separadores de AMBAS as plataformas: no Linux (CI) "\\" não é separador
+  // para o path.basename, mas continua perigoso se o arquivo for servido no Windows.
+  if (!rawName || /[\\/\0]/.test(rawName) || rawName === "." || rawName === "..") return null;
+  const safeName = path.basename(rawName);
+  if (safeName !== rawName) return null;
   const fullPath = path.resolve(baseDir, safeName);
   if (!fullPath.startsWith(baseDir + path.sep)) return null;
   return fullPath;
