@@ -31,7 +31,7 @@ export default function SphericalNotification({ notification, isLeaving, onDismi
             />
           ) : (
             <div className="launch-toast-thumb placeholder">
-              <Gamepad2 size={20} aria-hidden="true" />
+              <Gamepad2 size={14} aria-hidden="true" />
             </div>
           )}
 
@@ -40,18 +40,18 @@ export default function SphericalNotification({ notification, isLeaving, onDismi
               <span className="launch-toast-badge">
                 {isEnded ? (
                   <>
-                    <CheckCircle2 size={12} className="launch-badge-icon" aria-hidden="true" />
-                    <span>ENCERRADO</span>
+                    <CheckCircle2 size={11} className="launch-badge-icon" aria-hidden="true" />
+                    <span>Encerrado</span>
                   </>
                 ) : (
                   <>
-                    <Rocket size={12} className="launch-badge-icon" aria-hidden="true" />
-                    <span>INICIADO</span>
+                    <Rocket size={11} className="launch-badge-icon" aria-hidden="true" />
+                    <span>Iniciado</span>
                   </>
                 )}
               </span>
+              <strong className="launch-toast-title">{notification.name}</strong>
             </div>
-            <strong className="launch-toast-title">{notification.name}</strong>
             <span className="launch-toast-playtime">
               {isEnded ? "Sessão: " : "Tempo jogado: "}
               <strong>{notification.detail}</strong>
@@ -68,7 +68,7 @@ export default function SphericalNotification({ notification, isLeaving, onDismi
             title="Fechar notificação"
             aria-label="Fechar notificação"
           >
-            <X size={16} />
+            <X size={14} />
           </button>
         </div>
         <div className="launch-toast-timer-bar" />

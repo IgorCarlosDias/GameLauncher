@@ -9,24 +9,39 @@ const ICONS = {
   error: XCircle,
 };
 
-const DURATION_MS = 2800;
+const DURATION_MS = 2600;
+const LEAVE_MS = 160; // igual à animação gl-toast-out
 
+/** Aviso compacto e fixo (não desloca o layout), com entrada e saída curtas. */
 export function ToastProvider({ children }) {
   const [toast, setToast] = useState(null);
   const timerRef = useRef(null);
+  const leaveTimerRef = useRef(null);
 
   const hide = useCallback(() => {
     clearTimeout(timerRef.current);
-    setToast(null);
+    clearTimeout(leaveTimerRef.current);
+    setToast((prev) => (prev ? { ...prev, leaving: true } : prev));
+    leaveTimerRef.current = setTimeout(() => setToast(null), LEAVE_MS);
   }, []);
 
-  const show = useCallback((message, type = "info") => {
-    clearTimeout(timerRef.current);
-    setToast({ message, type, key: Date.now() });
-    timerRef.current = setTimeout(() => setToast(null), DURATION_MS);
-  }, []);
+  const show = useCallback(
+    (message, type = "info") => {
+      clearTimeout(timerRef.current);
+      clearTimeout(leaveTimerRef.current);
+      setToast({ message, type, key: Date.now(), leaving: false });
+      timerRef.current = setTimeout(hide, DURATION_MS);
+    },
+    [hide]
+  );
 
-  useEffect(() => () => clearTimeout(timerRef.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(timerRef.current);
+      clearTimeout(leaveTimerRef.current);
+    },
+    []
+  );
 
   const value = useMemo(() => ({ show, hide }), [show, hide]);
   const Icon = toast ? ICONS[toast.type] || Info : null;
@@ -36,8 +51,8 @@ export function ToastProvider({ children }) {
       {children}
       {toast && (
         <div className="toast-viewport" role="status" aria-live="polite">
-          <div key={toast.key} className={`toast toast--${toast.type}`}>
-            <Icon size={18} aria-hidden="true" />
+          <div key={toast.key} className={`toast toast--${toast.type}${toast.leaving ? " is-leaving" : ""}`}>
+            <Icon size={15} aria-hidden="true" />
             <span>{toast.message}</span>
           </div>
         </div>

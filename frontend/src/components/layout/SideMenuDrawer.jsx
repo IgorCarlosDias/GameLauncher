@@ -111,6 +111,15 @@ export default function SideMenuDrawer({
 
               <button
                 type="button"
+                className={`side-drawer__item${activePage === "games" ? " is-active" : ""}`}
+                onClick={() => go("games")}
+              >
+                <Gamepad2 size={18} />
+                <span>Games</span>
+              </button>
+
+              <button
+                type="button"
                 className={`side-drawer__item${activePage === "remote" ? " is-active" : ""}`}
                 onClick={() => go("remote")}
               >

@@ -15,7 +15,7 @@ import {
  * - Toque curto = clique esquerdo; toque simultâneo com 2 dedos = clique direito
  * - Rastro e guias desenhados em Areia e Terracota
  */
-export default function TouchpadCanvas({ sensitivity = 2.1, angleSnapEnabled = true, pcOnline = true }) {
+export default function TouchpadCanvas({ sensitivity = 2.1, angleSnapEnabled = true, pcOnline = true, children }) {
 
   const angleSnapEnabledRef = useRef(angleSnapEnabled);
   useEffect(() => {
@@ -180,7 +180,7 @@ export default function TouchpadCanvas({ sensitivity = 2.1, angleSnapEnabled = t
         ctx.strokeStyle = `rgba(184, 74, 50, ${guideAlpha})`;
         if (state.snapLockedAxis === "x") {
           ctx.moveTo(16, state.currentLocalY);
-          ctx.lineTo(width - 16, state.currentLocalY);
+          ctx.lineTo(width - 70, state.currentLocalY);
         } else {
           ctx.moveTo(state.currentLocalX, 16);
           ctx.lineTo(state.currentLocalX, height - 16);
@@ -474,6 +474,8 @@ export default function TouchpadCanvas({ sensitivity = 2.1, angleSnapEnabled = t
         </div>
         <canvas ref={canvasRef} className="touchpad-canvas" />
       </div>
+      {/* Controles sobrepostos dentro da caixa do trackpad (ex.: trilho Pg Up / Pg Down) */}
+      {children}
     </div>
   );
 }

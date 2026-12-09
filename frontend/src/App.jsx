@@ -339,8 +339,10 @@ function SyncRemoteApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLo
 
         {/* Conteúdo da Página Ativa */}
         <main className="app-main">
-          {page === "library" && (
+          {(page === "library" || page === "games") && (
             <LibraryPage
+              key={page}
+              view={page === "library" ? "home" : "games"}
               library={library}
               activeGamesManager={activeGamesManager}
               pcStatus={pcStatus}
@@ -359,6 +361,7 @@ function SyncRemoteApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLo
                 <QuickActions
                   pcOnline={pcStatus.online}
                   onOpenControl={() => handleNavigate("remote")}
+                  onOpenGames={() => handleNavigate("games")}
                   onOpenFiles={() => openSheet("files")}
                   onOpenStats={() => handleNavigate("stats")}
                   onOpenCloud={() => handleNavigate("settings", { tab: "account" })}

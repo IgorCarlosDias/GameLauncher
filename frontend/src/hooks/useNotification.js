@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const AUTO_DISMISS_MS = 5400;
-const LEAVE_ANIMATION_MS = 450;
+const AUTO_DISMISS_MS = 4200;
+const LEAVE_ANIMATION_MS = 170; // igual à animação gl-notif-out
 
 /** Estado da notificação esférica (início/término de jogo) com auto-dismiss e animação de saída. */
 export function useNotification() {

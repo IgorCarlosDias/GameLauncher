@@ -266,6 +266,16 @@ public sealed class SystemCommandDispatcher : IDisposable
 
     public bool IsSessionZero => _isSessionZero;
 
+    // Último estado de áudio informado pelo agente de sessão. No Session 0 o COM local não
+    // enxerga o áudio do usuário, então este valor é a referência quando o IPC falha.
+    private VolumeState? _lastAgentVolume;
+
+    private VolumeState TrackAgentVolume(VolumeState state)
+    {
+        _lastAgentVolume = state;
+        return state;
+    }
+
     private NamedPipeClientStream? _persistentPipe;
     private StreamWriter? _pipeWriter;
     private StreamReader? _pipeReader;
@@ -399,9 +409,9 @@ public sealed class SystemCommandDispatcher : IDisposable
             if (r is { Ok: true, JsonPayload: not null })
             {
                 using var doc = JsonDocument.Parse(r.JsonPayload);
-                var vol = doc.RootElement.GetProperty("vol").Deserialize<VolumeState>() ?? new VolumeState(50, false);
+                var vol = doc.RootElement.GetProperty("vol").Deserialize<VolumeState>();
                 var devs = doc.RootElement.GetProperty("devices").Deserialize<List<AudioDeviceInfo>>() ?? new();
-                return (vol, devs);
+                return (vol is null ? _lastAgentVolume ?? new VolumeState(50, false) : TrackAgentVolume(vol), devs);
             }
         }
         return (Local.GetVolume(), Local.ListAudioDevices());
@@ -413,7 +423,7 @@ public sealed class SystemCommandDispatcher : IDisposable
         {
             var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "audio_set_vol", X = pct }, 800);
             if (r is { Ok: true, JsonPayload: not null })
-                return JsonSerializer.Deserialize<VolumeState>(r.JsonPayload) ?? new VolumeState(pct, false);
+                return TrackAgentVolume(JsonSerializer.Deserialize<VolumeState>(r.JsonPayload) ?? new VolumeState(pct, false));
         }
         return Local.SetVolume(pct);
     }
@@ -423,8 +433,8 @@ public sealed class SystemCommandDispatcher : IDisposable
         if (_isSessionZero)
         {
             var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "audio_step", X = delta }, 800);
-            if (r is { Ok: true, JsonPayload: not null })
-                return JsonSerializer.Deserialize<VolumeState>(r.JsonPayload) ?? new VolumeState(50, false);
+            if (r is { Ok: true, JsonPayload: not null } && JsonSerializer.Deserialize<VolumeState>(r.JsonPayload) is { } stepped)
+                return TrackAgentVolume(stepped);
         }
         return Local.AdjustVolumeRelative(delta);
     }
@@ -442,14 +452,21 @@ public sealed class SystemCommandDispatcher : IDisposable
             var g = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "audio_get_vol" }, 1500);
             if (g is { Ok: true, JsonPayload: not null })
                 current = JsonSerializer.Deserialize<VolumeState>(g.JsonPayload);
-            current ??= Local.GetVolume();
+            // Sem resposta do agente, usa o último estado que ele informou (o COM do Session 0
+            // não enxerga o áudio do usuário e devolveria um valor sem relação com o PC)
+            current ??= _lastAgentVolume ?? Local.GetVolume();
 
             bool target = !current.Muted;
             var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "audio_set_mute", X = target ? 1 : 0 }, 1500);
             if (r is { Ok: true, JsonPayload: not null })
-                return JsonSerializer.Deserialize<VolumeState>(r.JsonPayload) ?? new VolumeState(current.Volume, target);
+                return TrackAgentVolume(JsonSerializer.Deserialize<VolumeState>(r.JsonPayload) ?? new VolumeState(current.Volume, target));
 
-            // Seguro repetir: SetMute é idempotente
+            // Segunda tentativa no agente (SetMute é idempotente, repetir não desfaz o mudo)
+            r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "audio_set_mute", X = target ? 1 : 0 }, 1500);
+            if (r is { Ok: true, JsonPayload: not null })
+                return TrackAgentVolume(JsonSerializer.Deserialize<VolumeState>(r.JsonPayload) ?? new VolumeState(current.Volume, target));
+
+            // Último recurso: tecla de mudo local (mesmo comportamento anterior)
             return Local.SetMute(target);
         }
         return Local.ToggleMute();

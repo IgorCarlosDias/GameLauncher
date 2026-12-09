@@ -323,8 +323,16 @@ public sealed class NativeSystemControl : IDisposable
     private bool _hasPrevCpuSample;
     private int _lastCpuPercent;
     private readonly object _cpuLock = new();
-    private readonly object _audioLock = new();
-    private IAudioEndpointVolume? _cachedAudioEndpoint;
+    // Endpoint de áudio em cache POR THREAD: objetos COM criados numa thread (ex.: a thread STA da
+    // interface) e usados em outra (threads do pipe de IPC) podem falhar de forma intermitente.
+    // Com falha, GetVolume devolvia 50%/sem mudo e o toggle de mudo perdia a sincronia.
+    // A "geração" invalida o cache de todas as threads de uma vez (troca de dispositivo, erro COM).
+    [ThreadStatic] private static IAudioEndpointVolume? t_audioEndpoint;
+    [ThreadStatic] private static int t_audioEndpointGeneration;
+    private static int s_audioEndpointGeneration;
+
+    // Último estado de áudio lido/aplicado com sucesso, usado quando o COM falha
+    private VolumeState _lastKnownVolume = new(50, false);
 
     private CancellationTokenSource? _volumeWatcherCts;
     private Thread? _volumeWatcherThread;
@@ -334,27 +342,33 @@ public sealed class NativeSystemControl : IDisposable
     // ===== Audio =====
     private IAudioEndpointVolume GetAudioEndpointVolume()
     {
-        lock (_audioLock)
-        {
-            if (_cachedAudioEndpoint is not null)
-                return _cachedAudioEndpoint;
+        int generation = Volatile.Read(ref s_audioEndpointGeneration);
+        if (t_audioEndpoint is not null && t_audioEndpointGeneration == generation)
+            return t_audioEndpoint;
 
-            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
-            enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out var dev);
-            var iid = typeof(IAudioEndpointVolume).GUID;
-            dev.Activate(ref iid, 23, IntPtr.Zero, out var obj);
-            _cachedAudioEndpoint = (IAudioEndpointVolume)obj;
-            return _cachedAudioEndpoint;
-        }
+        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+        enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out var dev);
+        var iid = typeof(IAudioEndpointVolume).GUID;
+        dev.Activate(ref iid, 23, IntPtr.Zero, out var obj);
+        t_audioEndpoint = (IAudioEndpointVolume)obj;
+        t_audioEndpointGeneration = generation;
+        return t_audioEndpoint;
     }
 
-    private void InvalidateAudioCache()
+    private static void InvalidateAudioCache()
     {
-        lock (_audioLock)
-        {
-            _cachedAudioEndpoint = null;
-        }
+        Interlocked.Increment(ref s_audioEndpointGeneration);
+        t_audioEndpoint = null;
     }
+
+    private VolumeState Remember(VolumeState state)
+    {
+        _lastKnownVolume = state;
+        return state;
+    }
+
+    /// <summary>Último estado de áudio conhecido (sem tocar no COM).</summary>
+    public VolumeState LastKnownVolume => _lastKnownVolume;
 
     public VolumeState GetVolume()
     {
@@ -363,12 +377,26 @@ public sealed class NativeSystemControl : IDisposable
             var vol = GetAudioEndpointVolume();
             vol.GetMasterVolumeLevelScalar(out float level);
             vol.GetMute(out bool muted);
-            return new VolumeState(Math.Clamp((int)Math.Round(level * 100f), 0, 100), muted);
+            return Remember(new VolumeState(Math.Clamp((int)Math.Round(level * 100f), 0, 100), muted));
         }
         catch
         {
             InvalidateAudioCache();
-            return new VolumeState(50, false);
+        }
+
+        // Segunda tentativa com endpoint novo; se ainda falhar, devolve o último estado conhecido
+        // (antes devolvia 50%/sem mudo, o que fazia o toggle de mudo calcular o alvo errado)
+        try
+        {
+            var vol = GetAudioEndpointVolume();
+            vol.GetMasterVolumeLevelScalar(out float level);
+            vol.GetMute(out bool muted);
+            return Remember(new VolumeState(Math.Clamp((int)Math.Round(level * 100f), 0, 100), muted));
+        }
+        catch
+        {
+            InvalidateAudioCache();
+            return _lastKnownVolume;
         }
     }
 
@@ -381,7 +409,10 @@ public sealed class NativeSystemControl : IDisposable
             var ctx = SelfEventContext;
             vol.SetMasterVolumeLevelScalar(pct / 100f, ref ctx);
             if (pct > 0) vol.SetMute(false, ref ctx);
-            return new VolumeState(pct, pct == 0);
+            // Reporta o mudo real (antes reportava "mudo" sempre que o volume era 0)
+            bool mutedNow = pct == 0;
+            try { vol.GetMute(out mutedNow); } catch { }
+            return Remember(new VolumeState(pct, mutedNow));
         }
         catch
         {
@@ -410,14 +441,14 @@ public sealed class NativeSystemControl : IDisposable
                 var ctx = SelfEventContext;
                 vol.SetMasterVolumeLevelScalar(next / 100f, ref ctx);
                 if (deltaPct > 0) vol.SetMute(false, ref ctx);
-                return new VolumeState(next, deltaPct > 0 ? false : cur.Muted);
+                return Remember(new VolumeState(next, deltaPct > 0 ? false : cur.Muted));
             }
             catch
             {
                 InvalidateAudioCache();
             }
         }
-        return new VolumeState(50, false);
+        return _lastKnownVolume;
     }
 
     /// <summary>
@@ -434,17 +465,18 @@ public sealed class NativeSystemControl : IDisposable
                 var ctx = SelfEventContext;
                 vol.SetMute(muted, ref ctx);
                 vol.GetMasterVolumeLevelScalar(out float level);
-                return new VolumeState(Math.Clamp((int)Math.Round(level * 100f), 0, 100), muted);
+                return Remember(new VolumeState(Math.Clamp((int)Math.Round(level * 100f), 0, 100), muted));
             }
             catch
             {
                 InvalidateAudioCache();
             }
         }
-        // Fallback via tecla de hardware só quando o estado atual difere do desejado
+        // Fallback via tecla de hardware só quando o estado atual difere do desejado.
+        // A tecla leva o PC ao estado pedido, então é esse estado que reportamos ao app.
         var cur = GetVolume();
         if (cur.Muted != muted) PressKey(0xAD, true);
-        return GetVolume();
+        return Remember(new VolumeState(cur.Volume, muted));
     }
 
     public VolumeState ToggleMute()
@@ -459,16 +491,17 @@ public sealed class NativeSystemControl : IDisposable
                 bool nextMuted = !muted;
                 vol.SetMute(nextMuted, ref ctx);
                 vol.GetMasterVolumeLevelScalar(out float level);
-                return new VolumeState(Math.Clamp((int)Math.Round(level * 100f), 0, 100), nextMuted);
+                return Remember(new VolumeState(Math.Clamp((int)Math.Round(level * 100f), 0, 100), nextMuted));
             }
             catch
             {
                 InvalidateAudioCache();
             }
         }
-        // Fallback via tecla de hardware VK_VOLUME_MUTE se COM falhar
+        // Fallback via tecla de hardware VK_VOLUME_MUTE se COM falhar: a tecla inverte o mudo
+        var last = _lastKnownVolume;
         PressKey(0xAD, true);
-        return GetVolume();
+        return Remember(new VolumeState(last.Volume, !last.Muted));
     }
 
     public List<AudioDeviceInfo> ListAudioDevices()

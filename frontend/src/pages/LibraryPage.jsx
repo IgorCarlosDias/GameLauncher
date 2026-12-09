@@ -23,6 +23,7 @@ const isString = (v) => typeof v === "string";
 const oneOf = (list) => (v) => list.includes(v);
 
 export default function LibraryPage({
+  view = "home",
   library,
   activeGamesManager,
   pcStatus,
@@ -35,6 +36,8 @@ export default function LibraryPage({
 }) {
   const { games, loading, refreshing, rescan, toggleFavorite, updateGame, load: reloadLibrary } = library;
   const { activeGames, launchingId, launch, close, dismiss } = activeGamesManager;
+  const isHome = view === "home";
+  const isGames = view === "games";
 
   // Filtros, Busca e Exibição
   // Persistidos no localStorage para não se perderem ao trocar de aba ou reabrir o app
@@ -109,12 +112,12 @@ export default function LibraryPage({
   }
 
   return (
-    <div className="home-page">
-      {/* 1. Painel do PC (estado, telemetria, volume e ações frequentes) */}
-      {topPanel}
+    <div className={`home-page home-page--${view}`}>
+      {/* INÍCIO — 1. Painel do PC (estado, telemetria, volume e ações frequentes) */}
+      {isHome && topPanel}
 
       {/* 2. Em execução: jogo aberto e tempo da sessão */}
-      {activeGames.length > 0 && (
+      {isHome && activeGames.length > 0 && (
         <section className="home-section home-running" aria-labelledby="running-title">
           <h2 id="running-title" className="home-section__title">
             Em execução
@@ -132,10 +135,10 @@ export default function LibraryPage({
       )}
 
       {/* 3. Atalhos */}
-      {actionsPanel}
+      {isHome && actionsPanel}
 
-      {/* 4. Continuar jogando */}
-      {recentGames.length > 0 && (
+      {/* GAMES — 4. Continuar jogando */}
+      {isGames && recentGames.length > 0 && (
         <ContinueRail
           games={recentGames}
           runningIds={runningIds}
@@ -146,6 +149,7 @@ export default function LibraryPage({
       )}
 
       {/* 5. Biblioteca completa */}
+      {isGames && (
       <section className="home-section library-block" aria-labelledby="library-title">
         <div className="home-section__head">
           <h2 id="library-title" className="home-section__title">
@@ -212,6 +216,7 @@ export default function LibraryPage({
           </div>
         )}
       </section>
+      )}
 
       {/* Sheets e diálogos de ação */}
       <GameActionsSheet

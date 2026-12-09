@@ -4,7 +4,7 @@ import Sheet from "../components/ui/Sheet";
 import TouchpadCanvas from "../components/remote/TouchpadCanvas";
 import RemoteTypeCard from "../components/remote/RemoteTypeCard";
 import FileTransferCard from "../components/remote/FileTransferCard";
-import ScrollPad from "../components/control/ScrollPad";
+import PageRail from "../components/control/PageRail";
 import ArrowKeypad from "../components/control/ArrowKeypad";
 import ShortcutGrid from "../components/control/ShortcutGrid";
 import MediaPanel from "../components/control/MediaPanel";
@@ -39,7 +39,8 @@ function loadAngleSnapPreference() {
 /**
  * Tela de Controle do SyncRemote PC, organizada por modo (abas no topo):
  * - Trackpad: barra de ferramentas (setas, linha reta, som), superfície de movimento e barra de
- *   botões no formato de notebook (esquerdo · rolagem · direito)
+ *   botões no formato de notebook (esquerdo · direito); Pg Up, rolagem e Pg Down ficam num trilho
+ *   dentro da caixa do trackpad
  * - Teclado: digitação de texto, bloco de navegação e atalhos do Windows
  * - Mídia: reprodução, volume, rolagem de página e saída de vídeo
  * - Sistema: estado do PC, saída de áudio, arquivos e fechar janela
@@ -270,10 +271,12 @@ export default function RemotePage({
               <ArrowKeypad pcOnline={pcOnline} onSendKey={handleSendKey} />
             </div>
           ) : (
-            <TouchpadCanvas sensitivity={sensitivity} angleSnapEnabled={angleSnapEnabled} pcOnline={pcOnline} />
+            <TouchpadCanvas sensitivity={sensitivity} angleSnapEnabled={angleSnapEnabled} pcOnline={pcOnline}>
+              <PageRail disabled={!pcOnline} onScroll={handleMouseScroll} />
+            </TouchpadCanvas>
           )}
 
-          <div className="pad-buttons" role="group" aria-label="Botões do mouse e rolagem">
+          <div className="pad-buttons" role="group" aria-label="Botões do mouse">
             <button
               type="button"
               className={`pad-buttons__btn${leftMouseHold.holding ? " is-holding" : ""}`}
@@ -284,7 +287,6 @@ export default function RemotePage({
               <span className="pad-buttons__label">Esquerdo</span>
               <small>{leftMouseHold.holding ? "Arrastando" : "Segure para arrastar"}</small>
             </button>
-            <ScrollPad disabled={!pcOnline} onScroll={handleMouseScroll} />
             <button
               type="button"
               className="pad-buttons__btn"

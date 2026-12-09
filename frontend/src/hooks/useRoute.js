@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-const PAGES = ["library", "remote", "stats", "settings"];
+const PAGES = ["library", "games", "remote", "stats", "settings"];
 const SETTINGS_TABS = new Set(["account", "steam", "automation"]);
 
 function normalizeSettingsTab(rawTab) {
@@ -27,7 +27,7 @@ function parseHash() {
 }
 
 /**
- * Roteamento por hash (#library, #remote, #stats, #settings?tab=account).
+ * Roteamento por hash (#library, #games, #remote, #stats, #settings?tab=account).
  * Aceita tanto `navigate("settings", { tab: "steam" })` quanto `navigate("settings", "steam")`
  * ou `navigate("library", null)` sem quebrar.
  */
