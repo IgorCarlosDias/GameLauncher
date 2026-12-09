@@ -2,7 +2,8 @@ import React from "react";
 import {
   BarChart3,
   Gamepad2,
-  Library,
+  House,
+  MousePointer2,
   LogOut,
   Monitor,
   ShieldCheck,
@@ -104,8 +105,8 @@ export default function SideMenuDrawer({
                 className={`side-drawer__item${activePage === "library" ? " is-active" : ""}`}
                 onClick={() => go("library")}
               >
-                <Library size={18} />
-                <span>Biblioteca</span>
+                <House size={18} />
+                <span>Início</span>
               </button>
 
               <button
@@ -113,8 +114,8 @@ export default function SideMenuDrawer({
                 className={`side-drawer__item${activePage === "remote" ? " is-active" : ""}`}
                 onClick={() => go("remote")}
               >
-                <Gamepad2 size={18} />
-                <span>Controle Remoto</span>
+                <MousePointer2 size={18} />
+                <span>Controle</span>
               </button>
 
               <button
@@ -123,7 +124,7 @@ export default function SideMenuDrawer({
                 onClick={() => go("stats")}
               >
                 <BarChart3 size={18} />
-                <span>Estatísticas</span>
+                <span>Tempo</span>
               </button>
 
               <div className="side-drawer__sep" />

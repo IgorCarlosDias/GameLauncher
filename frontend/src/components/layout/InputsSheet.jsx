@@ -33,7 +33,7 @@ function AudioIcon({ name = "" }) {
 }
 
 /**
- * Modal "Entradas" acionado pelo pill central do cabeçalho LG:
+ * Sheet "Tela, áudio e conexão", aberto pelo nome do PC no cabeçalho e pelo painel do PC:
  * permite alternar projeção de vídeo, saída de áudio e gerenciar rede/IP/Tailscale.
  */
 export default function InputsSheet({
@@ -55,7 +55,7 @@ export default function InputsSheet({
     <Sheet
       open={open}
       onClose={onClose}
-      title="Entradas & Conexão"
+      title="Tela, áudio e conexão"
       subtitle={`${pc.online ? "PC Online" : "PC Offline"} · ${host}`}
     >
       {/* 1. Status de Rede / Host */}
@@ -81,7 +81,7 @@ export default function InputsSheet({
         </button>
       </div>
 
-      {/* 2. Projeção de Vídeo (Entradas de Exibição) */}
+      {/* 2. Projeção de vídeo (saídas de tela) */}
       <div className="sheet-section">
         <div className="sheet-section__label">Modo de Exibição (Vídeo)</div>
         <div className="inputs-display-grid">

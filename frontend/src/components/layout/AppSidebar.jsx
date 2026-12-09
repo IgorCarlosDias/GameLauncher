@@ -86,10 +86,10 @@ export default function AppSidebar({
                   haptic.tap();
                   onOpenInputs();
                 }}
-                title="Entradas de vídeo e áudio"
+                title="Tela, áudio e conexão"
               >
                 <Monitor size={13} aria-hidden="true" />
-                <span>Entradas</span>
+                <span>Tela e áudio</span>
               </button>
             )}
           </div>

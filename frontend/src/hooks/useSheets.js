@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useReducer } from "react";
 
-const INITIAL = { power: false, inputs: false, keyboard: false, sideMenu: false };
+const INITIAL = { power: false, inputs: false, keyboard: false, files: false, sideMenu: false };
 
 function reducer(state, action) {
   if (!(action.name in state)) return state;
@@ -8,7 +8,7 @@ function reducer(state, action) {
   return state[action.name] === value ? state : { ...state, [action.name]: value };
 }
 
-/** Estado unificado dos sheets/modais globais (energia, entradas, teclado rápido, menu lateral). */
+/** Estado unificado dos sheets/modais globais (energia, tela e áudio, teclado rápido, arquivos, menu lateral). */
 export function useSheets() {
   const [state, dispatch] = useReducer(reducer, INITIAL);
   const open = useCallback((name) => dispatch({ type: "open", name }), []);

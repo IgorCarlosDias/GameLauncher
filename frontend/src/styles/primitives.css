@@ -58,15 +58,6 @@
 }
 
 /* Navegação / Projeção / Sync — Titânio ou Aço Escovado */
-.btn-nav {
-  background-color: var(--gl-titanium);
-  border-color: var(--gl-titanium);
-  color: var(--gl-titanium-ink);
-}
-
-.btn-nav:hover:not(:disabled) {
-  background-color: var(--gl-titanium-hover);
-}
 
 .btn-nav-soft {
   background-color: var(--sem-nav-soft);
@@ -79,24 +70,6 @@
 }
 
 /* Áudio / Mídia — Bronze Âmbar Fosco */
-.btn-audio {
-  background-color: var(--gl-accent);
-  color: var(--gl-titanium-ink);
-}
-
-.btn-audio:hover:not(:disabled) {
-  background-color: var(--gl-accent-strong);
-}
-
-.btn-audio-soft {
-  background-color: var(--sem-audio-soft);
-  border-color: var(--sem-audio-border);
-  color: var(--sem-audio-text);
-}
-
-.btn-audio-soft:hover:not(:disabled) {
-  background-color: rgba(184, 74, 50, 0.22);
-}
 
 /* Atalhos / Teclado / Touchpad — Grafite Estanho Fosco */
 .btn-input {
@@ -131,13 +104,6 @@
   background-color: var(--sem-warn-hover);
 }
 
-.btn-warning-soft,
-.btn-warn-soft {
-  background-color: var(--sem-warn-soft);
-  border-color: var(--sem-warn-border);
-  color: var(--sem-warn-text);
-}
-
 /* Destrutivo: Alt+F4 / Desligar / Excluir — Carmesim Fosco */
 .btn-danger {
   background-color: var(--sem-danger);
@@ -170,12 +136,6 @@
   padding: 0 11px;
   font-size: 0.78rem;
   border-radius: var(--radius-sm);
-}
-
-.btn-lg {
-  height: 44px;
-  padding: 0 20px;
-  font-size: 0.9rem;
 }
 
 .btn-block {

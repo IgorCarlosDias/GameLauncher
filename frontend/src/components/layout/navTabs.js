@@ -1,8 +1,9 @@
-import { BarChart3, Gamepad2, LayoutGrid, Settings } from "lucide-react";
+import { BarChart3, House, MousePointer2, SlidersHorizontal } from "lucide-react";
 
+/** Destinos principais (barra lateral no desktop); a barra de abas mobile usa os mesmos ícones. */
 export const NAV_TABS = [
-  { id: "library", label: "Biblioteca", Icon: LayoutGrid },
-  { id: "remote", label: "Controle", Icon: Gamepad2 },
+  { id: "library", label: "Início", Icon: House },
+  { id: "remote", label: "Controle", Icon: MousePointer2 },
   { id: "stats", label: "Tempo", Icon: BarChart3 },
-  { id: "settings", label: "Ajustes", Icon: Settings },
+  { id: "settings", label: "Ajustes", Icon: SlidersHorizontal },
 ];
