@@ -1,6 +1,6 @@
 {
   "name": "backend",
-  "version": "1.37.4",
+  "version": "1.37.5",
   "description": "GameLauncher backend server",
   "main": "server.js",
   "scripts": {
