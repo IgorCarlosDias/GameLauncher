@@ -370,6 +370,12 @@ export async function claimPairingCode(code) {
     p_code: clean,
   });
   if (error) throw error;
+  // A partir da migration 006 as falhas voltam como { success: false } (para registrar a tentativa)
+  if (data && data.success === false) {
+    const err = new Error(data.message || "Não foi possível vincular o código.");
+    err.code = data.code;
+    throw err;
+  }
   return data;
 }
 

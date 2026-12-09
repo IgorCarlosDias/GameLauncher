@@ -11,7 +11,7 @@ Esta pasta contém a infraestrutura de nuvem da **Fase 1**:
 
 ### Opção A — Pelo Supabase Dashboard (mais rápido)
 1. Acesse o **SQL Editor** do seu projeto no [Supabase Dashboard](https://supabase.com/dashboard).
-2. Copie e execute todo o conteúdo de `supabase/migrations/001_initial_playstore_schema.sql`.
+2. Copie e execute, em ordem, o conteúdo de cada arquivo em `supabase/migrations/` (`001_…` até o mais recente, atualmente `006_pairing_claim_rate_limit.sql`).
 
 ### Opção B — Via Supabase CLI
 ```powershell

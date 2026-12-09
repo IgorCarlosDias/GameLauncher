@@ -118,6 +118,25 @@ public sealed class ApiAndWebSocketIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Settings_RejectGameFolderOverlappingUploadFolder()
+    {
+        using var client = CreateAuthedClient();
+        var uploadDir = Path.Combine(_tempDataDir, "uploads");
+
+        var same = await client.PutAsJsonAsync("/settings", new { gameFolder = uploadDir });
+        Assert.Equal(HttpStatusCode.BadRequest, same.StatusCode);
+        Assert.Contains("FOLDER_OVERLAP", await same.Content.ReadAsStringAsync());
+
+        var parent = await client.PutAsJsonAsync("/settings", new { gameFolder = _tempDataDir });
+        Assert.Equal(HttpStatusCode.BadRequest, parent.StatusCode);
+
+        var gamesDir = Path.Combine(_tempDataDir, "jogos");
+        Directory.CreateDirectory(gamesDir);
+        var ok = await client.PutAsJsonAsync("/settings", new { gameFolder = gamesDir });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+    }
+
+    [Fact]
     public async Task PowerTimerAndWolValidation_WorkAsExpected()
     {
         using var client = CreateAuthedClient();

@@ -82,7 +82,7 @@ jobs:
   build-and-release:
     name: Build Windows Host & Publish GitHub Release
     needs: build-apk
-    # Windows é necessário para compilar GameLauncher.exe e syscontrol.exe com o csc.exe do .NET Framework
+    # Windows é necessário para publicar o host .NET 8 (win-x64) e gerar o instalador Inno Setup
     runs-on: windows-latest
     permissions:
       contents: write
@@ -112,12 +112,28 @@ jobs:
           npm run lint
           npm run build
 
-      - name: 🛠️ Compile native binaries (GameLauncher.exe + syscontrol.exe)
-        run: ./build.ps1 -Target All
+      - name: ⚙️ Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
 
-      - name: 📦 Package portable Windows release
+      - name: 🧰 Ensure Inno Setup 6
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+
+      # Testes xUnit + publish self-contained + instalador (mesmo fluxo do windows-installer.yml)
+      - name: 🏗️ Build Windows Installer (.exe)
         id: package
-        run: ./.github/scripts/package-release.ps1 -Version "${{ needs.build-apk.outputs.tag_name }}"
+        shell: powershell
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          .\scripts\build-windows-installer.ps1
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          "setup=dist-release/GameLauncher-Setup-v$v-win64.exe" >> $env:GITHUB_OUTPUT
+          "sha=dist-release/GameLauncher-Setup-v$v-win64.exe.sha256" >> $env:GITHUB_OUTPUT
 
       - name: 📥 Download Android APK Artifact
         uses: actions/download-artifact@v4
@@ -131,21 +147,21 @@ jobs:
           tag_name: ${{ needs.build-apk.outputs.tag_name }}
           name: "GameLauncher ${{ needs.build-apk.outputs.tag_name }}"
           files: |
-            ${{ steps.package.outputs.zip }}
+            ${{ steps.package.outputs.setup }}
             ${{ steps.package.outputs.sha }}
             dist-apk/*.apk
             dist-apk/*.sha256
           body: |
             ## 💻 Instalação no Windows (PC Host)
-            1. Baixe e extraia `GameLauncher-${{ needs.build-apk.outputs.tag_name }}-win-x64.zip`.
-            2. Abra o `GameLauncher.exe` e use **Configurações** para definir a pasta de jogos e as chaves de API.
-            3. Na primeira execução, instale as dependências pelo diagnóstico do `gamelauncher-manager.ps1` (opção 8) ou com `npm run install:all`.
+            1. Baixe e execute `GameLauncher-Setup-${{ needs.build-apk.outputs.tag_name }}-win64.exe` (instala o serviço e o `GameLauncher.exe`).
+            2. Abra o `GameLauncher.exe` e use **Configurações** para definir a pasta de jogos.
+            3. Gere o código de pareamento de 6 dígitos no PC e digite-o no app do celular.
 
             ## 📱 Instalação no Android (Aplicativo Remoto)
             1. Baixe `GameLauncher-${{ needs.build-apk.outputs.tag_name }}-android.apk` no seu smartphone Android.
-            2. Ao abrir o app pela primeira vez, informe o **IP do PC** (rede local Wi-Fi ou Tailscale) e o **API_TOKEN** configurado no computador.
+            2. Ao abrir o app, entre na sua conta e vincule o PC com o código de 6 dígitos exibido no `GameLauncher.exe`.
 
-            Requisitos PC: Windows 10/11 e Node.js 20+. Requisitos Mobile: Android 7.0+ (API 24+). Verifique a integridade com os arquivos `.sha256` anexados.
+            Requisitos PC: Windows 10/11 (x64). Requisitos Mobile: Android 7.0+ (API 24+). Verifique a integridade com os arquivos `.sha256` anexados.
           generate_release_notes: true
           draft: false
           prerelease: ${{ needs.build-apk.outputs.prerelease }}

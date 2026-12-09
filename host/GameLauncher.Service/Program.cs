@@ -238,6 +238,23 @@ app.MapPut("/games/{id:long}", async (long id, HttpRequest req, DatabaseService 
         """,
         ("$cn", customName), ("$g", genre), ("$sid", steamId), ("$cov", cover), ("$sp", savePath), ("$id", id));
 
+    // Remove a capa local anterior quando ela deixa de ser usada (evita acúmulo de arquivos duplicados em covers/)
+    if (!string.IsNullOrWhiteSpace(game.Cover) &&
+        game.Cover.StartsWith("/covers/", StringComparison.Ordinal) &&
+        !string.Equals(game.Cover, cover, StringComparison.Ordinal))
+    {
+        try
+        {
+            var allGames = await db.GetAllGamesAsync();
+            if (!allGames.Any(g => string.Equals(g.Cover, game.Cover, StringComparison.Ordinal)))
+            {
+                var oldFile = Path.Combine(cfg.Paths.CoversDir, Path.GetFileName(game.Cover));
+                if (File.Exists(oldFile)) File.Delete(oldFile);
+            }
+        }
+        catch { }
+    }
+
     var updated = await db.GetGameByIdAsync(id);
     return Results.Ok(new { success = true, game = updated is not null ? ToFrontendGameDto(updated) : null });
 });
@@ -488,7 +505,12 @@ app.MapPut("/settings", async (HttpContext ctx, HostConfigService cfg) =>
                    ?? (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") == "1" ? "127.0.0.1" : string.Empty);
     bool isLoopback = SecurityGuard.IsLoopbackIp(remoteIp);
 
-    string[] sensitiveFields = { "apiToken", "authToken", "serverIp", "port", "frontendPort", "discoveryUdpPort" };
+    // Campos que alteram credenciais ou o perímetro de rede só podem ser mudados localmente no PC
+    string[] sensitiveFields =
+    {
+        "apiToken", "authToken", "serverIp", "port", "frontendPort", "discoveryUdpPort",
+        "allowedTailscaleIps", "tailscaleMagicDnsHost", "extraAllowedOrigins"
+    };
     if (!isLoopback && sensitiveFields.Any(f => body.Value.TryGetProperty(f, out _)))
     {
         return Results.Json(new
@@ -534,6 +556,22 @@ app.MapPut("/settings", async (HttpContext ctx, HostConfigService cfg) =>
         validatedUploadFolder = val.NormalizedPath ?? string.Empty;
     }
 
+    // Impede a cadeia upload -> biblioteca -> /play: a pasta de recebimento nunca pode coincidir
+    // (nem estar dentro/conter) a pasta de jogos escaneada pelo launcher.
+    var requestedGameFolder = GetString(body, "gameFolder");
+    var effectiveGameFolder = requestedGameFolder ?? cfg.GameFolder;
+    var effectiveUploadFolder = FileTransferService.ResolveUploadFolder(hasUploadFolder ? validatedUploadFolder : cfg.UploadFolder);
+    if (!string.IsNullOrWhiteSpace(effectiveGameFolder) &&
+        FileTransferService.PathsOverlap(effectiveGameFolder, effectiveUploadFolder))
+    {
+        return Results.BadRequest(new
+        {
+            success = false,
+            code = "FOLDER_OVERLAP",
+            message = "A pasta de recebimento de arquivos não pode ser a mesma (nem estar dentro) da pasta de jogos."
+        });
+    }
+
     int? TryParsePort(string prop)
     {
         if (!body.Value.TryGetProperty(prop, out var el)) return null;
@@ -568,8 +606,15 @@ app.MapPut("/settings", async (HttpContext ctx, HostConfigService cfg) =>
     });
 });
 
-app.MapPost("/settings/validate-folder", async (HttpRequest req) =>
+app.MapPost("/settings/validate-folder", async (HttpContext ctx) =>
 {
+    // Sondar pastas arbitrárias do PC só faz sentido localmente; remotamente vira enumeração de diretórios
+    var callerIp = ctx.Connection.RemoteIpAddress?.ToString()
+                   ?? (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") == "1" ? "127.0.0.1" : string.Empty);
+    if (!SecurityGuard.IsLoopbackIp(callerIp))
+        return Results.Json(new { success = false, message = "Validação de pastas permitida apenas localmente no PC (127.0.0.1)." }, statusCode: StatusCodes.Status403Forbidden);
+
+    var req = ctx.Request;
     var body = await ReadJsonBodyAsync(req);
     var folder = GetString(body, "folder") ?? GetString(body, "path") ?? string.Empty;
     bool exists = !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder);
@@ -727,6 +772,16 @@ app.MapPost("/system/files/upload", async (HttpRequest req, HostConfigService cf
     }
 
     var destDir = FileTransferService.ResolveUploadFolder(cfg.UploadFolder);
+    if (FileTransferService.IsProtectedPath(destDir) ||
+        FileTransferService.PathsOverlap(destDir, cfg.GameFolder))
+    {
+        return Results.BadRequest(new
+        {
+            success = false,
+            code = "UPLOAD_FOLDER_NOT_ALLOWED",
+            message = "A pasta de destino configurada não é permitida (pasta protegida do sistema ou pasta de jogos). Escolha outra nas configurações."
+        });
+    }
     if (!string.IsNullOrWhiteSpace(cfg.UploadFolder) && !Directory.Exists(destDir))
     {
         return Results.BadRequest(new
@@ -739,12 +794,45 @@ app.MapPost("/system/files/upload", async (HttpRequest req, HostConfigService cf
     Directory.CreateDirectory(destDir);
     var (fileName, filePath) = FileTransferService.ResolveUniqueFilePath(destDir, safeName);
 
+    // Cota de disco: mantém sempre pelo menos 2 GB livres na unidade de destino
+    const long MinFreeBytesAfterUpload = 2L * 1024 * 1024 * 1024;
+    long allowedBytes = long.MaxValue;
+    try
+    {
+        var drive = new DriveInfo(Path.GetPathRoot(destDir)!);
+        allowedBytes = Math.Max(0, drive.AvailableFreeSpace - MinFreeBytesAfterUpload);
+    }
+    catch { }
+
+    var insufficient = Results.Json(new
+    {
+        success = false,
+        code = "INSUFFICIENT_STORAGE",
+        message = "Espaço insuficiente no PC para receber o arquivo (é preciso manter 2 GB livres)."
+    }, statusCode: StatusCodes.Status507InsufficientStorage);
+
+    if (req.ContentLength is long declared && declared > allowedBytes)
+        return insufficient;
+
     long written = 0;
+    bool exceeded = false;
     await using (var fs = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true))
     {
-        await req.Body.CopyToAsync(fs);
-        written = fs.Length;
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await req.Body.ReadAsync(buffer)) > 0)
+        {
+            written += read;
+            if (written > allowedBytes) { exceeded = true; break; }
+            await fs.WriteAsync(buffer.AsMemory(0, read));
+        }
     }
+    if (exceeded)
+    {
+        try { File.Delete(filePath); } catch { }
+        return insufficient;
+    }
+    FileTransferService.ApplyMarkOfTheWeb(filePath);
 
     _ = sys.NotifyFileReceivedAsync(fileName, destDir);
 

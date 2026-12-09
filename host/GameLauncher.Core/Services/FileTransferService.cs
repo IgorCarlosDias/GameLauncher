@@ -17,10 +17,122 @@ public static partial class FileTransferService
 
     public static readonly HashSet<string> BlockedUploadExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
+        // Executáveis e scripts clássicos
         ".exe", ".bat", ".cmd", ".ps1", ".psm1", ".psd1", ".lnk", ".vbs", ".vbe",
         ".js", ".jse", ".wsf", ".wsh", ".scr", ".msi", ".msp", ".mst", ".com",
-        ".pif", ".reg", ".hta", ".cpl", ".dll", ".sys", ".jar"
+        ".pif", ".reg", ".hta", ".cpl", ".dll", ".sys", ".jar",
+        // Atalhos e formatos que o Windows executa/abre via shell
+        ".url", ".msc", ".chm", ".hlp", ".inf", ".scf", ".ws", ".wsc", ".sct", ".vb",
+        ".ps1xml", ".ps2xml", ".psc1", ".psc2", ".msh", ".msh1", ".msh2", ".mshxml",
+        ".settingcontent-ms", ".library-ms", ".search-ms", ".searchconnector-ms",
+        ".application", ".appref-ms", ".appx", ".appxbundle", ".msix", ".msixbundle", ".appinstaller",
+        ".gadget", ".xll", ".mof", ".diagcab", ".shb", ".shs", ".ocx", ".drv", ".efi",
+        ".vhd", ".vhdx"
     };
+
+    /// <summary>
+    /// Pastas onde o serviço (LocalSystem) nunca deve gravar arquivos recebidos remotamente:
+    /// sistema, programas instalados, menus/inicialização automática e a própria instalação do GameLauncher.
+    /// </summary>
+    public static IReadOnlyList<string> GetProtectedRoots(IEnumerable<string>? extraRoots = null)
+    {
+        var roots = new List<string>();
+        void Add(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            try { roots.Add(NormalizeDir(path)); } catch { }
+        }
+
+        foreach (var sf in new[]
+        {
+            Environment.SpecialFolder.Windows, Environment.SpecialFolder.System, Environment.SpecialFolder.SystemX86,
+            Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86,
+            Environment.SpecialFolder.CommonProgramFiles, Environment.SpecialFolder.CommonProgramFilesX86,
+            Environment.SpecialFolder.StartMenu, Environment.SpecialFolder.CommonStartMenu,
+            Environment.SpecialFolder.Startup, Environment.SpecialFolder.CommonStartup
+        })
+        {
+            Add(Environment.GetFolderPath(sf));
+        }
+
+        var progData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        if (!string.IsNullOrWhiteSpace(progData)) Add(Path.Combine(progData, "Microsoft"));
+        Add(AppContext.BaseDirectory);
+
+        if (extraRoots is not null)
+            foreach (var r in extraRoots) Add(r);
+
+        return roots;
+    }
+
+    /// <summary>True quando o caminho é raiz de unidade, UNC, sistema/programas, menu Iniciar/Startup ou pasta protegida.</summary>
+    public static bool IsProtectedPath(string? rawPath, IEnumerable<string>? extraRoots = null)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath)) return true;
+        string full;
+        try { full = NormalizeDir(rawPath); }
+        catch { return true; }
+
+        if (full.StartsWith(@"\\", StringComparison.Ordinal) || full.StartsWith("//", StringComparison.Ordinal))
+            return true; // UNC / compartilhamentos de rede
+
+        var root = Path.GetPathRoot(full);
+        if (!string.IsNullOrEmpty(root) && string.Equals(NormalizeDir(root), full, StringComparison.OrdinalIgnoreCase))
+            return true; // raiz da unidade (C:\)
+
+        var probe = full + Path.DirectorySeparatorChar;
+        foreach (var marker in new[] { "systemprofile", @"\Start Menu\", @"\AppData\Roaming\Microsoft\", @"\AppData\Local\Microsoft\" })
+        {
+            if (probe.Contains(marker, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+
+        foreach (var protectedRoot in GetProtectedRoots(extraRoots))
+        {
+            if (IsSameOrInside(full, protectedRoot)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>True quando um caminho é igual ou está dentro do outro (em qualquer direção).</summary>
+    public static bool PathsOverlap(string? a, string? b)
+    {
+        if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b)) return false;
+        try
+        {
+            var na = NormalizeDir(a);
+            var nb = NormalizeDir(b);
+            return IsSameOrInside(na, nb) || IsSameOrInside(nb, na);
+        }
+        catch { return false; }
+    }
+
+    private static bool IsSameOrInside(string path, string root)
+    {
+        if (string.Equals(path, root, StringComparison.OrdinalIgnoreCase)) return true;
+        return path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWith(root + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizeDir(string path)
+    {
+        var full = Path.GetFullPath(path.Trim());
+        var root = Path.GetPathRoot(full) ?? string.Empty;
+        return full.Length > root.Length ? full.TrimEnd('\\', '/') : full;
+    }
+
+    /// <summary>
+    /// Marca o arquivo recebido com Mark-of-the-Web (Zone.Identifier, ZoneId=3) para que o Windows/SmartScreen
+    /// trate o conteúdo como vindo da internet ao ser aberto.
+    /// </summary>
+    public static void ApplyMarkOfTheWeb(string filePath)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            File.WriteAllText(filePath + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=GameLauncher-Remote-Upload\r\n");
+        }
+        catch { }
+    }
 
     [GeneratedRegex(@"[\x00-\x1f\x7f<>:""/\\|?*]+", RegexOptions.Compiled)]
     private static partial Regex InvalidCharsRegex();
@@ -52,7 +164,7 @@ public static partial class FileTransferService
         return Path.Combine(progData, "GameLauncher", "Downloads");
     }
 
-    public static (bool Valid, string? NormalizedPath, string? ErrorMessage) ValidateCustomUploadFolder(string? rawPath)
+    public static (bool Valid, string? NormalizedPath, string? ErrorMessage) ValidateCustomUploadFolder(string? rawPath, IEnumerable<string>? extraProtectedRoots = null)
     {
         var trimmed = (rawPath ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(trimmed))
@@ -68,10 +180,9 @@ public static partial class FileTransferService
             return (false, null, "Pasta não encontrada no PC. Verifique o caminho e tente novamente.");
         }
 
-        if (full.Contains("systemprofile", StringComparison.OrdinalIgnoreCase) ||
-            full.Contains(@"\Windows\System32", StringComparison.OrdinalIgnoreCase))
+        if (IsProtectedPath(full, extraProtectedRoots))
         {
-            return (false, null, "Diretório de sistema não permitido para recebimento de arquivos.");
+            return (false, null, "Diretório de sistema ou protegido não permitido para recebimento de arquivos.");
         }
 
         if (!Directory.Exists(full))

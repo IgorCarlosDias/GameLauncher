@@ -165,6 +165,71 @@ public sealed class SecurityAndCoreTests
 
         Assert.Equal("secret.txt", FileTransferService.SanitizeUploadFilename("../../windows/secret.txt"));
         Assert.Equal("_CON.txt", FileTransferService.SanitizeUploadFilename("CON.txt"));
+
+        // Atalhos e formatos executados pelo shell também são bloqueados
+        Assert.True(FileTransferService.IsBlockedUploadExtension("jogo.url"));
+        Assert.True(FileTransferService.IsBlockedUploadExtension("console.MSC"));
+        Assert.True(FileTransferService.IsBlockedUploadExtension("ajuda.chm"));
+        Assert.True(FileTransferService.IsBlockedUploadExtension("x.settingcontent-ms"));
+        Assert.False(FileTransferService.IsBlockedUploadExtension("mod.zip"));
+        Assert.False(FileTransferService.IsBlockedUploadExtension("rom.iso"));
+    }
+
+    [Fact]
+    public void FileTransferService_ProtectedFoldersAndOverlap()
+    {
+        var tmpBase = Path.Combine(Path.GetTempPath(), $"gl_prot_{Guid.NewGuid():N}");
+        var games = Path.Combine(tmpBase, "Jogos");
+        var inbox = Path.Combine(tmpBase, "Recebidos");
+        Directory.CreateDirectory(games);
+        Directory.CreateDirectory(inbox);
+        try
+        {
+            Assert.False(FileTransferService.IsProtectedPath(inbox));
+            Assert.True(FileTransferService.IsProtectedPath(inbox, new[] { tmpBase }));
+            Assert.True(FileTransferService.IsProtectedPath("   "));
+
+            Assert.True(FileTransferService.PathsOverlap(games, games));
+            Assert.True(FileTransferService.PathsOverlap(games, Path.Combine(games, "Sub")));
+            Assert.True(FileTransferService.PathsOverlap(Path.Combine(games, "Sub"), games));
+            Assert.False(FileTransferService.PathsOverlap(games, inbox));
+            Assert.False(FileTransferService.PathsOverlap(games, games + "2"));
+            Assert.False(FileTransferService.PathsOverlap(games, null));
+
+            if (OperatingSystem.IsWindows())
+            {
+                var sysDrive = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows))!;
+                Assert.True(FileTransferService.IsProtectedPath(sysDrive));
+                Assert.True(FileTransferService.IsProtectedPath(Environment.GetFolderPath(Environment.SpecialFolder.Windows)));
+                Assert.True(FileTransferService.IsProtectedPath(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)));
+                Assert.True(FileTransferService.IsProtectedPath(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup)));
+                Assert.True(FileTransferService.IsProtectedPath(Environment.GetFolderPath(Environment.SpecialFolder.Startup)));
+                Assert.True(FileTransferService.IsProtectedPath(@"\\servidor\compartilhamento"));
+
+                var rejected = FileTransferService.ValidateCustomUploadFolder(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup));
+                Assert.False(rejected.Valid);
+            }
+
+            Assert.True(FileTransferService.ValidateCustomUploadFolder(inbox).Valid);
+        }
+        finally
+        {
+            try { Directory.Delete(tmpBase, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void SecurityGuard_TailscaleAclFromOptions_IsEnforced()
+    {
+        var ifaces = new List<NetworkInterfaceEntry>
+        {
+            new("Ethernet", "192.168.50.10", "255.255.255.0", "AA:BB:CC:DD:EE:01", false),
+            new("Tailscale", "100.80.10.5", "255.255.255.255", "AA:BB:CC:DD:EE:02", true)
+        };
+        var withAcl = new SecurityOptions(NetworkInterfaces: ifaces, AllowedTailscaleIps: "100.80.10.7, 100.80.10.8");
+        Assert.True(SecurityGuard.IsAllowedClientIp("100.80.10.7", "192.168.50.10", withAcl));
+        Assert.False(SecurityGuard.IsAllowedClientIp("100.80.10.9", "192.168.50.10", withAcl));
+        Assert.True(SecurityGuard.IsAllowedClientIp("192.168.50.20", "192.168.50.10", withAcl));
     }
 
     [Fact]

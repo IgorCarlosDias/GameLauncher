@@ -40,7 +40,9 @@ public sealed class SecurityMiddleware
         var method = ctx.Request.Method;
 
         // 1. Filtro de Sub-rede + Tailscale ACL
-        if (!SecurityGuard.IsAllowedClientIp(remoteIp, _config.ServerIp))
+        // ACL Tailscale vem da configuração persistida (com prioridade para ALLOWED_TAILSCALE_IPS)
+        var perimeterOpts = new SecurityOptions(AllowedTailscaleIps: _config.AllowedTailscaleIps);
+        if (!SecurityGuard.IsAllowedClientIp(remoteIp, _config.ServerIp, perimeterOpts))
         {
             _logger.LogWarning("[Segurança] Acesso bloqueado de IP fora da sub-rede autorizada: {Ip}", SecurityGuard.MaskIpForLog(remoteIp));
             ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
