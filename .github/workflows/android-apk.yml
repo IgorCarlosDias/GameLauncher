@@ -60,6 +60,11 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_DISTRIBUTION_CHANNEL: ${{ inputs.distribution_channel || 'sideload' }}
         run: |
+          # Sem estas variáveis o APK sai com a tela "Ambiente local" e sem login em nuvem
+          if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
+            echo "::error::Secrets VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY ausentes: o APK sairia sem login em nuvem."
+            exit 1
+          fi
           npm ci
           npm run lint
           npm run cap:sync
