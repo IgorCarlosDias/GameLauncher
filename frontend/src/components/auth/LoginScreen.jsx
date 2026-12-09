@@ -7,6 +7,7 @@ import {
 } from "../../lib/supabaseCloud";
 import { haptic } from "../../lib/haptics";
 import "../../styles/login.css";
+import BrandMark from "../brand/BrandMark";
 
 function GoogleIcon() {
   return (
@@ -54,9 +55,9 @@ export default function LoginScreen({ onSkipLocal }) {
       <div className="login-card">
         <div className="login-brand">
           <div className="login-brand__icon">
-            <Gamepad2 size={30} />
+            <BrandMark size={56} title="SyncRemote PC" />
           </div>
-          <h1 className="login-brand__title">GameLauncher</h1>
+          <h1 className="login-brand__title">SyncRemote PC</h1>
           <p className="login-brand__subtitle">
             Entre com sua conta Google ou Steam para vincular seu PC, sincronizar seus jogos, saves e conquistas em um perfil independente.
           </p>
@@ -102,8 +103,14 @@ export default function LoginScreen({ onSkipLocal }) {
           <div className="login-notice">
             <ShieldCheck size={15} aria-hidden="true" />
             <span>
-              Ambiente local: configure <code>VITE_SUPABASE_URL</code> e{" "}
-              <code>VITE_SUPABASE_ANON_KEY</code> para ativar o login em nuvem.
+              {import.meta.env.DEV ? (
+                <>
+                  Ambiente local: configure <code>VITE_SUPABASE_URL</code> e{" "}
+                  <code>VITE_SUPABASE_ANON_KEY</code> para ativar o login na Cloud.
+                </>
+              ) : (
+                "Login na Cloud indisponível no momento. Você ainda pode conectar pela rede local."
+              )}
             </span>
           </div>
         )}

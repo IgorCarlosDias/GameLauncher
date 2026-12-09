@@ -44,7 +44,7 @@ function HardwarePipsMini() {
 }
 
 /**
- * Carrossel superior de 4 páginas do GameLauncher para a tela de Touchpad:
+ * Carrossel superior de 4 páginas do SyncRemote PC para a tela de Touchpad:
  * 1. Rocker VOL (+ / −) | Pills centrais (Teclado + Sistema) | Rocker PG (∧ / ∨)
  * 2. Rocker VOL (+ / −) | Play/Pause largo + Faixa Anterior/Próxima dividido
  * 3. Grade 4×2 de Atalhos Rápidos do PC (Alt+Tab, Desktop, Win, Esc, Tela, Linha Reta, Mudo, Alt+F4)

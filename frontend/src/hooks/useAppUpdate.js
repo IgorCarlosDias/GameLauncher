@@ -158,8 +158,8 @@ export function useAppUpdate({ pcOnline, authModalOpen = false, toast } = {}) {
           if (!ghRes.ok) {
             throw new Error(
               ghRes.status === 404 || ghRes.status === 403
-                ? "Repositório GitHub privado ou sem releases públicas (HTTP " + ghRes.status + "). Torne as releases públicas para atualizar pelo app."
-                : `Falha ao consultar GitHub Releases (HTTP ${ghRes.status}).`
+                ? "Servidor de atualizações indisponível (HTTP " + ghRes.status + "). Tente novamente mais tarde."
+                : `Falha ao verificar atualizações (HTTP ${ghRes.status}).`
             );
           }
 
@@ -188,7 +188,7 @@ export function useAppUpdate({ pcOnline, authModalOpen = false, toast } = {}) {
             fileName: apkAsset?.name || `GameLauncher-v${latestTag || currentVer}-android.apk`,
             sizeBytes: Number(apkAsset?.size) || 0,
             sha256,
-            releaseTitle: release?.name || `GameLauncher v${latestTag || currentVer}`,
+            releaseTitle: release?.name || `SyncRemote PC v${latestTag || currentVer}`,
             releaseNotes: release?.body || "",
             releaseUrl: release?.html_url || "",
             githubDownloadUrl: apkAsset?.browser_download_url || "",

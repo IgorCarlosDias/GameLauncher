@@ -65,7 +65,7 @@ import {
   syncSteamLibrary,
 } from "./lib/supabaseCloud";
 
-function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLogout }) {
+function SyncRemoteApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLogout }) {
   const toast = useToast();
   const { page, settingsTab, navigate } = useRoute();
   const [apiBase, setApiBase] = useState(() => API_BASE);
@@ -206,7 +206,7 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
       (payload) => {
         if (payload?.status === "completed") {
           if (payload.source === "auto") {
-            toastRef.current?.show(`☁️ Save de "${payload.gameName}" salvo na nuvem!`, "success");
+            toastRef.current?.show(`☁️ Save de "${payload.gameName}" salvo na Cloud!`, "success");
           }
           libraryRef.current?.load();
         }
@@ -834,7 +834,7 @@ export default function App() {
   return (
     <ToastProvider>
       <OAuthFeedbackBridge feedback={oauthFeedback} onConsumed={clearOAuthFeedback} />
-      <GameLauncherApp
+      <SyncRemoteApp
         cloudSession={cloudSession}
         onRefreshCloudSession={refreshCloudSession}
         onSwitchHost={() => setHostSelected(false)}

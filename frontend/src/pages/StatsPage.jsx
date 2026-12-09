@@ -347,7 +347,7 @@ export default function StatsPage({ times, games, activeSession, onOpenGame }) {
                   <Cloud size={16} className="stats-badge-icon stats-badge-icon--nav" aria-hidden="true" />
                   <h3>Backup & Sincronização (.JSON)</h3>
                 </div>
-                <p>Exporte seus dados para nuvem ou restaure em outro aparelho</p>
+                <p>Exporte seus dados para a Cloud ou restaure em outro aparelho</p>
               </div>
             </div>
 
@@ -413,10 +413,10 @@ export default function StatsPage({ times, games, activeSession, onOpenGame }) {
                 className="btn btn-nav-soft"
                 onClick={cloudPush}
                 disabled={Boolean(busy)}
-                title="Sincronizar com Supabase"
+                title="Sincronizar com a Cloud"
               >
                 <Cloud size={15} />
-                <span>{busy === "cloud" ? "Enviando..." : "Sync Supabase"}</span>
+                <span>{busy === "cloud" ? "Enviando..." : "Sincronizar Cloud"}</span>
               </button>
             </div>
           </section>

@@ -55,7 +55,7 @@ export default function SideMenuDrawer({
         : hasSteam
           ? "Conta Steam"
           : session
-            ? "Conta na Nuvem"
+            ? "Conta na Cloud"
             : "Rede Local";
 
   function go(page, subTab = null) {

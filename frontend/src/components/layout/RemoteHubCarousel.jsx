@@ -265,7 +265,7 @@ export default function RemoteHubCarousel({
                 <span className="shortcut-tile__icon">
                   <CloudNetworkShortcutIcon />
                 </span>
-                <span className="shortcut-tile__label">Nuvem &amp; Redes</span>
+                <span className="shortcut-tile__label">Cloud &amp; Redes</span>
               </button>
 
               <button

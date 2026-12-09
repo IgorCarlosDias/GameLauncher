@@ -17,7 +17,7 @@ export default function AccountSection({
   return (
     <>
       <div className="settings-group">
-        <span className="settings-group__label">Perfil na Nuvem</span>
+        <span className="settings-group__label">Perfil na Cloud</span>
         <div className="settings-list">
           <div className="settings-row">
             <div className="settings-row__info">
@@ -74,7 +74,7 @@ export default function AccountSection({
                     ? `Conectada como ${googleIdentity.email || "Conta Google"}. Você pode entrar com Google ou Steam no mesmo perfil.`
                     : cloudSession
                       ? "Vincule o login com Google para acessar este mesmo perfil em qualquer dispositivo."
-                      : "Entre com sua conta Google para sincronizar PCs, jogos e saves na nuvem."}
+                      : "Entre com sua conta Google para sincronizar PCs, jogos e saves na Cloud."}
                 </p>
                 {googleFeedback && (
                   <p
@@ -135,7 +135,7 @@ export default function AccountSection({
               <div className="settings-row__info">
                 <span className="settings-row__title">Excluir conta e dados</span>
                 <p className="settings-row__desc">
-                  Remove permanentemente sua conta e todos os PCs, jogos e saves associados na nuvem.
+                  Remove permanentemente sua conta e todos os PCs, jogos e saves associados na Cloud.
                 </p>
               </div>
               <div className="settings-row__control">

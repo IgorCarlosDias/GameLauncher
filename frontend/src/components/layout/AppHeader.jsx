@@ -1,6 +1,7 @@
 import { ChevronDown, Menu, Power } from "lucide-react";
 import { SERVER_HOST } from "../../api";
 import { haptic } from "../../lib/haptics";
+import BrandMark from "../brand/BrandMark";
 
 function InputPlugIcon({ size = 18 }) {
   return (
@@ -24,7 +25,7 @@ function InputPlugIcon({ size = 18 }) {
 }
 
 /**
- * Cabeçalho superior GameLauncher (Obsidian Deck):
+ * Cabeçalho superior SyncRemote PC:
  * - Esquerda: botão circular anodizado fosco de Energia / Standby (Wake-on-LAN / PowerSheet)
  * - Centro: pill "Entradas" com ícone de conector e chevron para alternar vídeo/áudio/conexão
  * - Direita: botão circular de Configurações/Ajustes
@@ -47,8 +48,8 @@ export default function AppHeader({
   return (
     <header className="lg-header">
       <div className="gl-brand-strip" aria-hidden="true">
-        <span className="gl-brand-strip__pip" />
-        <span>GAMELAUNCHER</span>
+        <BrandMark size={14} className="gl-brand-strip__mark" />
+        <span>SyncRemote PC</span>
       </div>
 
       <div className="lg-header__bar">

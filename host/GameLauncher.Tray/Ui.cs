@@ -426,21 +426,32 @@ namespace GameLauncher
         public event EventHandler MinimizeClicked;
         public event EventHandler CloseClicked;
 
+        private static readonly Lazy<Bitmap> BrandMark = new Lazy<Bitmap>(() => BrandAssets.MarkBitmap(48));
+
         public TitleBar()
         {
             ShowMinimize = true;
-            Text = "GameLauncher";
+            Text = BrandAssets.ProductName;
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = Begin(e);
 
-            // Marca visual minimalista esmeralda no canto superior esquerdo
-            var mark = new RectangleF(20f, LH / 2f - 7f, 14f, 14f);
-            Theme.FillRound(g, mark, 4f, Theme.Alpha(Theme.Accent, 40), Theme.Alpha(Theme.Accent, 160));
-            using (var dot = new SolidBrush(Theme.Accent))
-                g.FillEllipse(dot, mark.X + 4.5f, mark.Y + 4.5f, 5f, 5f);
+            // Emblema SyncRemote PC no canto superior esquerdo (fallback: marca geométrica simples)
+            var mark = new RectangleF(19f, LH / 2f - 8f, 16f, 16f);
+            Bitmap emblem = BrandMark.Value;
+            if (emblem != null)
+            {
+                InterpolationMode previousMode = g.InterpolationMode;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(emblem, mark);
+                g.InterpolationMode = previousMode;
+            }
+            else
+            {
+                Theme.FillRound(g, mark, 4f, Theme.Alpha(Theme.Accent, 40), Theme.Alpha(Theme.Accent, 160));
+            }
 
             float titleWidth = Theme.Measure(g, Text, Theme.BodyBold);
             Theme.Draw(g, Text, Theme.BodyBold, Theme.Text, new RectangleF(42f, 0, titleWidth + 8f, LH), StringAlignment.Near);

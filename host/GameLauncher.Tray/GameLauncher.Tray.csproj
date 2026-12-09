@@ -11,6 +11,12 @@
     <ApplicationManifest>..\..\app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Identidade SyncRemote PC: ícones embutidos (gerados por brand/generate.py) -->
+    <EmbeddedResource Include="..\..\app.ico" LogicalName="SyncRemotePC.Brand.app.ico" />
+    <EmbeddedResource Include="Assets\tray-dark.ico" LogicalName="SyncRemotePC.Brand.tray-dark.ico" />
+    <EmbeddedResource Include="Assets\tray-light.ico" LogicalName="SyncRemotePC.Brand.tray-light.ico" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\GameLauncher.Core\GameLauncher.Core.csproj" />
   </ItemGroup>
 </Project>

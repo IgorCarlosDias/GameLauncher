@@ -115,7 +115,7 @@ namespace GameLauncher
         private void BuildContent()
         {
             lblTitle = new Label { Text = "Conectando ao serviço...", Font = Theme.Title, ForeColor = Theme.Text, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleCenter, Bounds = Theme.Area(24, 56, 392, 26) };
-            lblSubtitle = new Label { Text = "Digite este código no aplicativo GameLauncher no seu celular.", Font = Theme.Small, ForeColor = Theme.Muted, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleCenter, Bounds = Theme.Area(24, 86, 392, 34) };
+            lblSubtitle = new Label { Text = "Digite este código no app SyncRemote PC no seu celular.", Font = Theme.Small, ForeColor = Theme.Muted, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleCenter, Bounds = Theme.Area(24, 86, 392, 34) };
             codeBox = new CodeDisplayBox { Bounds = Theme.Area(36, 130, 368, 92) };
             codeBox.Click += async (s, e) => await TogglePairedCodeAsync();
             lblMeta = new Label { Text = "PC: " + Environment.MachineName, Font = Theme.Small, ForeColor = Theme.TextSoft, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleCenter, Bounds = Theme.Area(24, 232, 392, 22) };
@@ -145,7 +145,7 @@ namespace GameLauncher
         {
             if (!server.Probe().Backend)
             {
-                ShowError("Serviço offline.", "Inicie o GameLauncherService no painel principal antes de gerar o código.");
+                ShowError("Serviço offline.", "Inicie o serviço no painel principal antes de gerar o código.");
                 return;
             }
 
@@ -471,7 +471,7 @@ namespace GameLauncher
                 : DateTime.UtcNow.AddMinutes(10);
 
             lblTitle.Text = "Digite este código no celular";
-            lblSubtitle.Text = "Abra o app GameLauncher no Android, toque em Vincular PC e informe os 6 dígitos:";
+            lblSubtitle.Text = "Abra o app SyncRemote PC no Android, toque em Vincular PC e informe os 6 dígitos:";
             codeBox.SetState(formattedCode, false, false);
             lblError.Text = "";
             btnCopy.Text = "Copiar Código";

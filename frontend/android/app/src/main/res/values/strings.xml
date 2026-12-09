@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">GameLauncher</string>
-    <string name="title_activity_main">GameLauncher</string>
+    <string name="app_name">SyncRemote PC</string>
+    <string name="title_activity_main">SyncRemote PC</string>
     <string name="package_name">com.gamelauncher.remote</string>
     <string name="custom_url_scheme">com.gamelauncher.remote</string>
 </resources>

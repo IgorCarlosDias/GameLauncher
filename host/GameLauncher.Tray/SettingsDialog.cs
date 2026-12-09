@@ -40,7 +40,7 @@ namespace GameLauncher
             var titleBar = new TitleBar
             {
                 Text = "Configurações",
-                Subtitle = "Host Service (.NET 8)",
+                Subtitle = BrandAssets.ProductName,
                 ShowMinimize = false,
                 Bounds = Theme.Area(0, 0, 500, 40)
             };
@@ -115,7 +115,7 @@ namespace GameLauncher
 
             page.Controls.Add(new Label
             {
-                Text = $"Configurações, banco SQLite e segredos DPAPI ficam centralizados em:\r\n{server.Paths.DataDir}\r\n\r\nPortas: API/WS {server.BackendPort} · Discovery UDP {server.DiscoveryPort}",
+                Text = $"Dados e configurações ficam em:\r\n{server.Paths.DataDir}\r\n\r\nPortas: conexão {server.BackendPort} · descoberta na rede {server.DiscoveryPort}",
                 ForeColor = Theme.Muted,
                 Font = Theme.Small,
                 Bounds = Theme.Area(0, 74, 456, 84)
@@ -126,18 +126,18 @@ namespace GameLauncher
         {
             swFirewall = new ToggleSwitch { Text = "Aplicar regras de firewall (apenas perfil de rede Privado)", Checked = true, Bounds = Theme.Area(0, 8, 456, 24) };
             swAutoStart = new ToggleSwitch { Text = "Iniciar automaticamente com o Windows (Serviço + Bandeja)", Checked = autoStartEnabled, Bounds = Theme.Area(0, 48, 456, 24) };
-            swShortcut = new ToggleSwitch { Text = "Criar atalho do GameLauncher na Área de Trabalho", Checked = false, Bounds = Theme.Area(0, 88, 456, 24) };
+            swShortcut = new ToggleSwitch { Text = "Criar atalho do " + BrandAssets.ProductName + " na Área de Trabalho", Checked = false, Bounds = Theme.Area(0, 88, 456, 24) };
             page.Controls.AddRange(new Control[] { swFirewall, swAutoStart, swShortcut });
         }
 
         private void BuildServicePage(Panel page)
         {
-            page.Controls.Add(new Label { Text = "ARQUITETURA NATIVA (WINDOWS SERVICE + SESSION AGENT)", ForeColor = Theme.Faint, Font = Theme.TinyBold, Bounds = Theme.Area(0, 0, 456, 16) });
+            page.Controls.Add(new Label { Text = "SERVIÇO DO PC E AGENTE DE SESSÃO", ForeColor = Theme.Faint, Font = Theme.TinyBold, Bounds = Theme.Area(0, 0, 456, 16) });
 
             var pnl = new Panel { Bounds = Theme.Area(0, 22, 456, 98), BackColor = Theme.Card };
             lblServiceStatus = new Label { Text = "Serviço: Verificando...", ForeColor = Theme.Text, Font = Theme.SmallBold, Bounds = Theme.Area(12, 10, 430, 22), TextAlign = ContentAlignment.MiddleLeft };
-            lblAgentStatus = new Label { Text = "Agente Interativo (Named Pipe): Ativo", ForeColor = Theme.AccentText, Font = Theme.SmallBold, Bounds = Theme.Area(12, 36, 430, 22), TextAlign = ContentAlignment.MiddleLeft };
-            lblRuntimeStatus = new Label { Text = $"Motor: .NET 8 Self-Contained (v{server.Config.AppVersion}) · Zero .env / Zero Node.js", ForeColor = Theme.TextSoft, Font = Theme.Small, Bounds = Theme.Area(12, 62, 430, 22), TextAlign = ContentAlignment.MiddleLeft };
+            lblAgentStatus = new Label { Text = "Agente de sessão: Ativo", ForeColor = Theme.AccentText, Font = Theme.SmallBold, Bounds = Theme.Area(12, 36, 430, 22), TextAlign = ContentAlignment.MiddleLeft };
+            lblRuntimeStatus = new Label { Text = $"{BrandAssets.ProductName} v{server.Config.AppVersion}", ForeColor = Theme.TextSoft, Font = Theme.Small, Bounds = Theme.Area(12, 62, 430, 22), TextAlign = ContentAlignment.MiddleLeft };
             pnl.Controls.AddRange(new Control[] { lblServiceStatus, lblAgentStatus, lblRuntimeStatus });
             page.Controls.Add(pnl);
 
@@ -145,7 +145,7 @@ namespace GameLauncher
             btnInstallService.Click += async (s, e) =>
             {
                 btnInstallService.Enabled = false;
-                status.Text = "Registrando GameLauncherService...";
+                status.Text = "Registrando o serviço...";
                 bool ok = await Task.Run(() => server.InstallOrRepairWindowsService());
                 status.Text = ok ? "Serviço registrado e iniciado!" : "Cancelado ou requer administrador.";
                 btnInstallService.Enabled = true;
@@ -173,7 +173,7 @@ namespace GameLauncher
         private void RefreshServiceInfo()
         {
             var (installed, state) = server.QueryWindowsService();
-            lblServiceStatus.Text = "GameLauncherService: " + state;
+            lblServiceStatus.Text = "Serviço: " + state;
             lblServiceStatus.ForeColor = installed && state.Contains("execução") ? Theme.AccentText : Theme.Warn;
         }
 

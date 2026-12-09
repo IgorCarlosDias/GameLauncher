@@ -87,20 +87,15 @@
   justify-content: center;
   gap: 6px;
   font-family: var(--font-display);
-  font-size: 0.62rem;
+  font-size: 0.7rem;
   font-weight: 700;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-  color: var(--text-tertiary);
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
   line-height: 1;
   user-select: none;
 }
 
-.gl-brand-strip__pip {
-  width: 5px;
-  height: 5px;
-  border-radius: 1.5px;
-  background-color: var(--gl-accent);
+.gl-brand-strip__mark {
   flex-shrink: 0;
 }
 
@@ -130,7 +125,7 @@
   background-color: var(--gl-power);
   border: 1px solid var(--gl-power-border);
   box-shadow: var(--bevel-top);
-  color: #ffffff;
+  color: var(--brand-sand);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -171,7 +166,7 @@
 }
 
 .lg-power-btn__dot--offline {
-  background-color: #4b505d;
+  background-color: var(--border-strong);
 }
 
 /* Centro: Pill "Entradas" em Obsidiana Usinada */
@@ -405,7 +400,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #c5cad6;
+  color: var(--text-primary);
   flex-shrink: 0;
   transition: color var(--duration-fast), border-color var(--duration-fast);
 }
@@ -696,7 +691,7 @@
   width: 6px;
   height: 4px;
   border-radius: var(--radius-full);
-  background-color: #292c36;
+  background-color: var(--surface-3);
   transition: width var(--duration-normal) var(--ease-out),
     background-color var(--duration-fast) var(--ease-smooth);
 }
@@ -935,7 +930,7 @@
 }
 
 .app-update-pill:hover {
-  background-color: rgba(212, 148, 62, 0.22);
+  background-color: rgba(184, 74, 50, 0.22);
 }
 
 .app-update-pill:active {
@@ -1458,14 +1453,14 @@
 
 .banner--warning {
   background-color: var(--sem-warn-strong);
-  color: #ffffff;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--brand-sand);
+  border-bottom: 1px solid rgba(245, 242, 236, 0.14);
 }
 
 .banner--warning .btn-secondary {
   background-color: rgba(0, 0, 0, 0.32);
-  border-color: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
+  border-color: rgba(245, 242, 236, 0.22);
+  color: var(--brand-sand);
 }
 
 /* Placeholder enquanto uma página carregada sob demanda (React.lazy) é baixada */

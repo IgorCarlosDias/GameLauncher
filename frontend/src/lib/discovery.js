@@ -58,7 +58,7 @@ async function probeHost(ip, port, signal) {
 }
 
 /**
- * Descobre servidores GameLauncher na rede local de forma leve (sem travar UI/RAM).
+ * Descobre PCs com SyncRemote PC na rede local de forma leve (sem travar UI/RAM).
  * 1. Testa instantaneamente o host atual do navegador, o último host conhecido e loopback.
  * 2. Somente se nenhum responder, varre a sub-rede local em lotes pequenos (8 por vez).
  */

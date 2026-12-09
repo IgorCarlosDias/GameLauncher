@@ -297,7 +297,7 @@ export default function AutomationSection({
                       ? `Última verificação: ${new Date(
                           appUpdate.lastCheckedAt
                         ).toLocaleString("pt-BR")}`
-                      : "Verifica novas versões no GitHub Releases com validação SHA-256."}
+                      : "Verifica novas versões com validação de integridade (SHA-256)."}
                 </p>
               </div>
               <div className="settings-row__control">

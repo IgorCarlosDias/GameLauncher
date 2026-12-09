@@ -663,7 +663,7 @@
 }
 
 .lg-media-wide-pill:active:not(:disabled) {
-  background-color: #d8dae0;
+  background-color: var(--text-primary);
   transform: scale(0.97);
 }
 
@@ -900,7 +900,7 @@
   width: 100%;
   border-radius: 22px;
   overflow: hidden;
-  background-color: #000000;
+  background-color: var(--surface-1);
   border: 1px solid var(--border-card);
   box-shadow: var(--bevel-recessed);
   touch-action: none;
@@ -992,7 +992,7 @@
   align-items: center;
   justify-content: center;
   color: var(--text-secondary);
-  background-color: rgba(12, 13, 17, 0.9);
+  background-color: rgba(28, 31, 36, 0.9);
   border: 1px solid var(--border-card);
   cursor: pointer;
   touch-action: manipulation;
@@ -1048,11 +1048,11 @@
   min-height: 120px;
   max-height: 240px;
   border-radius: 14px;
-  background-color: #08090c;
+  background-color: var(--surface-1);
   background-image: repeating-linear-gradient(
     to bottom,
     transparent 0 5px,
-    rgba(255, 255, 255, 0.055) 5px 6px
+    rgba(245, 242, 236, 0.055) 5px 6px
   );
   border: 1px solid var(--border-card);
   padding: 3px;
@@ -1079,8 +1079,8 @@
   height: 40%;
   min-height: 46px;
   border-radius: 10px;
-  background-color: #1f222b;
-  border: 1px solid #393d4b;
+  background-color: var(--surface-3);
+  border: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1093,7 +1093,7 @@
 
 .lg-scroll-wheel.is-dragging .lg-scroll-wheel__thumb {
   transition: none;
-  background-color: #272b36;
+  background-color: var(--surface-3);
   border-color: var(--gl-accent);
 }
 
@@ -1418,9 +1418,9 @@
   gap: 0.5rem;
   padding: 0.55rem 0.75rem;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  color: var(--text-muted, #94a3b8);
+  background: rgba(245, 242, 236, 0.04);
+  border: 1px solid rgba(245, 242, 236, 0.08);
+  color: var(--text-muted, var(--text-tertiary));
   font-size: 0.8rem;
 }
 
@@ -1439,22 +1439,22 @@
   gap: 0.35rem;
   padding: 1.35rem 1rem;
   border-radius: 14px;
-  border: 1.5px dashed rgba(99, 102, 241, 0.45);
-  background: rgba(99, 102, 241, 0.08);
-  color: var(--text-primary, #f8fafc);
+  border: 1.5px dashed rgba(184, 74, 50, 0.45);
+  background: rgba(184, 74, 50, 0.08);
+  color: var(--text-primary, var(--text-primary));
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
 }
 
 .file-transfer-dropzone span {
   font-size: 0.8rem;
-  color: var(--text-muted, #94a3b8);
+  color: var(--text-muted, var(--text-tertiary));
 }
 
 .file-transfer-dropzone.is-dragover,
 .file-transfer-dropzone:hover:not(:disabled) {
-  background: rgba(99, 102, 241, 0.15);
-  border-color: rgba(129, 140, 248, 0.8);
+  background: rgba(184, 74, 50, 0.15);
+  border-color: rgba(227, 154, 132, 0.8);
 }
 
 .file-transfer-dropzone:disabled {
@@ -1472,14 +1472,14 @@
   display: flex;
   justify-content: space-between;
   font-size: 0.82rem;
-  color: var(--text-muted, #cbd5e1);
+  color: var(--text-muted, var(--text-secondary));
 }
 
 .file-transfer-bar {
   width: 100%;
   height: 7px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(245, 242, 236, 0.08);
   overflow: hidden;
 }
 
@@ -1490,13 +1490,13 @@
 
 .file-transfer-bar__fill {
   height: 100%;
-  background: linear-gradient(90deg, #6366f1, #38bdf8);
+  background: var(--gl-accent);
   border-radius: 999px;
   transition: width 0.15s ease;
 }
 
 .file-transfer-bar__fill.is-done {
-  background: #22c55e;
+  background: var(--sem-play);
 }
 
 .file-transfer-list {
@@ -1513,8 +1513,8 @@
 .file-transfer-item {
   padding: 0.6rem 0.75rem;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(245, 242, 236, 0.04);
+  border: 1px solid rgba(245, 242, 236, 0.07);
 }
 
 .file-transfer-item__top {
@@ -1534,7 +1534,7 @@
 
 .file-transfer-item__icon {
   flex-shrink: 0;
-  color: var(--text-muted, #94a3b8);
+  color: var(--text-muted, var(--text-tertiary));
 }
 
 .file-transfer-item__meta {
@@ -1546,7 +1546,7 @@
 .file-transfer-item__name {
   font-size: 0.86rem;
   font-weight: 500;
-  color: var(--text-primary, #f8fafc);
+  color: var(--text-primary, var(--text-primary));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1554,7 +1554,7 @@
 
 .file-transfer-item__sub {
   font-size: 0.75rem;
-  color: var(--text-muted, #94a3b8);
+  color: var(--text-muted, var(--text-tertiary));
 }
 
 .file-transfer-item__action {
@@ -1565,11 +1565,11 @@
 }
 
 .file-transfer-ok {
-  color: #22c55e;
+  color: var(--sem-play);
 }
 
 .file-transfer-err {
-  color: #ef4444;
+  color: var(--sem-danger);
 }
 
 .file-transfer-remove {
@@ -1580,14 +1580,14 @@
   height: 24px;
   border: none;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-muted, #94a3b8);
+  background: rgba(245, 242, 236, 0.06);
+  color: var(--text-muted, var(--text-tertiary));
   cursor: pointer;
 }
 
 .file-transfer-remove:hover {
-  background: rgba(239, 68, 68, 0.2);
-  color: #fca5a5;
+  background: rgba(192, 52, 52, 0.2);
+  color: var(--sem-danger-text);
 }
 
 .file-transfer-actions {

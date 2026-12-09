@@ -26,7 +26,7 @@ function RemoteMiniIcon({ size = 20 }) {
 const PULL_UP_VELOCITY = 0.42; // px/ms para abrir rapidamente ao deslizar para cima
 
 /**
- * Barra inferior fixa AMOLED do GameLauncher com suporte a arraste para cima (Pull-Up Drawer):
+ * Barra inferior fixa do SyncRemote PC com suporte a arraste para cima (Pull-Up Drawer):
  * - Alça superior discreta: segure e deslize para cima para revelar o Touchpad & Controle em tempo real
  * - Botão único centralizado de Controle (abre o drawer do Touchpad em 1 toque)
  * - Mede dinamicamente sua altura via ResizeObserver para padding exato sem cortes

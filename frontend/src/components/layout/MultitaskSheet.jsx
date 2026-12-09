@@ -23,7 +23,7 @@ const NAV_DESTINATIONS = [
 /**
  * Modal "Multitarefa" acionado pelo botão direito da barra inferior:
  * reúne atalhos de janela do Windows (Alt+Tab, Desktop, Alt+F4),
- * jogos ativos, volume mestre e acesso direto às abas do GameLauncher.
+ * jogos ativos, volume mestre e acesso direto às abas do SyncRemote PC.
  */
 export default function MultitaskSheet({
   open,
@@ -132,7 +132,7 @@ export default function MultitaskSheet({
 
       {/* 4. Navegação do Aplicativo */}
       <div className="sheet-section">
-        <div className="sheet-section__label">Telas do GameLauncher</div>
+        <div className="sheet-section__label">Telas do SyncRemote PC</div>
         <div className="multitask-nav-grid">
           {NAV_DESTINATIONS.map(({ id, label, desc, Icon }) => {
             const active = page === id;

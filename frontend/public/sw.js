@@ -1,5 +1,5 @@
 /**
- * GameLauncher Remote — Service Worker (PWA)
+ * SyncRemote PC — Service Worker (PWA)
  *
  * Estratégias de Cache:
  * 1. Network-Only: Chamadas de API REST, WebSockets, comandos de PC/energia/áudio e rotas de dev HMR.
@@ -7,7 +7,8 @@
  * 3. Stale-While-Revalidate: Demais assets estáticos (CSS, JS, ícones SVG/PNG, manifesto e HTML).
  */
 
-const CACHE_VERSION = "v1.2.0";
+const CACHE_VERSION = "v1.3.0"; // v1.3.0: nova identidade visual SyncRemote PC
+// Prefixo "gamelauncher-" mantido por compatibilidade (limpeza de caches antigos).
 const STATIC_CACHE = `gamelauncher-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `gamelauncher-runtime-${CACHE_VERSION}`;
 const ACTIVE_CACHES = [STATIC_CACHE, RUNTIME_CACHE];
@@ -17,10 +18,11 @@ const PRECACHE_ASSETS = [
   "/index.html",
   "/manifest.json",
   "/favicon.svg",
-  "/gamepad.svg",
-  "/icons.svg",
+  "/logo-mark.svg",
+  "/apple-touch-icon.png",
   "/pwa-192x192.png",
   "/pwa-512x512.png",
+  "/pwa-maskable-512x512.png",
 ];
 
 // Padrões de rotas de API / Comandos do PC que NUNCA devem ser cacheadas (Network-Only)

@@ -98,8 +98,8 @@ namespace GameLauncher
                     Log($"Arquivo recebido: '{fileName}' em {destDir}", LogLevel.Ok);
                     tray?.ShowBalloonTip(
                         6000,
-                        "Arquivo recebido — GameLauncher",
-                        $"O GameLauncher enviou '{fileName}' para {destDir}",
+                        "Arquivo recebido — " + BrandAssets.ProductName,
+                        $"O {BrandAssets.ProductName} recebeu '{fileName}' em {destDir}",
                         ToolTipIcon.Info);
                 }
                 if (IsHandleCreated) BeginInvoke((Action)Notify);
@@ -128,7 +128,7 @@ namespace GameLauncher
             poll.Tick += delegate { RefreshStatus(); };
             poll.Start();
 
-            Log($"Host nativo .NET 8 (v{server.Config.AppVersion}) pronto. Agente de sessão ativo.", LogLevel.Ok);
+            Log($"{BrandAssets.ProductName} v{server.Config.AppVersion} pronto. Agente de sessão ativo.", LogLevel.Ok);
             RefreshStatus();
             CheckForDesktopUpdatesAsync(true);
 
@@ -200,7 +200,7 @@ namespace GameLauncher
                 if (!trayHintShown)
                 {
                     trayHintShown = true;
-                    tray.ShowBalloonTip(2000, "GameLauncher", "Continua ativo na bandeja do sistema.", ToolTipIcon.Info);
+                    tray.ShowBalloonTip(2000, BrandAssets.ProductName, "Continua ativo na bandeja do sistema.", ToolTipIcon.Info);
                 }
                 return;
             }
@@ -238,11 +238,11 @@ namespace GameLauncher
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Theme.Bg;
             DoubleBuffered = true;
-            Text = "GameLauncher";
+            Text = BrandAssets.ProductName;
             ClientSize = new Size(Theme.Px(480), Theme.Px(626));
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { Icon = SystemIcons.Application; }
+            Icon = BrandAssets.AppIcon();
 
-            titleBar = new TitleBar { Subtitle = "Host Service", Bounds = Theme.Area(0, 0, 480, 40) };
+            titleBar = new TitleBar { Subtitle = "Serviço do PC", Bounds = Theme.Area(0, 0, 480, 40) };
             titleBar.MinimizeClicked += delegate { WindowState = FormWindowState.Minimized; };
             titleBar.CloseClicked += delegate { Close(); };
 
@@ -290,15 +290,19 @@ namespace GameLauncher
             menu.Items.Add("Parar serviço", null, async (s, e) => await StopAsync());
             menu.Items.Add("Abrir no navegador", null, delegate { OpenBrowser(); });
             menu.Items.Add("Vincular Celular (Código 6 dígitos)", null, delegate { ShowPanel(); OpenPairingDialog(); });
-            menu.Items.Add("Verificar Atualizações (GitHub)", null, delegate { ShowPanel(); CheckForDesktopUpdatesAsync(false); });
+            menu.Items.Add("Verificar Atualizações", null, delegate { ShowPanel(); CheckForDesktopUpdatesAsync(false); });
             menu.Items.Add("Configurações", null, delegate { ShowPanel(); OpenSettings(); });
             menu.Items.Add("Diagnóstico do Serviço", null, delegate { ShowPanel(); OpenSettings(2); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Mostrar painel", null, delegate { ShowPanel(); });
             menu.Items.Add("Sair", null, delegate { ExitApplication(); });
 
-            tray = new NotifyIcon { Icon = Icon, Text = "GameLauncher", Visible = true, ContextMenuStrip = menu };
+            tray = new NotifyIcon { Icon = BrandAssets.TrayIcon(), Text = BrandAssets.ProductName, Visible = true, ContextMenuStrip = menu };
             tray.DoubleClick += delegate { ShowPanel(); };
+
+            // Troca o ícone da bandeja quando o usuário alterna entre barra de tarefas clara e escura
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+            FormClosed += delegate { Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged; };
         }
 
         private async void CheckForDesktopUpdatesAsync(bool silent)
@@ -308,7 +312,7 @@ namespace GameLauncher
                 if (silent) await Task.Delay(4000);
                 if (IsDisposed) return;
 
-                if (!silent) Log("Verificando atualizações no GitHub Releases...", LogLevel.Info);
+                if (!silent) Log("Verificando atualizações...", LogLevel.Info);
                 DesktopUpdateInfo info = await server.Updates.CheckDesktopUpdateAsync(server.Config.AppVersion, !silent);
                 if (IsDisposed) return;
 
@@ -318,11 +322,11 @@ namespace GameLauncher
                     {
                         string errMsg = !string.IsNullOrWhiteSpace(server.Updates.LastGithubError)
                             ? server.Updates.LastGithubError
-                            : "Nenhuma release válida encontrada no GitHub (verifique se o arquivo GameLauncher-Setup-*.exe está anexado à release).";
+                            : "Nenhuma atualização válida encontrada no servidor de atualizações.";
                         Log(errMsg, LogLevel.Warn);
                         MessageBox.Show(this,
                             errMsg,
-                            "Atualizações — GameLauncher",
+                            "Atualizações — " + BrandAssets.ProductName,
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Warning);
                     }
@@ -335,28 +339,28 @@ namespace GameLauncher
                     {
                         Log($"Você já está na última versão (v{server.Config.AppVersion}).", LogLevel.Ok);
                         MessageBox.Show(this,
-                            $"O GameLauncher já está atualizado (v{server.Config.AppVersion}).",
-                            "Atualizações — GameLauncher",
+                            $"O {BrandAssets.ProductName} já está atualizado (v{server.Config.AppVersion}).",
+                            "Atualizações — " + BrandAssets.ProductName,
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Information);
                     }
                     return;
                 }
 
-                Log($"Nova versão disponível no GitHub: v{info.LatestVersion} (atual: v{info.CurrentVersion}).", LogLevel.Ok);
+                Log($"Nova versão disponível: v{info.LatestVersion} (atual: v{info.CurrentVersion}).", LogLevel.Ok);
                 if (silent && tray != null)
-                    tray.ShowBalloonTip(4000, "GameLauncher v" + info.LatestVersion, "Nova versão disponível no GitHub Releases.", ToolTipIcon.Info);
+                    tray.ShowBalloonTip(4000, BrandAssets.ProductName + " v" + info.LatestVersion, "Nova versão disponível.", ToolTipIcon.Info);
 
                 DialogResult res = MessageBox.Show(this,
-                    $"Uma nova versão do GameLauncher está disponível no GitHub Releases!\n\nVersão atual: v{info.CurrentVersion}\nNova versão: v{info.LatestVersion}\n\nDeseja baixar, validar o SHA-256 e atualizar agora?",
-                    "Atualização Disponível — GameLauncher",
+                    $"Uma nova versão do {BrandAssets.ProductName} está disponível!\n\nVersão atual: v{info.CurrentVersion}\nNova versão: v{info.LatestVersion}\n\nDeseja baixar, validar o SHA-256 e atualizar agora?",
+                    "Atualização Disponível — " + BrandAssets.ProductName,
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Information);
 
                 if (res != DialogResult.Yes) return;
 
                 SetBusy(true);
-                Log($"Baixando instalador v{info.LatestVersion} via HTTPS do GitHub...", LogLevel.Info);
+                Log($"Baixando instalador v{info.LatestVersion} via HTTPS...", LogLevel.Info);
                 string installerPath = await server.Updates.DownloadAndVerifyDesktopInstallerAsync(info);
                 Log($"Integridade SHA-256 verificada! Iniciando instalador v{info.LatestVersion}...", LogLevel.Ok);
 
@@ -378,7 +382,7 @@ namespace GameLauncher
                     Log("Erro ao verificar/baixar atualização: " + ex.Message, LogLevel.Warn);
                     MessageBox.Show(this,
                         "Não foi possível concluir a atualização automática.\n\nDetalhes: " + ex.Message,
-                        "Atualizações — GameLauncher",
+                        "Atualizações — " + BrandAssets.ProductName,
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Warning);
                 }
@@ -417,13 +421,28 @@ namespace GameLauncher
 
         private void Log(string message, LogLevel level) => log.Add(message, level);
 
+        private void OnUserPreferenceChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+        {
+            if (e.Category != Microsoft.Win32.UserPreferenceCategory.General || tray == null || IsDisposed) return;
+            try
+            {
+                BeginInvoke((Action)delegate
+                {
+                    Icon previous = tray.Icon;
+                    tray.Icon = BrandAssets.TrayIcon();
+                    if (previous != null && !ReferenceEquals(previous, Icon)) previous.Dispose();
+                });
+            }
+            catch (InvalidOperationException) { }
+        }
+
         private void RefreshStatus()
         {
             ServerStatus status = server.Probe();
             card.SetState(status.Online, status.Backend, server.Address, server.BackendPort, server.DiscoveryPort);
 
             string summary = status.Online ? "Online · " + server.Address : "Serviço offline";
-            string trayText = "GameLauncher · " + summary;
+            string trayText = BrandAssets.ProductName + " · " + summary;
             trayStatus.Text = summary;
             tray.Text = trayText.Length > 63 ? trayText.Substring(0, 63) : trayText;
 
@@ -469,24 +488,24 @@ namespace GameLauncher
         {
             if (busy) return;
             SetBusy(true);
-            Log(hidden ? "Iniciando GameLauncherService..." : "Iniciando host em modo console...", LogLevel.Info);
+            Log(hidden ? "Iniciando o serviço..." : "Iniciando host em modo console...", LogLevel.Info);
 
             bool launched = await Task.Run(() => server.Start(hidden));
             bool up = launched && await WaitForStateAsync(true, 16);
 
-            if (!launched) Log("Não foi possível localizar/iniciar GameLauncher.Service.exe", LogLevel.Error);
+            if (!launched) Log("Não foi possível localizar/iniciar o serviço do PC.", LogLevel.Error);
             else if (!up) Log("Tempo esgotado aguardando porta " + server.BackendPort, LogLevel.Warn);
 
             SetBusy(false);
             RefreshStatus();
-            if (up) tray.ShowBalloonTip(2000, "GameLauncher", "Serviço online em " + server.Url, ToolTipIcon.Info);
+            if (up) tray.ShowBalloonTip(2000, BrandAssets.ProductName, "Serviço online em " + server.Url, ToolTipIcon.Info);
         }
 
         private async Task StopAsync()
         {
             if (busy) return;
             SetBusy(true);
-            Log("Parando GameLauncherService...", LogLevel.Info);
+            Log("Parando o serviço...", LogLevel.Info);
 
             await Task.Run(() => server.Stop());
             bool down = await WaitForStateAsync(false, 12);

@@ -1,20 +1,25 @@
 /* ==========================================================================
-   GAMELAUNCHER — OBSIDIAN DECK DESIGN SYSTEM & SEMANTIC TOKENS
-   Preto puro AMOLED (#000000), superfícies grafite-obsidiana foscas,
-   acabamento de hardware tátil de precisão e zero cores neon.
+   SYNCREMOTE PC — DESIGN SYSTEM & SEMANTIC TOKENS
+   Paleta oficial neutra (sem neon): Grafite Carvão #23272D (base),
+   Terracota Neutro #B84A32 (destaque) e Areia Clara #F5F2EC (texto/superfície clara).
+   Tipografia: Inter (títulos e corpo).
    ========================================================================== */
 
 :root {
   color-scheme: dark;
 
-  /* Base AMOLED Pure Black & Smoked Obsidian Surfaces */
-  /* Escala de superfícies consolidada em 5 níveis (diferenças < 2% de luminância
-     não eram perceptíveis em AMOLED). Os nomes antigos viram aliases semânticos. */
-  --surface-0: #000000; /* fundo do app */
-  --surface-1: #060608; /* áreas rebaixadas: inputs, poços, carrossel */
-  --surface-2: #0a0b0e; /* cards e painéis */
-  --surface-3: #111318; /* hover / hardware / tiles */
-  --surface-4: #1a1c23; /* pressionado / ativo */
+  /* Paleta oficial */
+  --brand-graphite: #23272d;
+  --brand-terracotta: #b84a32;
+  --brand-sand: #f5f2ec;
+
+  /* Superfícies em grafite: o fundo é a cor primária; cards sobem em luminância,
+     áreas rebaixadas (inputs, poços) descem. Os nomes antigos viram aliases semânticos. */
+  --surface-0: #23272d; /* fundo do app (Grafite Carvão) */
+  --surface-1: #1c1f24; /* áreas rebaixadas: inputs, poços, carrossel */
+  --surface-2: #2a2e35; /* cards e painéis */
+  --surface-3: #31363e; /* hover / hardware / tiles */
+  --surface-4: #3a4049; /* pressionado / ativo */
 
   --bg-app: var(--surface-0);
   --bg-surface: var(--surface-1);
@@ -29,43 +34,44 @@
   --bg-hardware: var(--surface-3);
   --bg-card-active: var(--surface-4);
   --bg-hardware-hover: var(--surface-4);
-  --bg-hardware-active: #22252e;
+  --bg-hardware-active: #424852;
 
-  /* Bordas Arquitetônicas & Chanfros de Hardware (zero brilho neon) */
-  --border-subtle: #17181f;
-  --border-card: #22242d;
-  --border-strong: #343744;
-  --bevel-top: inset 0 1px 0 rgba(255, 255, 255, 0.055);
-  --bevel-recessed: inset 0 1px 3px rgba(0, 0, 0, 0.85);
+  /* Bordas e chanfros (zero brilho neon) */
+  --border-subtle: #30353c;
+  --border-card: #3a4048;
+  --border-strong: #4e555f;
+  --bevel-top: inset 0 1px 0 rgba(245, 242, 236, 0.05);
+  --bevel-recessed: inset 0 1px 3px rgba(0, 0, 0, 0.45);
 
-  /* Identidade Própria GameLauncher — Titânio & Bronze Fosco */
-  --gl-titanium: #f1f2f4;
-  --gl-titanium-hover: #ffffff;
-  --gl-titanium-ink: #050506;
-  --gl-accent: #d4943e;
-  --gl-accent-strong: #b87c2c;
-  --gl-accent-hover: #9f6922;
-  --gl-accent-soft: rgba(212, 148, 62, 0.12);
-  --gl-accent-border: rgba(212, 148, 62, 0.34);
-  --gl-accent-text: #eab978;
+  /* Identidade SyncRemote PC — Areia (ação primária) & Terracota (destaque).
+     Os nomes --gl-* são mantidos para não quebrar os componentes existentes. */
+  --gl-titanium: var(--brand-sand);
+  --gl-titanium-hover: #fbf9f5;
+  --gl-titanium-ink: var(--brand-graphite);
+  --gl-accent: var(--brand-terracotta);
+  --gl-accent-strong: #a34129;
+  --gl-accent-hover: #8e3824;
+  --gl-accent-soft: rgba(184, 74, 50, 0.16);
+  --gl-accent-border: rgba(184, 74, 50, 0.45);
+  --gl-accent-text: #e39a84; /* 6.6:1 sobre o grafite */
 
-  /* Botão de Energia Anodizado Fosco (sem glow) */
-  --gl-power: #b82e2e;
-  --gl-power-hover: #9e2525;
-  --gl-power-border: rgba(255, 255, 255, 0.14);
+  /* Botão de Energia (fosco, sem glow) */
+  --gl-power: #b83a32;
+  --gl-power-hover: #9c3029;
+  --gl-power-border: rgba(245, 242, 236, 0.14);
   --lg-power: var(--gl-power);
   --lg-power-hover: var(--gl-power-hover);
 
-  /* Tipografia */
-  --font-display: "Space Grotesk", "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* Tipografia — Inter empacotada localmente (@fontsource-variable/inter) */
+  --font-display: "Inter Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "Roboto Mono", Menlo, Monaco, Consolas, monospace;
 
-  /* Escala de Texto (Alto Contraste Fosco sobre AMOLED) */
-  --text-primary: #f2f3f5;
-  --text-secondary: #989da9;
-  --text-tertiary: #8f94a0; /* ≥ 4.5:1 sobre preto (WCAG AA) */
-  --text-dim: #7a7f8c; /* ≥ 4.5:1 sobre preto — antes #444854 (~2.3:1) */
+  /* Escala de texto em Areia (contraste medido sobre #23272d) */
+  --text-primary: #f5f2ec; /* 13:1 */
+  --text-secondary: #c8c3ba; /* 8.5:1 */
+  --text-tertiary: #aba69d; /* 6:1 */
+  --text-dim: #9a958c; /* ≥ 4.5:1 também sobre os cards */
 
   /* ------------------------------------------------------------------------
      CORES SEMÂNTICAS CALIBRADAS (MATTE HARDWARE · ZERO NEON)
@@ -87,13 +93,13 @@
   --sem-nav-border: rgba(93, 132, 184, 0.34);
   --sem-nav-text: #a5c0e4;
 
-  /* 3. Áudio / Mídia / Troféus / Destaque GameLauncher (Bronze Âmbar Fosco) */
-  --sem-audio: #d4943e;
-  --sem-audio-strong: #b87c2c;
-  --sem-audio-hover: #9f6922;
-  --sem-audio-soft: rgba(212, 148, 62, 0.13);
-  --sem-audio-border: rgba(212, 148, 62, 0.34);
-  --sem-audio-text: #eab978;
+  /* 3. Áudio / Mídia / Troféus / Destaque SyncRemote PC (Terracota) */
+  --sem-audio: var(--gl-accent);
+  --sem-audio-strong: var(--gl-accent-strong);
+  --sem-audio-hover: var(--gl-accent-hover);
+  --sem-audio-soft: var(--gl-accent-soft);
+  --sem-audio-border: var(--gl-accent-border);
+  --sem-audio-text: var(--gl-accent-text);
 
   /* 4. Atalhos de Sistema / RAM / Teclado (Estanho / Grafite Frio) */
   --sem-input: #7c859a;
@@ -129,9 +135,9 @@
   --radius-full: 9999px;
 
   /* Elevação Pura (sombras neutras sem halo colorido) */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.65);
-  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.78);
-  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.9);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.55);
 
   /* Layout */
   --sidebar-width: 260px;
@@ -229,14 +235,14 @@ img {
   max-width: 100%;
 }
 
-/* Scrollbar minimalista AMOLED no desktop */
+/* Scrollbar minimalista no desktop */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #000000;
+  background: var(--bg-app);
 }
 
 ::-webkit-scrollbar-thumb {

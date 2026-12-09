@@ -83,7 +83,7 @@ export function useGameLibrary({ toast }) {
         ]);
 
         if (localResult === null && (!cloudGames || cloudGames.length === 0)) {
-          setError("Não foi possível conectar ao servidor GameLauncher no PC.");
+          setError("Não foi possível conectar ao SyncRemote PC no computador.");
           return;
         }
 
@@ -116,7 +116,7 @@ export function useGameLibrary({ toast }) {
 
         if (notify) toast.show(`Biblioteca sincronizada: ${unified.length} jogos`, "success");
       } catch {
-        setError("Não foi possível conectar ao servidor GameLauncher no PC.");
+        setError("Não foi possível conectar ao SyncRemote PC no computador.");
       } finally {
         setLoading(false);
       }
