@@ -398,7 +398,7 @@ namespace GameLauncher
                     return;
                 }
 
-                List<PairedDeviceItem>? selected = ShowSelectDevicesDialog(devices);
+                List<PairedDeviceItem> selected = ShowSelectDevicesDialog(devices);
                 if (selected is null || selected.Count == 0)
                 {
                     SetBusy(false);
@@ -426,7 +426,7 @@ namespace GameLauncher
             SetBusy(false);
         }
 
-        private List<PairedDeviceItem>? ShowSelectDevicesDialog(List<PairedDeviceItem> devices)
+        private List<PairedDeviceItem> ShowSelectDevicesDialog(List<PairedDeviceItem> devices)
         {
             using var dlg = new Form
             {
@@ -505,7 +505,7 @@ namespace GameLauncher
             codeBox.SetState("AGUARDANDO", false, false);
             btnCopy.Enabled = false;
 
-            string? decision = AskApproval(deviceName, accountLabel);
+            string decision = AskApproval(deviceName, accountLabel);
             if (decision is null) decision = "reject";
 
             SetBusy(true);
@@ -561,7 +561,7 @@ namespace GameLauncher
             catch { }
         }
 
-        private string? AskApproval(string deviceName, string accountLabel)
+        private string AskApproval(string deviceName, string accountLabel)
         {
             using var dlg = new Form
             {
@@ -593,7 +593,7 @@ namespace GameLauncher
                 Bounds = Theme.Area(16, 48, 388, 150)
             };
 
-            string? result = null;
+            string result = null;
             var btnGuest = new FlatButton("Adicionar como convidado", ButtonKind.Primary) { Bounds = Theme.Area(16, 206, 388, 36) };
             btnGuest.Click += delegate { result = "guest"; dlg.Close(); };
 
