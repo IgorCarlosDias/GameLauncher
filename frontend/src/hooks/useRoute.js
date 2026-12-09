@@ -37,7 +37,11 @@ export function useRoute() {
   useEffect(() => {
     const sync = () => setRoute(parseHash());
     window.addEventListener("hashchange", sync);
-    return () => window.removeEventListener("hashchange", sync);
+    window.addEventListener("popstate", sync);
+    return () => {
+      window.removeEventListener("hashchange", sync);
+      window.removeEventListener("popstate", sync);
+    };
   }, []);
 
   const navigate = useCallback((nextPage, tabOrOptions) => {
@@ -56,11 +60,15 @@ export function useRoute() {
           ? `#settings?tab=${safeTab}`
           : `#${safePage}`;
 
-    window.history.replaceState(
-      null,
-      "",
-      `${window.location.pathname}${window.location.search}${hash}`
-    );
+    // pushState cria entradas no histórico: o gesto/botão Voltar do navegador (PWA) volta de página.
+    // Trocar só a aba das Configurações usa replaceState para não poluir o histórico.
+    const nextUrl = `${window.location.pathname}${window.location.search}${hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currentUrl) {
+      const sameSettingsPage = safePage === "settings" && parseHash().page === "settings";
+      if (sameSettingsPage) window.history.replaceState(null, "", nextUrl);
+      else window.history.pushState(null, "", nextUrl);
+    }
     setRoute({ page: safePage, settingsTab: safeTab });
   }, []);
 

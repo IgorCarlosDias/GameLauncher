@@ -1467,3 +1467,8 @@
   border-color: rgba(255, 255, 255, 0.22);
   color: #ffffff;
 }
+
+/* Placeholder enquanto uma página carregada sob demanda (React.lazy) é baixada */
+.page-loading {
+  min-height: 40vh;
+}

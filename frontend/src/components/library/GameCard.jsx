@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Clock, Gamepad2, Loader2, MoreHorizontal, Star } from "lucide-react";
+import { Clock, Gamepad2, Loader2, Play, Star } from "lucide-react";
 import PlatformBadge from "../ui/PlatformBadge";
 import { getPlatform } from "../../lib/games";
 import { formatPlayTime } from "../../lib/format";
@@ -15,13 +15,16 @@ const markLoaded = (el) => {
  * Card de capa limpo (grade / carrossel Continuar Jogando):
  * - Sem tags de gênero sobre a arte
  * - Ícone minimalista da plataforma em bg-black/70 no canto superior
- * - Gradiente escuro na base com título (line-clamp-2) + botão "..." alinhados sem colisão
+ * - Gradiente escuro na base com título (line-clamp-2) + botão ▶ Jogar alinhados sem colisão
+ * - Toque/segurar abre as ações; só o botão ▶ inicia o jogo
  */
 function GameCard({ game, running, launching, variant = "grid", onLaunch, onOpenActions }) {
+  // Toque abre os detalhes/ações (evita iniciar um jogo no PC sem querer ao rolar a grade);
+  // jogar fica no botão ▶ explícito.
   const { holding, handlers } = useLongPress({
     onPress: () => {
-      vibrate(20);
-      onLaunch(game);
+      vibrate(15);
+      onOpenActions(game);
     },
     onLongPress: () => onOpenActions(game),
   });
@@ -48,8 +51,7 @@ function GameCard({ game, running, launching, variant = "grid", onLaunch, onOpen
       <button
         type="button"
         className="game-card__main"
-        disabled={launching}
-        aria-label={`Jogar ${game.name}`}
+        aria-label={`Detalhes de ${game.name}`}
         {...handlers}
       >
         <span className="game-card__art">
@@ -102,7 +104,7 @@ function GameCard({ game, running, launching, variant = "grid", onLaunch, onOpen
               <span>{playTime || "Nunca jogado"}</span>
             </span>
             {game.cloudOnly && (
-              <span className="game-card__meta-time" style={{ opacity: 0.8 }}>
+              <span className="game-card__meta-time game-card__meta-time--muted">
                 Na conta Steam
               </span>
             )}
@@ -119,14 +121,15 @@ function GameCard({ game, running, launching, variant = "grid", onLaunch, onOpen
 
       <button
         type="button"
-        className="game-card__more"
+        className="game-card__play"
+        disabled={launching}
         onClick={() => {
-          vibrate(15);
-          onOpenActions(game);
+          vibrate(20);
+          onLaunch(game);
         }}
-        aria-label={`Mais ações para ${game.name}`}
+        aria-label={`Jogar ${game.name}`}
       >
-        <MoreHorizontal size={17} />
+        <Play size={15} fill="currentColor" />
       </button>
     </div>
   );

@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect } from "react";
+import React, { lazy, Suspense, useState, useCallback, useRef, useEffect } from "react";
 import { ToastProvider } from "./context/ToastProvider";
 import { useToast } from "./hooks/useToast";
 import { useRoute } from "./hooks/useRoute";
@@ -12,6 +12,10 @@ import { useTimes } from "./hooks/useTimes";
 import { useAutomationSettings } from "./hooks/useAutomationSettings";
 import { resetWebSocketSession, useWebSocket } from "./hooks/useWebSocket";
 import { useAppUpdate } from "./hooks/useAppUpdate";
+import { useNotification } from "./hooks/useNotification";
+import { useSheets } from "./hooks/useSheets";
+import { useNativeIntegration } from "./hooks/useNativeIntegration";
+import { App as CapApp } from "@capacitor/app";
 
 import AppHeader from "./components/layout/AppHeader";
 import AppSidebar from "./components/layout/AppSidebar";
@@ -31,13 +35,13 @@ import RemoteTypeCard from "./components/remote/RemoteTypeCard";
 import RemoteDrawer from "./components/remote/RemoteDrawer";
 
 import LibraryPage from "./pages/LibraryPage";
-import RemotePage from "./pages/RemotePage";
-import StatsPage from "./pages/StatsPage";
-import SettingsPage from "./pages/SettingsPage";
 
-import { App as CapApp } from "@capacitor/app";
-import { StatusBar, Style as StatusBarStyle } from "@capacitor/status-bar";
-import { consumeTopEscapeHandler } from "./hooks/useEscapeKey";
+import RemotePage from "./pages/RemotePage"; // já carregada pelo RemoteDrawer, não compensa lazy
+
+// Páginas secundárias carregadas sob demanda (reduz o bundle inicial do APK/PWA)
+const StatsPage = lazy(() => import("./pages/StatsPage"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage"));
+
 import {
   API_BASE,
   hasAuthToken,
@@ -65,7 +69,7 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
   const toast = useToast();
   const { page, settingsTab, navigate } = useRoute();
   const [apiBase, setApiBase] = useState(() => API_BASE);
-  const [sideMenuOpen, setSideMenuOpen] = useState(false);
+  const sheets = useSheets();
 
   // Altura dinâmica da barra inferior mobile (para padding-bottom exato sem vazamento)
   const [dockHeight, setDockHeight] = useState(0);
@@ -102,32 +106,12 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
   }, []);
 
   // 1. Notificação Rica Esférica (v1.2.0)
-  const [notification, setNotification] = useState(null);
-  const [notificationLeaving, setNotificationLeaving] = useState(false);
-  const notifLeaveTimerRef = useRef(null);
-
-  const showNotification = useCallback((data) => {
-    if (notifLeaveTimerRef.current) clearTimeout(notifLeaveTimerRef.current);
-    setNotificationLeaving(false);
-    setNotification({ ...data, key: Date.now() });
-  }, []);
-
-  const dismissNotification = useCallback(() => {
-    if (notifLeaveTimerRef.current) clearTimeout(notifLeaveTimerRef.current);
-    setNotificationLeaving(true);
-    notifLeaveTimerRef.current = setTimeout(() => {
-      setNotification(null);
-      setNotificationLeaving(false);
-    }, 450);
-  }, []);
-
-  useEffect(() => {
-    if (!notification) return undefined;
-    const timer = setTimeout(() => {
-      dismissNotification();
-    }, 5400);
-    return () => clearTimeout(timer);
-  }, [notification, dismissNotification]);
+  const {
+    notification,
+    isLeaving: notificationLeaving,
+    show: showNotification,
+    dismiss: dismissNotification,
+  } = useNotification();
 
   // 2. Gerenciador de Biblioteca de Jogos
   const library = useGameLibrary({ toast });
@@ -186,9 +170,6 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
 
   // 8. Energia, Entradas, Multitarefa, Drawer Deslizante do Touchpad e Carrossel Superior LG
   const power = usePower({ toast, enabled: pcStatus.online });
-  const [powerSheetOpen, setPowerSheetOpen] = useState(false);
-  const [inputsSheetOpen, setInputsSheetOpen] = useState(false);
-  const [quickKeyboardOpen, setQuickKeyboardOpen] = useState(false);
   const [hubSlide, setHubSlide] = useState(0);
   const [remoteDrawerState, setRemoteDrawerState] = useState("collapsed"); // 'collapsed' | 'compact' | 'expanded'
   const [drawerPullOffset, setDrawerPullOffset] = useState(null);
@@ -253,60 +234,17 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Integração nativa Android (Capacitor): barra de status escura e botão físico Voltar
-  const pageRef = useRef(page);
-
-  useEffect(() => {
-    pageRef.current = page;
-  }, [page]);
-
-  useEffect(() => {
-    if (!isNativeApp()) return undefined;
-
-    StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
-    StatusBar.setBackgroundColor({ color: "#000000" }).catch(() => {});
-    StatusBar.setStyle({ style: StatusBarStyle.Dark }).catch(() => {});
-
-    let listenerHandle = null;
-    let cancelled = false;
-
-    CapApp.addListener("backButton", () => {
-      if (consumeTopEscapeHandler()) return;
-      if (pageRef.current !== "library") {
-        navigate("library");
-        return;
-      }
-      CapApp.minimizeApp().catch(() => {
-        CapApp.exitApp();
-      });
-    })
-      .then((handle) => {
-        if (cancelled) {
-          handle.remove();
-        } else {
-          listenerHandle = handle;
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      cancelled = true;
-      listenerHandle?.remove();
-    };
-  }, [navigate]);
+  // Integração nativa Android (Capacitor): barra de status e botão Voltar
+  useNativeIntegration({ page, navigate });
 
   const openConnectionModal = useCallback(() => {
     haptic.tap();
     setAuthModal({ open: true, reason: "connection", voluntary: true });
   }, []);
 
-  const openPowerModal = useCallback(() => {
-    setPowerSheetOpen(true);
-  }, []);
-
-  const openInputsModal = useCallback(() => {
-    setInputsSheetOpen(true);
-  }, []);
+  const { open: openSheet, close: closeSheet } = sheets;
+  const openPowerModal = useCallback(() => openSheet("power"), [openSheet]);
+  const openInputsModal = useCallback(() => openSheet("inputs"), [openSheet]);
 
   const openRemoteDrawer = useCallback((target = "expanded") => {
     setDrawerPullOffset(null);
@@ -409,7 +347,7 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
         {/* Header Mobile Estilo Controle LG (Energia · Entradas · Configurações) */}
         <AppHeader
           pc={pcStatus}
-          onOpenMenu={() => setSideMenuOpen(true)}
+          onOpenMenu={() => openSheet("sideMenu")}
           onOpenPower={openPowerModal}
           onOpenInputs={openInputsModal}
         />
@@ -439,7 +377,7 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
                   }}
                   onOpenPerformance={() => handleNavigate("stats")}
                   onOpenSecurity={openConnectionModal}
-                  onOpenKeyboard={() => setQuickKeyboardOpen(true)}
+                  onOpenKeyboard={() => openSheet("keyboard")}
                   onSoftCloseGame={() => handleSoftCloseGame(activeGamesManager.activeGames[0])}
                   toast={toast}
                 />
@@ -450,6 +388,7 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
             />
           )}
 
+          <Suspense fallback={<div className="page-loading" role="status" aria-label="Carregando página" />}>
           {page === "remote" && (
             <RemotePage
               audio={audio}
@@ -487,6 +426,7 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
               appUpdate={appUpdate}
             />
           )}
+          </Suspense>
         </main>
       </div>
 
@@ -517,8 +457,8 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
 
       {/* Modal de Energia com confirmação (WoL / Suspender / Sleep / Reiniciar / Desligar) */}
       <PowerSheet
-        open={powerSheetOpen}
-        onClose={() => setPowerSheetOpen(false)}
+        open={sheets.power}
+        onClose={() => closeSheet("power")}
         pc={pcStatus}
         shutdownScheduled={power.shutdownScheduled}
         schedule={power.schedule}
@@ -531,8 +471,8 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
 
       {/* Modal "Entradas" (Vídeo, Áudio e Conexão de Rede) */}
       <InputsSheet
-        open={inputsSheetOpen}
-        onClose={() => setInputsSheetOpen(false)}
+        open={sheets.inputs}
+        onClose={() => closeSheet("inputs")}
         pc={pcStatus}
         remoteInfo={remoteInfo}
         audio={audio}
@@ -544,8 +484,8 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
 
       {/* Teclado Rápido acionado pelo Carrossel de Mídia */}
       <Sheet
-        open={quickKeyboardOpen}
-        onClose={() => setQuickKeyboardOpen(false)}
+        open={sheets.keyboard}
+        onClose={() => closeSheet("keyboard")}
         title="Digitar no Computador"
         subtitle="Envie texto ou acione teclas rápidas"
       >
@@ -556,8 +496,8 @@ function GameLauncherApp({ cloudSession, onRefreshCloudSession, onSwitchHost, on
       {appUpdate.selfUpdateEnabled && <UpdateSheet appUpdate={appUpdate} />}
 
       <SideMenuDrawer
-        open={sideMenuOpen}
-        onClose={() => setSideMenuOpen(false)}
+        open={sheets.sideMenu}
+        onClose={() => closeSheet("sideMenu")}
         session={cloudSession}
         activePage={page}
         activeSettingsTab={settingsTab || "account"}

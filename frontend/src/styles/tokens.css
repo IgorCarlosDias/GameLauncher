@@ -8,20 +8,28 @@
   color-scheme: dark;
 
   /* Base AMOLED Pure Black & Smoked Obsidian Surfaces */
-  --bg-app: #000000;
-  --bg-surface: #050506;
-  --bg-card: #09090b;
-  --bg-card-hover: #111216;
-  --bg-card-active: #181a20;
-  --bg-elevated: #0a0b0e;
-  --bg-input: #040406;
-  --bg-carousel: #070709;
-  --bg-shortcut-tile: #0e0f13;
-  --bg-icon-well: #060608;
-  --bg-hardware: #0e0f14;
-  --bg-hardware-hover: #15171e;
-  --bg-hardware-active: #1e2029;
-  --bg-pill-dark: #09090b;
+  /* Escala de superfícies consolidada em 5 níveis (diferenças < 2% de luminância
+     não eram perceptíveis em AMOLED). Os nomes antigos viram aliases semânticos. */
+  --surface-0: #000000; /* fundo do app */
+  --surface-1: #060608; /* áreas rebaixadas: inputs, poços, carrossel */
+  --surface-2: #0a0b0e; /* cards e painéis */
+  --surface-3: #111318; /* hover / hardware / tiles */
+  --surface-4: #1a1c23; /* pressionado / ativo */
+
+  --bg-app: var(--surface-0);
+  --bg-surface: var(--surface-1);
+  --bg-input: var(--surface-1);
+  --bg-icon-well: var(--surface-1);
+  --bg-carousel: var(--surface-1);
+  --bg-card: var(--surface-2);
+  --bg-elevated: var(--surface-2);
+  --bg-pill-dark: var(--surface-2);
+  --bg-card-hover: var(--surface-3);
+  --bg-shortcut-tile: var(--surface-3);
+  --bg-hardware: var(--surface-3);
+  --bg-card-active: var(--surface-4);
+  --bg-hardware-hover: var(--surface-4);
+  --bg-hardware-active: #22252e;
 
   /* Bordas Arquitetônicas & Chanfros de Hardware (zero brilho neon) */
   --border-subtle: #17181f;
@@ -56,8 +64,8 @@
   /* Escala de Texto (Alto Contraste Fosco sobre AMOLED) */
   --text-primary: #f2f3f5;
   --text-secondary: #989da9;
-  --text-tertiary: #666b78;
-  --text-dim: #444854;
+  --text-tertiary: #8f94a0; /* ≥ 4.5:1 sobre preto (WCAG AA) */
+  --text-dim: #7a7f8c; /* ≥ 4.5:1 sobre preto — antes #444854 (~2.3:1) */
 
   /* ------------------------------------------------------------------------
      CORES SEMÂNTICAS CALIBRADAS (MATTE HARDWARE · ZERO NEON)

@@ -12,7 +12,15 @@ import EditGameSheet from "../components/library/EditGameSheet";
 import SaveManagerSheet from "../components/library/SaveManagerSheet";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 
+import { usePersistentState } from "../hooks/usePersistentState";
+
 import { filterAndSortGames, countByFilter, getAvailableGenres, getRecentGames } from "../lib/games";
+
+const FILTER_IDS = ["all", "fav", "steam", "local"];
+const SORTS = ["default", "recent", "playtime", "az"];
+const VIEWS = ["grid", "list"];
+const isString = (v) => typeof v === "string";
+const oneOf = (list) => (v) => list.includes(v);
 
 export default function LibraryPage({
   library,
@@ -28,11 +36,12 @@ export default function LibraryPage({
   const { activeGames, launchingId, launch, close, dismiss } = activeGamesManager;
 
   // Filtros, Busca e Exibição
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("all"); // 'all' | 'fav' | 'steam' | 'local'
-  const [genre, setGenre] = useState("all"); // 'all' | nome do gênero
-  const [sortBy, setSortBy] = useState("default"); // 'default' | 'recent' | 'playtime' | 'az'
-  const [viewMode, setViewMode] = useState("grid"); // 'grid' | 'list'
+  // Persistidos no localStorage para não se perderem ao trocar de aba ou reabrir o app
+  const [search, setSearch] = usePersistentState("gl_lib_search", "", isString);
+  const [filter, setFilter] = usePersistentState("gl_lib_filter", "all", oneOf(FILTER_IDS));
+  const [genre, setGenre] = usePersistentState("gl_lib_genre", "all", isString); // 'all' | nome do gênero
+  const [sortBy, setSortBy] = usePersistentState("gl_lib_sort", "default", oneOf(SORTS));
+  const [viewMode, setViewMode] = usePersistentState("gl_lib_view", "grid", oneOf(VIEWS));
 
   // Modais de Ações, Edição e Cloud Saves
   const [actionGame, setActionGame] = useState(null);

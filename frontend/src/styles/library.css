@@ -838,7 +838,7 @@
   color: var(--gl-accent);
 }
 
-.game-card__more {
+.game-card__play {
   position: absolute;
   bottom: 8px;
   right: 8px;
@@ -856,12 +856,12 @@
   transition: background-color var(--duration-fast), border-color var(--duration-fast), transform var(--duration-fast);
 }
 
-.game-card__more:hover {
+.game-card__play:hover {
   background-color: var(--bg-hardware-hover);
   border-color: var(--border-strong);
 }
 
-.game-card__more:active {
+.game-card__play:active {
   transform: scale(0.9);
 }
 
@@ -993,6 +993,7 @@
 }
 
 .game-row__play {
+  cursor: pointer;
   width: 34px;
   height: 34px;
   border-radius: var(--radius-sm);
@@ -1941,4 +1942,31 @@
   padding-top: 10px;
   border-top: 1px solid var(--border-subtle);
   flex-shrink: 0;
+}
+
+/* Botão ▶ Jogar explícito no card (tap no card abre as ações) */
+.game-card__play {
+  background-color: var(--sem-play-strong);
+  border-color: var(--sem-play-border);
+  color: #fff;
+}
+
+.game-card__play:hover {
+  background-color: var(--sem-play-hover);
+  border-color: var(--sem-play-border);
+}
+
+.game-card__play:disabled,
+.game-row__play:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.game-row__play:hover {
+  background-color: var(--sem-play-strong);
+  color: #fff;
+}
+
+.game-card__meta-time--muted {
+  opacity: 0.8;
 }

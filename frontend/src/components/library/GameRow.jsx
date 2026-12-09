@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Clock, Gamepad2, Loader2, MoreHorizontal, Play, Star } from "lucide-react";
+import { Clock, Gamepad2, Loader2, Play, Star } from "lucide-react";
 import PlatformBadge from "../ui/PlatformBadge";
 import { getGameGenre, getPlatform } from "../../lib/games";
 import { formatPlayTime } from "../../lib/format";
@@ -9,10 +9,11 @@ import { vibrate } from "../../lib/haptics";
 
 /** Variante em lista compacta (mesma interação do card: toque joga, segurar abre ações). */
 function GameRow({ game, running, launching, onLaunch, onOpenActions }) {
+  // Toque abre os detalhes/ações (evita iniciar um jogo no PC sem querer); jogar é o botão ▶ explícito.
   const { holding, handlers } = useLongPress({
     onPress: () => {
-      vibrate(20);
-      onLaunch(game);
+      vibrate(15);
+      onOpenActions(game);
     },
     onLongPress: () => onOpenActions(game),
   });
@@ -22,7 +23,12 @@ function GameRow({ game, running, launching, onLaunch, onOpenActions }) {
 
   return (
     <div className={`game-row${running ? " is-running" : ""}${holding ? " is-holding" : ""}`}>
-      <button type="button" className="game-row__main" disabled={launching} {...handlers}>
+      <button
+        type="button"
+        className="game-row__main"
+        aria-label={`Detalhes de ${game.name}`}
+        {...handlers}
+      >
         <span className="game-row__thumb">
           {cover ? (
             <img
@@ -52,22 +58,19 @@ function GameRow({ game, running, launching, onLaunch, onOpenActions }) {
             {running && <span className="game-row__live">Em jogo</span>}
           </span>
         </span>
-
-        <span className="game-row__play" aria-hidden="true">
-          {launching ? <Loader2 size={18} className="spin" /> : <Play size={18} fill="currentColor" />}
-        </span>
       </button>
 
       <button
         type="button"
-        className="icon-btn icon-btn--ghost"
+        className="game-row__play"
+        disabled={launching}
         onClick={() => {
-          vibrate(15);
-          onOpenActions(game);
+          vibrate(20);
+          onLaunch(game);
         }}
-        aria-label={`Mais ações para ${game.name}`}
+        aria-label={`Jogar ${game.name}`}
       >
-        <MoreHorizontal size={19} />
+        {launching ? <Loader2 size={18} className="spin" /> : <Play size={18} fill="currentColor" />}
       </button>
     </div>
   );
