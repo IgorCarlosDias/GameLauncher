@@ -1,9 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
-  Gamepad2,
   KeyRound,
   Loader2,
-  LogIn,
   LogOut,
   Plus,
   Radar,
@@ -35,6 +33,7 @@ import {
   waitForLinkedHostTokens,
 } from "../../lib/linkedHosts";
 import BrandMark from "../brand/BrandMark";
+import ProviderIcon from "./ProviderIcon";
 
 /**
  * Modal de conta e conexão automática com o PC Host.
@@ -360,7 +359,7 @@ export default function AuthModal({ open, reason = "", canDismiss = false, onClo
                 onClick={handleGoogleLogin}
                 disabled={loadingCloud}
               >
-                <LogIn size={16} />
+                <ProviderIcon provider="google" size={16} />
                 <span>Entrar com Google</span>
               </button>
 
@@ -370,7 +369,7 @@ export default function AuthModal({ open, reason = "", canDismiss = false, onClo
                 onClick={handleSteamLogin}
                 disabled={loadingCloud}
               >
-                <Gamepad2 size={16} />
+                <ProviderIcon provider="steam" size={16} />
                 <span>Entrar com Steam</span>
               </button>
             </div>

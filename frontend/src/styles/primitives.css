@@ -1427,3 +1427,12 @@ select.field__input {
     flex: 0 0 auto;
   }
 }
+
+/* Logos de provedores de login (Google / Steam) */
+.provider-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}

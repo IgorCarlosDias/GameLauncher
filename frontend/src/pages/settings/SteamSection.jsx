@@ -1,5 +1,6 @@
 import React from "react";
-import { Gamepad2, Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
+import ProviderIcon from "../../components/auth/ProviderIcon";
 
 /** Seção de Configurações: steam (extraída de SettingsPage). */
 export default function SteamSection({
@@ -52,7 +53,7 @@ export default function SteamSection({
                 {linkingSteam ? (
                   <Loader2 size={15} className="spin" />
                 ) : (
-                  <Gamepad2 size={15} />
+                  <ProviderIcon provider="steam" size={15} />
                 )}
                 <span>
                   {linkingSteam
