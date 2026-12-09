@@ -166,6 +166,14 @@ namespace GameLauncher
                 if (string.IsNullOrEmpty(hostname)) hostname = Environment.MachineName;
                 currentHostname = hostname;
 
+                if (TryGetPendingApproval(r, out var pendingDevice, out var pendingAccount))
+                {
+                    isPaired = paired;
+                    SetBusy(false);
+                    await HandlePendingApprovalAsync(pendingDevice, pendingAccount);
+                    return;
+                }
+
                 if (paired)
                 {
                     isPaired = true;
@@ -259,6 +267,14 @@ namespace GameLauncher
                 pairedDevicesCount = serverDevicesCount;
                 btnRevokeAll.Visible = pairedDevicesCount > 0;
 
+                if (TryGetPendingApproval(r, out var pendingDevice, out var pendingAccount))
+                {
+                    pollTimer.Stop();
+                    countdownTimer.Stop();
+                    await HandlePendingApprovalAsync(pendingDevice, pendingAccount);
+                    return;
+                }
+
                 // Enquanto o código recém-gerado continuar ativo no serviço, nunca sobrescreve a tela
                 // com o estado anterior de "vinculado".
                 if (!string.IsNullOrEmpty(serverActiveCode) &&
@@ -327,11 +343,16 @@ namespace GameLauncher
             public string Name { get; set; } = "Dispositivo";
             public string CreatedAt { get; set; } = "";
             public string LastUsedAt { get; set; } = "";
+            public bool IsGuest { get; set; }
+            public string AccountLabel { get; set; } = "";
 
             public override string ToString()
             {
                 string used = string.IsNullOrEmpty(LastUsedAt) ? "Nunca usado" : "Último uso: " + FormatShortDate(LastUsedAt);
-                return $"{Name}  ·  {used}";
+                string who = IsGuest
+                    ? "Convidado" + (string.IsNullOrEmpty(AccountLabel) ? "" : " (" + AccountLabel + ")")
+                    : "";
+                return string.IsNullOrEmpty(who) ? $"{Name}  ·  {used}" : $"{Name}  ·  {who}  ·  {used}";
             }
 
             private static string FormatShortDate(string iso)
@@ -360,7 +381,9 @@ namespace GameLauncher
                                 Id = GetStr(el, "id"),
                                 Name = GetStr(el, "name") is { Length: > 0 } n ? n : "Dispositivo Android",
                                 CreatedAt = GetStr(el, "createdAt"),
-                                LastUsedAt = GetStr(el, "lastUsedAt")
+                                LastUsedAt = GetStr(el, "lastUsedAt"),
+                                IsGuest = GetStr(el, "role") == "guest",
+                                AccountLabel = GetStr(el, "accountLabel")
                             });
                         }
                     }
@@ -460,6 +483,136 @@ namespace GameLauncher
             {
                 if (item is PairedDeviceItem d) result.Add(d);
             }
+            return result;
+        }
+
+        internal static bool TryGetPendingApproval(JsonElement status, out string deviceName, out string accountLabel)
+        {
+            deviceName = "";
+            accountLabel = "";
+            if (!status.TryGetProperty("pendingApproval", out var p) || p.ValueKind != JsonValueKind.Object)
+                return false;
+            deviceName = GetStr(p, "deviceName") is { Length: > 0 } d ? d : "Dispositivo Android";
+            accountLabel = GetStr(p, "accountLabel") is { Length: > 0 } a ? a : "Outra conta";
+            return true;
+        }
+
+        private async Task HandlePendingApprovalAsync(string deviceName, string accountLabel)
+        {
+            if (busy) return;
+            lblTitle.Text = "Pedido de acesso de outra conta";
+            lblSubtitle.Text = "Um celular de outra conta usou o código. Escolha como liberar.";
+            codeBox.SetState("AGUARDANDO", false, false);
+            btnCopy.Enabled = false;
+
+            string? decision = AskApproval(deviceName, accountLabel);
+            if (decision is null) decision = "reject";
+
+            SetBusy(true);
+            try
+            {
+                var body = new StringContent(JsonSerializer.Serialize(new { decision }), Encoding.UTF8, "application/json");
+                using var resp = await Http.PostAsync(BaseUrl + "/host/pairing/approve", body);
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+                string msg = GetStr(doc.RootElement, "message");
+                SetBusy(false);
+
+                if (!resp.IsSuccessStatusCode)
+                {
+                    ShowError("Não foi possível concluir.", string.IsNullOrEmpty(msg) ? "O pedido pode ter expirado. Gere um novo código." : msg);
+                    return;
+                }
+
+                if (decision == "reject")
+                {
+                    currentRawCode = "";
+                    lblTitle.Text = "Pedido recusado";
+                    lblSubtitle.Text = "O celular da outra conta não tem acesso a este PC.";
+                    codeBox.SetState("--- - ---", false, true);
+                    btnCopy.Enabled = false;
+                    return;
+                }
+
+                PairedChanged = true;
+                await RefreshPairedSummaryAsync();
+                ShowPairedState(currentHostname, true);
+                lblSubtitle.Text = decision == "guest"
+                    ? "Celular adicionado como convidado. Ele controla o PC na rede local, sem acesso aos dados da sua conta."
+                    : "PC transferido. Os celulares anteriores perderam o acesso.";
+            }
+            catch (Exception ex)
+            {
+                SetBusy(false);
+                ShowError("Erro ao responder o pedido.", ex.Message);
+            }
+        }
+
+        private async Task RefreshPairedSummaryAsync()
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(await Http.GetStringAsync(BaseUrl + "/host/pairing/status"));
+                var r = doc.RootElement;
+                isPaired = GetBool(r, "paired");
+                pairedDevicesCount = GetInt(r, "pairedDevicesCount");
+                lastKnownPairedAt = GetStr(r, "pairedAt");
+                currentRawCode = GetStr(r, "activeCode");
+            }
+            catch { }
+        }
+
+        private string? AskApproval(string deviceName, string accountLabel)
+        {
+            using var dlg = new Form
+            {
+                Text = "Pedido de acesso",
+                StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false,
+                MinimizeBox = false,
+                ShowInTaskbar = false,
+                BackColor = Theme.Bg,
+                ForeColor = Theme.Text,
+                ClientSize = new Size(Theme.Px(420), Theme.Px(300))
+            };
+
+            var title = new Label
+            {
+                Text = accountLabel + " quer acessar este PC",
+                Font = Theme.Title,
+                ForeColor = Theme.Text,
+                Bounds = Theme.Area(16, 14, 388, 28)
+            };
+            var info = new Label
+            {
+                Text = "Aparelho: " + deviceName + "\n\n" +
+                       "Convidado: controla o PC na rede local. Sua conta continua dona do PC e nada da sua biblioteca vai para a conta dele.\n\n" +
+                       "Transferir: a outra conta vira dona do PC e os celulares atuais perdem o acesso.",
+                Font = Theme.Small,
+                ForeColor = Theme.Muted,
+                Bounds = Theme.Area(16, 48, 388, 150)
+            };
+
+            string? result = null;
+            var btnGuest = new FlatButton("Adicionar como convidado", ButtonKind.Primary) { Bounds = Theme.Area(16, 206, 388, 36) };
+            btnGuest.Click += delegate { result = "guest"; dlg.Close(); };
+
+            var btnReject = new FlatButton("Recusar", ButtonKind.Utility) { Bounds = Theme.Area(16, 250, 188, 34) };
+            btnReject.Click += delegate { result = "reject"; dlg.Close(); };
+
+            var btnTransfer = new FlatButton("Transferir PC", ButtonKind.DangerOutline) { Bounds = Theme.Area(216, 250, 188, 34) };
+            btnTransfer.Click += delegate
+            {
+                var confirm = MessageBox.Show(dlg,
+                    "Os celulares vinculados hoje vão perder o acesso e o PC passa para a outra conta. Continuar?",
+                    "Transferir PC", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (confirm != DialogResult.Yes) return;
+                result = "transfer";
+                dlg.Close();
+            };
+
+            dlg.Controls.AddRange(new Control[] { title, info, btnGuest, btnReject, btnTransfer });
+            dlg.ShowDialog(this);
             return result;
         }
 

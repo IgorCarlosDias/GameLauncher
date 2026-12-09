@@ -174,7 +174,13 @@ public sealed class WsConnectionManager
         bool preAuthenticated = false;
         if (!string.IsNullOrWhiteSpace(headerToken))
         {
-            if (!VerifyToken(headerToken))
+            var headerState = GetTokenState(headerToken);
+            if (headerState == DeviceTokenState.PendingApproval)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+            if (headerState != DeviceTokenState.Valid)
             {
                 _authTracker.RecordFailure(clientIp);
                 ctx.Response.Headers.WWWAuthenticate = "Bearer realm=\"GameLauncher\"";
@@ -308,7 +314,15 @@ public sealed class WsConnectionManager
                 }
 
                 var token = (GetString(root, "token") ?? string.Empty).Trim();
-                if (!VerifyToken(token))
+                var tokenState = GetTokenState(token);
+                if (tokenState == DeviceTokenState.PendingApproval)
+                {
+                    // Aparelho de outra conta esperando aprovação no PC: não conta como falha
+                    await SendAsync(client, new { type = "AUTH_PENDING", message = "Aguardando aprovação no PC." });
+                    await SafeCloseAsync(client.Socket, (WebSocketCloseStatus)4003, "pending_approval");
+                    return;
+                }
+                if (tokenState != DeviceTokenState.Valid)
                 {
                     _authTracker.RecordFailure(client.Ip);
                     await SendAsync(client, new { type = "AUTH_ERROR", message = "Token inválido." });
@@ -588,9 +602,10 @@ public sealed class WsConnectionManager
         catch { }
     }
 
-    private bool VerifyToken(string candidate)
-        => SecurityGuard.VerifyTokenTimingSafe(candidate, _config.ApiToken) ||
-           _pairing.VerifyDeviceToken(candidate);
+    private DeviceTokenState GetTokenState(string candidate)
+        => SecurityGuard.VerifyTokenTimingSafe(candidate, _config.ApiToken)
+            ? DeviceTokenState.Valid
+            : _pairing.GetDeviceTokenState(candidate);
 
     private static string? GetString(JsonElement el, string prop)
         => el.TryGetProperty(prop, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;

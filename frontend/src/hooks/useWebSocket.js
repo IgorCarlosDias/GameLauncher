@@ -38,6 +38,7 @@ class WebSocketClientManager {
     this.probeTimer = null;
     this.lastReceivedAt = 0;
     this.started = false;
+    this.awaitingApproval = false;
 
     /** @type {Set<(state: string) => void>} */
     this.stateListeners = new Set();
@@ -231,6 +232,14 @@ class WebSocketClientManager {
       const type = String(data.type || "").toUpperCase();
       if (!type) return;
 
+      // Celular de outra conta esperando aprovação no PC: não é token inválido,
+      // então não abre a tela de login; o servidor fecha com 4003 e tentamos de novo.
+      if (type === "AUTH_PENDING") {
+        this.awaitingApproval = true;
+        this.emit("AUTH_PENDING", data);
+        return;
+      }
+
       if (type === "AUTH_ERROR") {
         notifyUnauthorized("ws_401");
         this.dropSocket({ reconnect: false });
@@ -238,6 +247,10 @@ class WebSocketClientManager {
       }
 
       if (type === "AUTH_OK") {
+        if (this.awaitingApproval) {
+          this.awaitingApproval = false;
+          this.emit("AUTH_APPROVED", {});
+        }
         this.setState(WS_STATE.CONNECTED);
         this.startClientHeartbeat();
         return;
@@ -269,6 +282,12 @@ class WebSocketClientManager {
       this.setState(WS_STATE.DISCONNECTED);
       if (ev?.code === 4001) {
         notifyUnauthorized("ws_401");
+        return;
+      }
+      if (ev?.code === 4003) {
+        // Aguardando aprovação: tenta de novo a cada poucos segundos (máx. 10s)
+        this.retryAttempt = Math.max(this.retryAttempt, 3);
+        this.scheduleReconnect();
         return;
       }
       if (hasAuthToken() && hasServerHost()) {

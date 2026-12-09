@@ -57,6 +57,36 @@ public sealed class PairedDevice
 
     [JsonPropertyName("lastUsedAt")]
     public string LastUsedAt { get; set; } = string.Empty;
+
+    /// <summary>"owner" (conta dona do PC) ou "guest" (convidado local aprovado no PC).</summary>
+    [JsonPropertyName("role")]
+    public string Role { get; set; } = PairedDeviceRoles.Owner;
+
+    /// <summary>Conta que pareou este aparelho (vazio em tokens locais e pareamentos antigos).</summary>
+    [JsonPropertyName("accountId")]
+    public string AccountId { get; set; } = string.Empty;
+
+    /// <summary>Nome legível da conta, quando a nuvem informar.</summary>
+    [JsonPropertyName("accountLabel")]
+    public string AccountLabel { get; set; } = string.Empty;
+}
+
+public static class PairedDeviceRoles
+{
+    public const string Owner = "owner";
+    public const string Guest = "guest";
+
+    public static string Normalize(string? role)
+        => string.Equals(role?.Trim(), Guest, StringComparison.OrdinalIgnoreCase) ? Guest : Owner;
+}
+
+/// <summary>Resultado da verificação de um token de aparelho.</summary>
+public enum DeviceTokenState
+{
+    Invalid,
+    Valid,
+    /// <summary>Token conhecido, mas o aparelho ainda espera aprovação no PC.</summary>
+    PendingApproval
 }
 
 public sealed class HostIdentity

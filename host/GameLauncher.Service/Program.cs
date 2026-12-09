@@ -137,6 +137,15 @@ app.MapPost("/host/pairing/unlink", (HostPairingService pairing) =>
     return Results.Ok(new { success = true });
 });
 
+app.MapPost("/host/pairing/approve", async (HttpRequest req, HostPairingService pairing) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    var (ok, message) = pairing.ResolvePendingApproval(GetString(body, "decision"));
+    return ok
+        ? Results.Ok(new { success = true, message })
+        : Results.BadRequest(new { success = false, message });
+});
+
 app.MapGet("/host/pairing/devices", (HostPairingService pairing) => Results.Ok(new
 {
     success = true,

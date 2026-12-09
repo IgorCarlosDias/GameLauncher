@@ -129,6 +129,143 @@ public sealed class SecurityAndCoreTests
         }
     }
 
+    private static HostPairingService NewPairing(string file) => new(
+        file,
+        () => (HostConfigService.DefaultSupabaseUrl, HostConfigService.DefaultSupabaseAnonKey),
+        () => new HostSnapshot("192.168.50.10", "", 3060, "AA:BB:CC:DD:EE:01", "192.168.50.255", "1.41.0"));
+
+    [Fact]
+    public void HostPairing_SameAccountKeepsAllPhones()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), $"gl_pair_same_{Guid.NewGuid():N}.json");
+        try
+        {
+            using var mgr = NewPairing(tempFile);
+            var tokenA = HostPairingService.GenerateDeviceToken();
+            var tokenB = HostPairingService.GenerateDeviceToken();
+
+            Assert.Equal(ClaimOutcome.Paired, mgr.CompleteClaim("host-1", "user-owner", "Celular A", "", HostPairingService.HashToken(tokenA)));
+            Assert.Equal(ClaimOutcome.Paired, mgr.CompleteClaim("host-1", "user-owner", "Celular B", "", HostPairingService.HashToken(tokenB)));
+
+            Assert.True(mgr.VerifyDeviceToken(tokenA));
+            Assert.True(mgr.VerifyDeviceToken(tokenB));
+            Assert.Equal(2, mgr.ListDevices().Count);
+        }
+        finally
+        {
+            try { File.Delete(tempFile); } catch { }
+        }
+    }
+
+    [Fact]
+    public void HostPairing_OtherAccountWaitsForApproval_ThenJoinsAsGuest()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), $"gl_pair_guest_{Guid.NewGuid():N}.json");
+        try
+        {
+            using var mgr = NewPairing(tempFile);
+            var owner = HostPairingService.GenerateDeviceToken();
+            var guest = HostPairingService.GenerateDeviceToken();
+            mgr.CompleteClaim("host-owner", "user-owner", "Celular dono", "", HostPairingService.HashToken(owner));
+
+            var outcome = mgr.CompleteClaim("host-guest", "user-guest", "Celular convidado", "Ana", HostPairingService.HashToken(guest));
+            Assert.Equal(ClaimOutcome.AwaitingApproval, outcome);
+
+            // Pendente: não autentica, mas também não é tratado como token inválido
+            Assert.Equal(DeviceTokenState.PendingApproval, mgr.GetDeviceTokenState(guest));
+            Assert.False(mgr.VerifyDeviceToken(guest));
+            Assert.True(mgr.VerifyDeviceToken(owner));
+
+            var (ok, _) = mgr.ResolvePendingApproval("guest");
+            Assert.True(ok);
+            Assert.True(mgr.VerifyDeviceToken(owner));
+            Assert.True(mgr.VerifyDeviceToken(guest));
+
+            // O PC continua da conta dona e o convidado fica salvo como tal
+            var reloaded = HostPairingService.LoadIdentity(tempFile);
+            Assert.Equal("host-owner", reloaded.HostId);
+            Assert.Equal("user-owner", reloaded.UserId);
+            var guestDev = Assert.Single(reloaded.PairedDevices, d => d.Role == PairedDeviceRoles.Guest);
+            Assert.Equal("user-guest", guestDev.AccountId);
+            Assert.Equal("Ana", guestDev.AccountLabel);
+
+            // Nada pendente depois de decidir
+            Assert.False(mgr.ResolvePendingApproval("guest").Success);
+        }
+        finally
+        {
+            try { File.Delete(tempFile); } catch { }
+        }
+    }
+
+    [Fact]
+    public void HostPairing_OtherAccount_TransferAndReject()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), $"gl_pair_xfer_{Guid.NewGuid():N}.json");
+        try
+        {
+            using var mgr = NewPairing(tempFile);
+            var owner = HostPairingService.GenerateDeviceToken();
+            var stranger = HostPairingService.GenerateDeviceToken();
+            var newOwner = HostPairingService.GenerateDeviceToken();
+            mgr.CompleteClaim("host-owner", "user-owner", "Celular dono", "", HostPairingService.HashToken(owner));
+
+            // Recusar: o token nunca passa a valer
+            mgr.CompleteClaim("host-x", "user-x", "Desconhecido", "", HostPairingService.HashToken(stranger));
+            Assert.True(mgr.ResolvePendingApproval("reject").Success);
+            Assert.Equal(DeviceTokenState.Invalid, mgr.GetDeviceTokenState(stranger));
+            Assert.True(mgr.VerifyDeviceToken(owner));
+
+            // Decisão inválida não consome o pedido
+            mgr.CompleteClaim("host-new", "user-new", "Celular novo", "", HostPairingService.HashToken(newOwner));
+            Assert.False(mgr.ResolvePendingApproval("qualquer").Success);
+
+            // Transferir: nova conta vira dona e os aparelhos antigos saem
+            Assert.True(mgr.ResolvePendingApproval("transfer").Success);
+            Assert.True(mgr.VerifyDeviceToken(newOwner));
+            Assert.False(mgr.VerifyDeviceToken(owner));
+            var reloaded = HostPairingService.LoadIdentity(tempFile);
+            Assert.Equal("host-new", reloaded.HostId);
+            Assert.Equal("user-new", reloaded.UserId);
+            Assert.All(reloaded.PairedDevices, d => Assert.Equal(PairedDeviceRoles.Owner, d.Role));
+        }
+        finally
+        {
+            try { File.Delete(tempFile); } catch { }
+        }
+    }
+
+    [Fact]
+    public void HostPairing_OldIdentityFileLoadsDevicesAsOwners()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), $"gl_pair_legacy_{Guid.NewGuid():N}.json");
+        try
+        {
+            var token = HostPairingService.GenerateDeviceToken();
+            File.WriteAllText(tempFile, $$"""
+            {
+              "hostId": "host-legacy",
+              "userId": "user-legacy",
+              "hostname": "PC",
+              "hostSecret": "gl_hst_0123456789abcdef0123456789abcdef",
+              "pairedAt": "2026-01-01T00:00:00Z",
+              "pairedDevices": [
+                { "id": "d1", "name": "Celular", "tokenHash": "{{HostPairingService.HashToken(token)}}", "createdAt": "2026-01-01T00:00:00Z", "lastUsedAt": "" }
+              ]
+            }
+            """);
+
+            using var mgr = NewPairing(tempFile);
+            Assert.True(mgr.VerifyDeviceToken(token));
+            var dev = Assert.Single(HostPairingService.LoadIdentity(tempFile).PairedDevices);
+            Assert.Equal(PairedDeviceRoles.Owner, dev.Role);
+        }
+        finally
+        {
+            try { File.Delete(tempFile); } catch { }
+        }
+    }
+
     [Fact]
     public void WolService_MagicPacketAndPhysicalNicSelection()
     {

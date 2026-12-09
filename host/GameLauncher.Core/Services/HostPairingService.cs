@@ -13,6 +13,12 @@ namespace GameLauncher.Core.Services;
 /// Gerencia identidade do host (host_secret protegido via Windows DPAPI), pareamento de 6 dígitos
 /// com Supabase Edge Function `host-pairing`, tokens revogáveis por dispositivo (SHA-256) e heartbeat periódico.
 /// </summary>
+public enum ClaimOutcome
+{
+    Paired,
+    AwaitingApproval
+}
+
 public sealed class HostPairingService : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -30,6 +36,22 @@ public sealed class HostPairingService : IDisposable
         public string ExpiresAt { get; init; } = string.Empty;
     }
 
+    /// <summary>
+    /// Pareamento feito por uma conta diferente da dona do PC. O token só passa a valer
+    /// depois que alguém aprova no próprio PC (como convidado ou transferindo o PC).
+    /// </summary>
+    private sealed class PendingApproval
+    {
+        public string HostId { get; init; } = string.Empty;
+        public string AccountId { get; init; } = string.Empty;
+        public string AccountLabel { get; init; } = string.Empty;
+        public string DeviceName { get; init; } = "Dispositivo Android";
+        public string TokenHash { get; init; } = string.Empty;
+        public DateTime ExpiresAtUtc { get; init; }
+    }
+
+    public static readonly TimeSpan PendingApprovalTimeout = TimeSpan.FromMinutes(10);
+
     private readonly object _lock = new();
     private readonly string _identityFilePath;
     private readonly Func<(string SupabaseUrl, string SupabaseKey)> _configProvider;
@@ -39,6 +61,7 @@ public sealed class HostPairingService : IDisposable
 
     private HostIdentity _identity;
     private ActivePairingSession? _activePairing;
+    private PendingApproval? _pendingApproval;
     private Timer? _pollTimer;
     public static readonly TimeSpan DefaultHeartbeatInterval = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan HeartbeatDebounceInterval = TimeSpan.FromSeconds(5);
@@ -183,7 +206,10 @@ public sealed class HostPairingService : IDisposable
                 Name = Truncate(string.IsNullOrWhiteSpace(d.Name) ? "Dispositivo Android" : d.Name, 80),
                 TokenHash = d.TokenHash,
                 CreatedAt = string.IsNullOrWhiteSpace(d.CreatedAt) ? DateTime.UtcNow.ToString("O") : d.CreatedAt,
-                LastUsedAt = d.LastUsedAt ?? string.Empty
+                LastUsedAt = d.LastUsedAt ?? string.Empty,
+                Role = PairedDeviceRoles.Normalize(d.Role),
+                AccountId = (d.AccountId ?? string.Empty).Trim(),
+                AccountLabel = Truncate(d.AccountLabel ?? string.Empty, 120)
             })
             .ToList();
     }
@@ -194,32 +220,62 @@ public sealed class HostPairingService : IDisposable
     }
 
     public bool VerifyDeviceToken(string? candidateToken)
+        => GetDeviceTokenState(candidateToken) == DeviceTokenState.Valid;
+
+    /// <summary>
+    /// Diz se o token pertence a um aparelho pareado, a um aparelho aguardando aprovação
+    /// no PC, ou a ninguém. Aparelhos pendentes não contam como tentativa inválida.
+    /// </summary>
+    public DeviceTokenState GetDeviceTokenState(string? candidateToken)
     {
-        if (string.IsNullOrWhiteSpace(candidateToken)) return false;
-        var candidateHashBytes = Convert.FromHexString(HashToken(candidateToken.Trim()));
+        if (string.IsNullOrWhiteSpace(candidateToken)) return DeviceTokenState.Invalid;
+        var candidateHash = HashToken(candidateToken.Trim());
 
         lock (_lock)
         {
             foreach (var dev in _identity.PairedDevices)
             {
-                if (dev.TokenHash.Length != 64) continue;
-                try
+                if (HashEquals(candidateHash, dev.TokenHash))
                 {
-                    var storedBytes = Convert.FromHexString(dev.TokenHash);
-                    if (storedBytes.Length == candidateHashBytes.Length &&
-                        CryptographicOperations.FixedTimeEquals(candidateHashBytes, storedBytes))
-                    {
-                        dev.LastUsedAt = DateTime.UtcNow.ToString("O");
-                        return true;
-                    }
-                }
-                catch
-                {
-                    // Ignora hash malformado
+                    dev.LastUsedAt = DateTime.UtcNow.ToString("O");
+                    return DeviceTokenState.Valid;
                 }
             }
+
+            DropExpiredPendingLocked();
+            if (_pendingApproval is not null && HashEquals(candidateHash, _pendingApproval.TokenHash))
+                return DeviceTokenState.PendingApproval;
+
+            // Código já usado no celular, mas o PC ainda não terminou de processar (até ~3s)
+            if (_activePairing is not null && !string.IsNullOrEmpty(_activePairing.PendingDeviceToken) &&
+                HashEquals(candidateHash, HashToken(_activePairing.PendingDeviceToken)))
+                return DeviceTokenState.PendingApproval;
         }
-        return false;
+        return DeviceTokenState.Invalid;
+    }
+
+    private static bool HashEquals(string candidateHashHex, string? storedHashHex)
+    {
+        if (string.IsNullOrEmpty(storedHashHex) || storedHashHex.Length != 64) return false;
+        try
+        {
+            var a = Convert.FromHexString(candidateHashHex);
+            var b = Convert.FromHexString(storedHashHex);
+            return a.Length == b.Length && CryptographicOperations.FixedTimeEquals(a, b);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void DropExpiredPendingLocked()
+    {
+        if (_pendingApproval is not null && _pendingApproval.ExpiresAtUtc <= DateTime.UtcNow)
+        {
+            _log?.Invoke("[Pairing] Pedido de acesso expirou sem aprovação.");
+            _pendingApproval = null;
+        }
     }
 
     public (string Id, string Name, string Token, string CreatedAt) IssueLocalDeviceToken(string name = "Dispositivo Local")
@@ -252,7 +308,9 @@ public sealed class HostPairingService : IDisposable
                 id = d.Id,
                 name = d.Name,
                 createdAt = d.CreatedAt,
-                lastUsedAt = d.LastUsedAt
+                lastUsedAt = d.LastUsedAt,
+                role = d.Role,
+                accountLabel = d.AccountLabel
             }).ToList();
         }
     }
@@ -280,6 +338,7 @@ public sealed class HostPairingService : IDisposable
         {
             int count = _identity.PairedDevices.Count;
             _identity.PairedDevices.Clear();
+            _pendingApproval = null;
             _identity = SaveIdentity(_identity, _identityFilePath);
             return (true, count);
         }
@@ -292,6 +351,7 @@ public sealed class HostPairingService : IDisposable
         lock (_lock)
         {
             _activePairing = null;
+            _pendingApproval = null;
             _identity.HostId = string.Empty;
             _identity.UserId = string.Empty;
             _identity.PairedAt = string.Empty;
@@ -305,6 +365,7 @@ public sealed class HostPairingService : IDisposable
     {
         lock (_lock)
         {
+            DropExpiredPendingLocked();
             return new
             {
                 paired = !string.IsNullOrEmpty(_identity.HostId),
@@ -318,8 +379,17 @@ public sealed class HostPairingService : IDisposable
                     id = d.Id,
                     name = d.Name,
                     createdAt = d.CreatedAt,
-                    lastUsedAt = d.LastUsedAt
+                    lastUsedAt = d.LastUsedAt,
+                    role = d.Role,
+                    accountLabel = d.AccountLabel
                 }).ToList(),
+                guestCount = _identity.PairedDevices.Count(d => d.Role == PairedDeviceRoles.Guest),
+                pendingApproval = _pendingApproval is null ? null : (object)new
+                {
+                    deviceName = _pendingApproval.DeviceName,
+                    accountLabel = DescribeAccount(_pendingApproval.AccountLabel, _pendingApproval.AccountId),
+                    expiresAt = _pendingApproval.ExpiresAtUtc.ToString("O")
+                },
                 activeCode = _activePairing?.Code ?? string.Empty,
                 formattedCode = _activePairing is not null ? FormatPairingCode(_activePairing.Code) : string.Empty,
                 expiresAt = _activePairing?.ExpiresAt ?? string.Empty,
@@ -520,34 +590,21 @@ public sealed class HostPairingService : IDisposable
                     ? dProp.GetString()!
                     : session.PendingDeviceName;
 
-                lock (_lock)
-                {
-                    bool userChanged = !string.IsNullOrEmpty(_identity.UserId) &&
-                                       !string.IsNullOrEmpty(nextUserId) &&
-                                       !string.Equals(_identity.UserId, nextUserId, StringComparison.Ordinal);
-
-                    var baseDevices = userChanged ? new List<PairedDevice>() : _identity.PairedDevices;
-                    baseDevices.Add(new PairedDevice
-                    {
-                        Id = Guid.NewGuid().ToString(),
-                        Name = Truncate(devName, 80),
-                        TokenHash = HashToken(session.PendingDeviceToken),
-                        CreatedAt = DateTime.UtcNow.ToString("O"),
-                        LastUsedAt = string.Empty
-                    });
-
-                    _identity.HostId = nextHostId;
-                    _identity.UserId = nextUserId;
-                    _identity.Hostname = Environment.MachineName;
-                    _identity.PairedAt = DateTime.UtcNow.ToString("O");
-                    _identity.PairedDevices = baseDevices;
-                    _identity = SaveIdentity(_identity, _identityFilePath);
-                    _activePairing = null;
-                }
+                var accountLabel = root.TryGetProperty("claimed_by_name", out var nProp) && nProp.ValueKind == JsonValueKind.String
+                    ? nProp.GetString() ?? string.Empty
+                    : string.Empty;
 
                 StopPolling();
-                _log?.Invoke($"[Pairing] Dispositivo vinculado com sucesso! hostId={nextHostId}");
-                StartHeartbeatLoop();
+                var outcome = CompleteClaim(nextHostId, nextUserId, devName, accountLabel, HashToken(session.PendingDeviceToken));
+                if (outcome == ClaimOutcome.Paired)
+                {
+                    _log?.Invoke($"[Pairing] Dispositivo vinculado com sucesso! hostId={nextHostId}");
+                    StartHeartbeatLoop();
+                }
+                else
+                {
+                    _log?.Invoke("[Pairing] Código usado por outra conta. Aguardando aprovação no PC.");
+                }
             }
             else if (status is "expired" or "not_found")
             {
@@ -559,6 +616,121 @@ public sealed class HostPairingService : IDisposable
         {
             // Tenta novamente no próximo ciclo
         }
+    }
+
+    /// <summary>
+    /// Registra o resultado de um código usado no celular. Mesma conta (ou PC sem dono):
+    /// adiciona o aparelho na hora. Outra conta: fica pendente até aprovação no PC.
+    /// </summary>
+    public ClaimOutcome CompleteClaim(string hostId, string userId, string deviceName, string accountLabel, string tokenHash)
+    {
+        var name = Truncate(string.IsNullOrWhiteSpace(deviceName) ? "Dispositivo Android" : deviceName, 80);
+        var cleanUser = (userId ?? string.Empty).Trim();
+
+        lock (_lock)
+        {
+            if (_activePairing is not null && HashToken(_activePairing.PendingDeviceToken) == tokenHash)
+                _activePairing = null;
+
+            bool otherAccount = !string.IsNullOrEmpty(_identity.UserId) &&
+                                !string.IsNullOrEmpty(cleanUser) &&
+                                !string.Equals(_identity.UserId, cleanUser, StringComparison.Ordinal);
+
+            if (otherAccount)
+            {
+                _pendingApproval = new PendingApproval
+                {
+                    HostId = hostId ?? string.Empty,
+                    AccountId = cleanUser,
+                    AccountLabel = Truncate(accountLabel ?? string.Empty, 120),
+                    DeviceName = name,
+                    TokenHash = tokenHash,
+                    ExpiresAtUtc = DateTime.UtcNow.Add(PendingApprovalTimeout)
+                };
+                return ClaimOutcome.AwaitingApproval;
+            }
+
+            _identity.PairedDevices.Add(NewDevice(name, tokenHash, PairedDeviceRoles.Owner, cleanUser, accountLabel));
+            _identity.HostId = hostId ?? string.Empty;
+            _identity.UserId = cleanUser;
+            _identity.Hostname = Environment.MachineName;
+            _identity.PairedAt = DateTime.UtcNow.ToString("O");
+            _identity = SaveIdentity(_identity, _identityFilePath);
+            return ClaimOutcome.Paired;
+        }
+    }
+
+    /// <summary>
+    /// Decide um pedido pendente de outra conta: "guest" (acesso local, PC continua com o dono atual),
+    /// "transfer" (a outra conta vira dona e os aparelhos antigos saem) ou "reject".
+    /// </summary>
+    public (bool Success, string Message) ResolvePendingApproval(string? decision)
+    {
+        var choice = (decision ?? string.Empty).Trim().ToLowerInvariant();
+        bool transferred = false;
+        string message;
+
+        lock (_lock)
+        {
+            DropExpiredPendingLocked();
+            var pending = _pendingApproval;
+            if (pending is null) return (false, "Não há pedido de acesso pendente.");
+
+            switch (choice)
+            {
+                case "guest":
+                    _identity.PairedDevices.Add(NewDevice(pending.DeviceName, pending.TokenHash, PairedDeviceRoles.Guest, pending.AccountId, pending.AccountLabel));
+                    _identity = SaveIdentity(_identity, _identityFilePath);
+                    message = "Aparelho adicionado como convidado.";
+                    break;
+
+                case "transfer":
+                    _identity.PairedDevices = new List<PairedDevice>
+                    {
+                        NewDevice(pending.DeviceName, pending.TokenHash, PairedDeviceRoles.Owner, pending.AccountId, pending.AccountLabel)
+                    };
+                    _identity.HostId = pending.HostId;
+                    _identity.UserId = pending.AccountId;
+                    _identity.Hostname = Environment.MachineName;
+                    _identity.PairedAt = DateTime.UtcNow.ToString("O");
+                    _identity = SaveIdentity(_identity, _identityFilePath);
+                    transferred = true;
+                    message = "PC transferido para a nova conta.";
+                    break;
+
+                case "reject":
+                    message = "Pedido de acesso recusado.";
+                    break;
+
+                default:
+                    return (false, "Decisão inválida.");
+            }
+
+            _pendingApproval = null;
+        }
+
+        _log?.Invoke($"[Pairing] Pedido de outra conta: {choice}.");
+        if (transferred) StartHeartbeatLoop();
+        return (true, message);
+    }
+
+    private static PairedDevice NewDevice(string name, string tokenHash, string role, string accountId, string? accountLabel) => new()
+    {
+        Id = Guid.NewGuid().ToString(),
+        Name = Truncate(name, 80),
+        TokenHash = tokenHash,
+        CreatedAt = DateTime.UtcNow.ToString("O"),
+        LastUsedAt = string.Empty,
+        Role = role,
+        AccountId = accountId ?? string.Empty,
+        AccountLabel = Truncate(accountLabel ?? string.Empty, 120)
+    };
+
+    private static string DescribeAccount(string label, string accountId)
+    {
+        if (!string.IsNullOrWhiteSpace(label)) return label;
+        var id = (accountId ?? string.Empty).Replace("-", "");
+        return id.Length >= 8 ? $"Conta {id[..4]}…{id[^4..]}" : "Outra conta";
     }
 
     private (string Url, string AnonKey)? GetEdgeEndpoint()

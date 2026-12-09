@@ -1,3 +1,4 @@
+using GameLauncher.Core.Models;
 using GameLauncher.Core.Security;
 using GameLauncher.Core.Services;
 
@@ -142,8 +143,24 @@ public sealed class SecurityMiddleware
             ctx.Request.Headers.Authorization.ToString(),
             ctx.Request.Headers["x-api-token"].ToString());
 
-        bool valid = SecurityGuard.VerifyTokenTimingSafe(candidateToken, _config.ApiToken) ||
-                     _pairing.VerifyDeviceToken(candidateToken);
+        var tokenState = SecurityGuard.VerifyTokenTimingSafe(candidateToken, _config.ApiToken)
+            ? DeviceTokenState.Valid
+            : _pairing.GetDeviceTokenState(candidateToken);
+
+        if (tokenState == DeviceTokenState.PendingApproval)
+        {
+            // Aparelho de outra conta esperando aprovação no PC: 403 (não 401) e sem penalidade
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await ctx.Response.WriteAsJsonAsync(new
+            {
+                success = false,
+                code = "PAIRING_PENDING_APPROVAL",
+                message = "Aguardando aprovação no PC."
+            });
+            return;
+        }
+
+        bool valid = tokenState == DeviceTokenState.Valid;
 
         if (!valid)
         {

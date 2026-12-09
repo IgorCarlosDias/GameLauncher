@@ -213,6 +213,34 @@ function SyncRemoteApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLo
     );
   }, [subscribeWs]);
 
+  // Celular de outra conta: acesso liberado só depois da aprovação no PC
+  const lastPendingToastRef = useRef(0);
+  useEffect(() => {
+    const offPending = subscribeWs(
+      "AUTH_PENDING",
+      () => {
+        const now = Date.now();
+        if (now - lastPendingToastRef.current < 30000) return;
+        lastPendingToastRef.current = now;
+        toastRef.current?.show("Aguardando aprovação no PC", "info");
+      },
+      { replayLast: false }
+    );
+    const offApproved = subscribeWs(
+      "AUTH_APPROVED",
+      () => {
+        lastPendingToastRef.current = 0;
+        toastRef.current?.show("Acesso liberado pelo PC", "success");
+        libraryRef.current?.load();
+      },
+      { replayLast: false }
+    );
+    return () => {
+      offPending?.();
+      offApproved?.();
+    };
+  }, [subscribeWs]);
+
   // Fechamento suave de jogo em foco via Alt+F4
   const handleSoftCloseGame = useCallback(
     (game) => {
