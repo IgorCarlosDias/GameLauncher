@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import { Clock, Gamepad2, Loader2, Play, Star } from "lucide-react";
 import PlatformBadge from "../ui/PlatformBadge";
 import { getPlatform } from "../../lib/games";
@@ -7,9 +7,10 @@ import { useImageCache } from "../../hooks/useImageCache";
 import { useLongPress } from "../../hooks/useLongPress";
 import { vibrate } from "../../lib/haptics";
 
-const markLoaded = (el) => {
-  if (el && el.complete && el.naturalWidth > 0) el.classList.add("is-loaded");
-};
+// Capas da Steam são retrato (600x900). Imagens quase quadradas ou em paisagem
+// (ícones extraídos do .exe/.ico) são tratadas como ícone para não serem cortadas.
+const isIconShaped = (img) =>
+  img.naturalWidth > 0 && img.naturalHeight > 0 && img.naturalWidth / img.naturalHeight > 0.85;
 
 /**
  * Card de capa limpo (grade / carrossel Continuar Jogando):
@@ -36,6 +37,13 @@ function GameCard({ game, running, launching, variant = "grid", onLaunch, onOpen
     game.localCover,
   ]);
 
+  const [iconShaped, setIconShaped] = useState(false);
+  const handleLoaded = (img) => {
+    if (!img || !img.complete || img.naturalWidth === 0) return;
+    img.classList.add("is-loaded");
+    setIconShaped(isIconShaped(img));
+  };
+
   const classes = [
     "game-card",
     `game-card--${variant}`,
@@ -54,17 +62,20 @@ function GameCard({ game, running, launching, variant = "grid", onLaunch, onOpen
         aria-label={`Detalhes de ${game.name}`}
         {...handlers}
       >
-        <span className="game-card__art">
+        <span
+          className={`game-card__art${cover && iconShaped ? " game-card__art--icon" : ""}`}
+          style={cover && iconShaped ? { "--art-bg": `url("${cover}")` } : undefined}
+        >
           {cover ? (
             <img
-              ref={markLoaded}
+              ref={handleLoaded}
               className={`game-card__img${isCachedBlob ? " is-loaded" : ""}`}
               src={cover}
               alt=""
               loading="lazy"
               decoding="async"
               draggable={false}
-              onLoad={(e) => e.currentTarget.classList.add("is-loaded")}
+              onLoad={(e) => handleLoaded(e.currentTarget)}
               onError={handleCoverError}
             />
           ) : (

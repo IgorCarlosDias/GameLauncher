@@ -655,7 +655,7 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 2 / 3;
   cursor: pointer;
   text-align: left;
 }
@@ -684,6 +684,34 @@
 
 .game-card__img.is-loaded {
   opacity: 1;
+}
+
+/* Ícones quadrados (exe/.ico) não são cortados no card 2:3:
+   ficam inteiros e centralizados sobre um fundo desfocado da própria arte. */
+.game-card__art--icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.game-card__art--icon::before {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  background-image: var(--art-bg);
+  background-size: cover;
+  background-position: center;
+  filter: blur(22px) saturate(1.3) brightness(0.55);
+}
+
+.game-card__art--icon .game-card__img {
+  position: relative;
+  width: 72%;
+  height: auto;
+  max-height: 60%;
+  object-fit: contain;
+  margin-bottom: 22%;
 }
 
 .game-card__placeholder {
@@ -1011,7 +1039,7 @@
    ========================================================================== */
 
 .skeleton-poster-card {
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 2 / 3;
   border-radius: var(--radius-lg);
   background-color: var(--bg-card);
   border: 1px solid var(--border-subtle);
@@ -1209,7 +1237,7 @@
 }
 
 .cover-option {
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 2 / 3;
   border-radius: var(--radius-xs);
   overflow: hidden;
   border: 1px solid var(--border-subtle);
