@@ -123,10 +123,11 @@ export function usePcStatus({ profileKey = "local", toast, onOnline, onMissingWo
               : activeHost?.lastSeenAt || "",
         });
       }
-      if (payload.serverIp || payload.games !== undefined) {
+      if (payload.serverIp || payload.hostname || payload.games !== undefined) {
         setInfo((prev) => ({
           ...prev,
           status: "online",
+          hostname: payload.hostname || prev?.hostname,
           serverIp: payload.serverIp || prev?.serverIp,
           port: payload.port || prev?.port,
           frontendPort: payload.frontendPort || prev?.frontendPort,

@@ -1,18 +1,30 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import { ArrowLeft, Keyboard, ShieldAlert } from "lucide-react";
+import { Keyboard, Move, Music2, PowerOff, Ruler, Settings2, Volume2, VolumeX, Grip } from "lucide-react";
 import Sheet from "../components/ui/Sheet";
 import TouchpadCanvas from "../components/remote/TouchpadCanvas";
-import RemoteRockerCarousel from "../components/remote/RemoteRockerCarousel";
-import RemoteControls from "../components/remote/RemoteControls";
 import RemoteTypeCard from "../components/remote/RemoteTypeCard";
 import FileTransferCard from "../components/remote/FileTransferCard";
+import ScrollPad from "../components/control/ScrollPad";
+import ArrowKeypad from "../components/control/ArrowKeypad";
+import ShortcutGrid from "../components/control/ShortcutGrid";
+import MediaPanel from "../components/control/MediaPanel";
+import SystemPanel from "../components/control/SystemPanel";
 import { systemApi } from "../api";
 import { wsClient } from "../hooks/useWebSocket";
 import { useToast } from "../hooks/useToast";
 import { haptic } from "../lib/haptics";
 import { usePersistentHold } from "../hooks/useLongPress";
+import { usePersistentState } from "../hooks/usePersistentState";
 
 const ANGLE_SNAP_STORAGE_KEY = "gl_touchpad_angle_snap";
+
+const MODES = [
+  { id: "pad", label: "Trackpad", Icon: Move },
+  { id: "keys", label: "Teclado", Icon: Keyboard },
+  { id: "media", label: "Mídia", Icon: Music2 },
+  { id: "system", label: "Sistema", Icon: Settings2 },
+];
+const MODE_IDS = MODES.map((m) => m.id);
 
 function loadAngleSnapPreference() {
   try {
@@ -24,55 +36,13 @@ function loadAngleSnapPreference() {
   }
 }
 
-function LeftClickMouseIcon() {
-  return (
-    <svg
-      width="17"
-      height="21"
-      viewBox="0 0 24 30"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="3" y="2" width="18" height="26" rx="8" />
-      <line x1="12" y1="2" x2="12" y2="12" />
-      <line x1="3" y1="12" x2="21" y2="12" />
-      <path d="M3 10C3 5.58 6.58 2 11 2h1v10H3V10Z" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-function RightClickMouseIcon() {
-  return (
-    <svg
-      width="17"
-      height="21"
-      viewBox="0 0 24 30"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="3" y="2" width="18" height="26" rx="8" />
-      <line x1="12" y1="2" x2="12" y2="12" />
-      <line x1="3" y1="12" x2="21" y2="12" />
-      <path d="M12 2h1c4.42 0 8 3.58 8 8v2h-9V2Z" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
 /**
- * Tela de Controle Remoto / Touchpad estilo LG Magic Remote:
- * - Carrossel superior de 4 páginas (VOL/PG Rockers, Mídia, Atalhos PC 4×2, Telemetria) + 4 pontos
- * - Grande superfície de Touchpad escura com Mudo (topo-esquerdo), D-Pad toggle (base-esquerda)
- *   e roda vertical de rolagem LG (borda direita)
- * - 3 pills escuros na base (Clique Esquerdo c/ arrastar, Teclado, Clique Direito)
- * - Acesso completo ao painel "Sistema & Teclas" (RemoteControls)
+ * Tela de Controle do SyncRemote PC, organizada por modo (abas no topo):
+ * - Trackpad: barra de ferramentas (setas, linha reta, som), superfície de movimento e barra de
+ *   botões no formato de notebook (esquerdo · rolagem · direito)
+ * - Teclado: digitação de texto, bloco de navegação e atalhos do Windows
+ * - Mídia: reprodução, volume, rolagem de página e saída de vídeo
+ * - Sistema: estado do PC, saída de áudio, arquivos e fechar janela
  */
 export default function RemotePage({
   audio,
@@ -82,27 +52,24 @@ export default function RemotePage({
   pcOnline,
   sensitivity = 2.1,
   onTouchpadModeChange,
-  compactMode = false,
-  inDrawer = false,
 }) {
   const toast = useToast();
-  const [view, setView] = useState("touchpad"); // 'touchpad' | 'system'
-  const [rockerSlide, setRockerSlide] = useState(0);
+  const [mode, setMode] = usePersistentState("gl_control_mode", "pad", (v) => MODE_IDS.includes(v));
+  const [arrowsMode, setArrowsMode] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const [angleSnapEnabled, setAngleSnapEnabled] = useState(loadAngleSnapPreference);
   const lastRightClickTimeRef = useRef(0);
 
-  const isTouchpad = view === "touchpad";
+  const isPad = mode === "pad";
 
-  // Trava viewport na altura útil (Zero Scroll) quando renderizado como página dedicada (fora do Drawer)
+  // Trava a viewport (sem rolagem) apenas no modo Trackpad
   useEffect(() => {
-    if (inDrawer) return undefined;
-    onTouchpadModeChange?.(isTouchpad);
+    onTouchpadModeChange?.(isPad);
     return () => {
       onTouchpadModeChange?.(false);
     };
-  }, [inDrawer, isTouchpad, onTouchpadModeChange]);
+  }, [isPad, onTouchpadModeChange]);
 
   const toggleAngleSnap = useCallback(() => {
     haptic.tap();
@@ -113,10 +80,7 @@ export default function RemotePage({
       } catch {
         // Silencioso
       }
-      toast.show(
-        next ? "Corretor de linha reta ativado" : "Corretor de linha reta desativado",
-        "info"
-      );
+      toast.show(next ? "Corretor de linha reta ativado" : "Corretor de linha reta desativado", "info");
       return next;
     });
   }, [toast]);
@@ -125,9 +89,7 @@ export default function RemotePage({
     async (button) => {
       if (!pcOnline) return;
       haptic.tap();
-      if (wsClient.send({ action: "MOUSE_CLICK", button })) {
-        return;
-      }
+      if (wsClient.send({ action: "MOUSE_CLICK", button })) return;
       try {
         await systemApi.mouseClick(button);
       } catch {
@@ -140,9 +102,7 @@ export default function RemotePage({
   const handleMouseScroll = useCallback(
     async (delta) => {
       if (!pcOnline) return;
-      if (wsClient.send({ action: "MOUSE_SCROLL", delta })) {
-        return;
-      }
+      if (wsClient.send({ action: "MOUSE_SCROLL", delta })) return;
       try {
         await systemApi.mouseScroll(delta);
       } catch {
@@ -168,12 +128,11 @@ export default function RemotePage({
   );
 
   const handleSendMedia = useCallback(
-    async (action, label) => {
+    async (action) => {
       if (!pcOnline) return;
       haptic.tap();
       try {
         await systemApi.media(action);
-        if (label) toast.show(label, "info");
       } catch {
         toast.show("Falha ao controlar mídia", "error");
       }
@@ -210,13 +169,13 @@ export default function RemotePage({
   }
 
   return (
-    <div className={`remote-page-container${isTouchpad ? " is-touchpad" : ""}`}>
+    <div className={`control-page${isPad ? " is-pad" : ""}`}>
       {!pcOnline && (
-        <div className="offline-warning-card">
-          <ShieldAlert size={17} aria-hidden="true" />
-          <div className="offline-warning-card__text">
-            <strong>Computador offline</strong>
-            <p>Toque no botão vermelho de energia para ligar o PC via Wake-on-LAN.</p>
+        <div className="notice-bar" role="status">
+          <PowerOff size={17} aria-hidden="true" />
+          <div className="notice-bar__text">
+            <strong>PC desligado ou fora da rede</strong>
+            <span>Os controles voltam assim que o PC se conectar.</span>
           </div>
           {onOpenPower && (
             <button
@@ -233,127 +192,171 @@ export default function RemotePage({
         </div>
       )}
 
-      {!isTouchpad ? (
-        <div className="remote-system-view">
-          <div className="remote-system-header">
+      <div className="mode-tabs" role="tablist" aria-label="Modo de controle">
+        {MODES.map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={mode === id}
+            className={`mode-tabs__item${mode === id ? " is-active" : ""}`}
+            onClick={() => {
+              if (mode === id) return;
+              haptic.tap();
+              setMode(id);
+            }}
+          >
+            <Icon size={16} aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+
+      {isPad && (
+        <div className="pad-deck">
+          <div className="pad-toolbar" role="toolbar" aria-label="Opções do trackpad">
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className={`tool-chip${arrowsMode ? " is-on" : ""}`}
+              aria-pressed={arrowsMode}
               onClick={() => {
-                haptic.tap();
-                setView("touchpad");
+                haptic.select();
+                setArrowsMode((v) => !v);
               }}
             >
-              <ArrowLeft size={15} aria-hidden="true" />
-              <span>Voltar ao Touchpad</span>
+              <Grip size={15} aria-hidden="true" />
+              <span>Setas</span>
             </button>
-            <h2 className="remote-system-header__title">Sistema &amp; Teclas</h2>
-          </div>
-
-          <RemoteControls
-            audio={audio}
-            remoteInfo={remoteInfo}
-            onCloseGameSoft={onCloseGameSoft}
-            onOpenFiles={() => setFilesOpen(true)}
-            pcOnline={pcOnline}
-          />
-        </div>
-      ) : (
-        <div className={`lg-touchpad-screen${compactMode ? " is-compact" : ""}`}>
-          {/* 1. Painel Superior em Carrossel (oculto no modo compacto/meio-painel para priorizar o Touchpad) */}
-          {!compactMode && (
-            <RemoteRockerCarousel
-              activeSlide={rockerSlide}
-              onSlideChange={setRockerSlide}
-              pcOnline={pcOnline}
-              audio={audio}
-              remoteInfo={remoteInfo}
-              angleSnapEnabled={angleSnapEnabled}
-              onToggleAngleSnap={toggleAngleSnap}
-              onOpenKeyboard={() => setKeyboardOpen(true)}
-              onOpenFiles={() => setFilesOpen(true)}
-              onOpenSystemControls={() => setView("system")}
-              onSendKey={handleSendKey}
-              onSendMedia={handleSendMedia}
-              onScrollStep={handleMouseScroll}
-              onCloseGameSoft={onCloseGameSoft}
-            />
-          )}
-
-          {/* 2. Grande Superfície Escura do Touchpad (Mudo + D-Pad Toggle + Barra de Rolagem LG) */}
-          <div className="touchpad-fullscreen-wrapper lg-touchpad-wrapper">
-            <TouchpadCanvas
-              sensitivity={sensitivity}
-              angleSnapEnabled={angleSnapEnabled}
-              pcOnline={pcOnline}
-              muted={audio?.muted}
-              onToggleMute={audio?.toggleMute}
-              onScroll={handleMouseScroll}
-              onSendKey={handleSendKey}
-            />
-          </div>
-
-          {/* 3. Três Pills Escuros Inferiores (Clique Esquerdo/Arrastar · Teclado · Clique Direito) */}
-          <div className="lg-mouse-pills" role="group" aria-label="Botões do Mouse e Teclado">
             <button
               type="button"
-              className={`lg-mouse-pill${leftMouseHold.holding ? " is-holding" : ""}`}
-              disabled={!pcOnline}
-              aria-label="Botão esquerdo do mouse (segure para arrastar)"
-              title="Clique Esquerdo (segure para arrastar)"
-              {...leftMouseHold.handlers}
+              className={`tool-chip${angleSnapEnabled ? " is-on" : ""}`}
+              aria-pressed={angleSnapEnabled}
+              onClick={toggleAngleSnap}
+              title="Corrige movimentos quase retos para linhas retas"
             >
-              <LeftClickMouseIcon />
-              <span>Esquerdo</span>
+              <Ruler size={15} aria-hidden="true" />
+              <span>Linha reta</span>
             </button>
-
             <button
               type="button"
-              className="lg-mouse-pill lg-mouse-pill--center"
+              className={`tool-chip${audio?.muted ? " is-on" : ""}`}
+              aria-pressed={Boolean(audio?.muted)}
+              disabled={!pcOnline}
+              onClick={() => {
+                haptic.tap();
+                audio?.toggleMute?.();
+              }}
+            >
+              {audio?.muted ? <VolumeX size={15} aria-hidden="true" /> : <Volume2 size={15} aria-hidden="true" />}
+              <span>{audio?.muted ? "Sem som" : "Som"}</span>
+            </button>
+            <button
+              type="button"
+              className="tool-chip tool-chip--end"
               disabled={!pcOnline}
               onClick={() => {
                 haptic.select();
                 setKeyboardOpen(true);
               }}
-              aria-label="Abrir teclado remoto"
-              title="Digitar no PC"
+              aria-label="Digitar no PC"
             >
-              <Keyboard size={19} strokeWidth={1.9} aria-hidden="true" />
-              <span>Teclado</span>
+              <Keyboard size={15} aria-hidden="true" />
+              <span>Digitar</span>
             </button>
+          </div>
 
+          {arrowsMode ? (
+            <div className="pad-arrows">
+              <ArrowKeypad pcOnline={pcOnline} onSendKey={handleSendKey} />
+            </div>
+          ) : (
+            <TouchpadCanvas sensitivity={sensitivity} angleSnapEnabled={angleSnapEnabled} pcOnline={pcOnline} />
+          )}
+
+          <div className="pad-buttons" role="group" aria-label="Botões do mouse e rolagem">
             <button
               type="button"
-              className="lg-mouse-pill"
+              className={`pad-buttons__btn${leftMouseHold.holding ? " is-holding" : ""}`}
+              disabled={!pcOnline}
+              aria-label="Clique esquerdo (segure para arrastar)"
+              {...leftMouseHold.handlers}
+            >
+              <span className="pad-buttons__label">Esquerdo</span>
+              <small>{leftMouseHold.holding ? "Arrastando" : "Segure para arrastar"}</small>
+            </button>
+            <ScrollPad disabled={!pcOnline} onScroll={handleMouseScroll} />
+            <button
+              type="button"
+              className="pad-buttons__btn"
               disabled={!pcOnline}
               onClick={handleRightClick}
               onContextMenu={handleRightClick}
-              aria-label="Botão direito do mouse"
-              title="Clique Direito"
+              aria-label="Clique direito"
             >
-              <RightClickMouseIcon />
-              <span>Direito</span>
+              <span className="pad-buttons__label">Direito</span>
+              <small>Menu de contexto</small>
             </button>
           </div>
         </div>
       )}
 
-      {/* Teclado Sob Demanda em Bottom-Sheet */}
+      {mode === "keys" && (
+        <div className="control-stack">
+          <section className="control-block" aria-labelledby="type-title">
+            <h3 id="type-title" className="control-block__title">
+              Digitar no PC
+            </h3>
+            <RemoteTypeCard pcOnline={pcOnline} />
+          </section>
+          <section className="control-block" aria-labelledby="nav-title">
+            <h3 id="nav-title" className="control-block__title">
+              Navegação
+            </h3>
+            <ArrowKeypad pcOnline={pcOnline} onSendKey={handleSendKey} />
+          </section>
+          <section className="control-block" aria-labelledby="shortcuts-title">
+            <h3 id="shortcuts-title" className="control-block__title">
+              Atalhos do Windows
+            </h3>
+            <ShortcutGrid pcOnline={pcOnline} onSendKey={handleSendKey} onCloseWindow={onCloseGameSoft} />
+          </section>
+        </div>
+      )}
+
+      {mode === "media" && (
+        <MediaPanel
+          pcOnline={pcOnline}
+          audio={audio}
+          remoteInfo={remoteInfo}
+          onSendMedia={handleSendMedia}
+          onScrollStep={handleMouseScroll}
+        />
+      )}
+
+      {mode === "system" && (
+        <SystemPanel
+          pcOnline={pcOnline}
+          audio={audio}
+          remoteInfo={remoteInfo}
+          onOpenFiles={() => setFilesOpen(true)}
+          onCloseWindow={onCloseGameSoft}
+        />
+      )}
+
       <Sheet
         open={keyboardOpen}
         onClose={() => setKeyboardOpen(false)}
-        title="Digitar no Computador"
+        title="Digitar no computador"
         subtitle="Envie texto ou acione teclas rápidas"
       >
         <RemoteTypeCard pcOnline={pcOnline} autoFocus />
       </Sheet>
 
-      {/* Transferência de Arquivos (Celular -> Servidor) */}
       <Sheet
         open={filesOpen}
         onClose={() => setFilesOpen(false)}
-        title="Enviar Arquivos para o PC"
-        subtitle="Selecione um ou vários arquivos para enviar ao servidor"
+        title="Enviar arquivos para o PC"
+        subtitle="Selecione um ou vários arquivos do celular"
       >
         <FileTransferCard pcOnline={pcOnline} />
       </Sheet>

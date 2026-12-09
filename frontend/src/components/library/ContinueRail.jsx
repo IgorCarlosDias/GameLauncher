@@ -5,10 +5,10 @@ export default function ContinueRail({ games, runningIds, launchingId, onLaunch,
   if (!games.length) return null;
 
   return (
-    <section className="section" aria-label="Continuar jogando">
-      <div className="section__head">
-        <h2 className="section__title">Continuar jogando</h2>
-      </div>
+    <section className="home-section" aria-labelledby="continue-title">
+      <h2 id="continue-title" className="home-section__title">
+        Continuar jogando
+      </h2>
       <div className="rail">
         {games.map((game) => (
           <GameCard

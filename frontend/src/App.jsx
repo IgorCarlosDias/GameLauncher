@@ -17,12 +17,13 @@ import { useSheets } from "./hooks/useSheets";
 import { useNativeIntegration } from "./hooks/useNativeIntegration";
 import { App as CapApp } from "@capacitor/app";
 
-import AppHeader from "./components/layout/AppHeader";
+import StationHeader from "./components/shell/StationHeader";
+import TabBar from "./components/shell/TabBar";
+import PcPanel from "./components/home/PcPanel";
+import QuickActions from "./components/home/QuickActions";
 import AppSidebar from "./components/layout/AppSidebar";
-import BottomDock from "./components/layout/BottomDock";
 import PowerSheet from "./components/layout/PowerSheet";
 import InputsSheet from "./components/layout/InputsSheet";
-import RemoteHubCarousel from "./components/layout/RemoteHubCarousel";
 import ShutdownBanner from "./components/layout/ShutdownBanner";
 import UpdateSheet from "./components/layout/UpdateSheet";
 import SphericalNotification from "./components/notifications/SphericalNotification";
@@ -32,11 +33,11 @@ import HostSelectorScreen from "./components/auth/HostSelectorScreen";
 import SideMenuDrawer from "./components/layout/SideMenuDrawer";
 import Sheet from "./components/ui/Sheet";
 import RemoteTypeCard from "./components/remote/RemoteTypeCard";
-import RemoteDrawer from "./components/remote/RemoteDrawer";
+import FileTransferCard from "./components/remote/FileTransferCard";
 
 import LibraryPage from "./pages/LibraryPage";
 
-import RemotePage from "./pages/RemotePage"; // já carregada pelo RemoteDrawer, não compensa lazy
+import RemotePage from "./pages/RemotePage";
 
 // Páginas secundárias carregadas sob demanda (reduz o bundle inicial do APK/PWA)
 const StatsPage = lazy(() => import("./pages/StatsPage"));
@@ -52,7 +53,7 @@ import {
 } from "./api";
 import { formatPlayTimeDetailed } from "./lib/format";
 import { haptic } from "./lib/haptics";
-import { clearActiveHostRuntimeState, getProfileKey } from "./lib/linkedHosts";
+import { clearActiveHostRuntimeState, getActiveLinkedHost, getProfileKey } from "./lib/linkedHosts";
 import {
   clearOAuthReturnIntent,
   consumeOAuthReturnIntent,
@@ -168,15 +169,12 @@ function SyncRemoteApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLo
     toast,
   });
 
-  // 8. Energia, Entradas, Multitarefa, Drawer Deslizante do Touchpad e Carrossel Superior LG
+  // 8. Energia do PC
   const power = usePower({ toast, enabled: pcStatus.online });
-  const [hubSlide, setHubSlide] = useState(0);
-  const [remoteDrawerState, setRemoteDrawerState] = useState("collapsed"); // 'collapsed' | 'compact' | 'expanded'
-  const [drawerPullOffset, setDrawerPullOffset] = useState(null);
 
-  // 7. Informações remotas (CPU, RAM, Display — ativas no Hub, Controle ou quando Drawer está aberto)
+  // 7. Informações remotas (CPU, RAM, tela) — ativas na tela Início e na tela de Controle
   const remoteInfo = useRemoteInfo({
-    enabled: pcStatus.online && (page === "remote" || page === "library" || remoteDrawerState !== "collapsed"),
+    enabled: pcStatus.online && (page === "remote" || page === "library"),
     toast,
   });
 
@@ -246,27 +244,14 @@ function SyncRemoteApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLo
   const openPowerModal = useCallback(() => openSheet("power"), [openSheet]);
   const openInputsModal = useCallback(() => openSheet("inputs"), [openSheet]);
 
-  const openRemoteDrawer = useCallback((target = "expanded") => {
-    setDrawerPullOffset(null);
-    setRemoteDrawerState(target);
-  }, []);
-
   const handleNavigate = useCallback(
     (nextPage, tabOrOptions) => {
-      setRemoteDrawerState("collapsed");
       navigate(nextPage, tabOrOptions);
     },
     [navigate]
   );
 
-  const handleDockPullMove = useCallback((pullPx) => {
-    setDrawerPullOffset(pullPx);
-  }, []);
-
-  const handleDockPullEnd = useCallback((nextState) => {
-    setDrawerPullOffset(null);
-    setRemoteDrawerState(nextState);
-  }, []);
+  const activeHostName = getActiveLinkedHost(profileKey)?.hostname || "";
 
   const pcStatusRef = useRef(pcStatus);
   pcStatusRef.current = pcStatus;
@@ -344,12 +329,12 @@ function SyncRemoteApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLo
           />
         )}
 
-        {/* Header Mobile Estilo Controle LG (Energia · Entradas · Configurações) */}
-        <AppHeader
+        {/* Cabeçalho mobile: marca, PC conectado (abre Tela, áudio e conexão) e menu */}
+        <StationHeader
           pc={pcStatus}
+          hostName={activeHostName}
           onOpenMenu={() => openSheet("sideMenu")}
-          onOpenPower={openPowerModal}
-          onOpenInputs={openInputsModal}
+          onOpenConnection={openInputsModal}
         />
 
         {/* Conteúdo da Página Ativa */}
@@ -360,26 +345,24 @@ function SyncRemoteApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLo
               activeGamesManager={activeGamesManager}
               pcStatus={pcStatus}
               topPanel={
-                <RemoteHubCarousel
-                  activeSlide={hubSlide}
-                  onSlideChange={setHubSlide}
+                <PcPanel
                   pc={pcStatus}
                   audio={audio}
                   remoteInfo={remoteInfo}
-                  appUpdate={appUpdate}
-                  onOpenMapping={() => openRemoteDrawer("expanded")}
-                  onOpenCloudNetwork={() => {
-                    if (pcStatus.online) {
-                      handleNavigate("settings", { tab: "account" });
-                    } else {
-                      openConnectionModal();
-                    }
-                  }}
-                  onOpenPerformance={() => handleNavigate("stats")}
-                  onOpenSecurity={openConnectionModal}
+                  hostName={activeHostName}
+                  onOpenPower={openPowerModal}
+                  onOpenOutputs={openInputsModal}
                   onOpenKeyboard={() => openSheet("keyboard")}
-                  onSoftCloseGame={() => handleSoftCloseGame(activeGamesManager.activeGames[0])}
-                  toast={toast}
+                />
+              }
+              actionsPanel={
+                <QuickActions
+                  pcOnline={pcStatus.online}
+                  onOpenControl={() => handleNavigate("remote")}
+                  onOpenFiles={() => openSheet("files")}
+                  onOpenStats={() => handleNavigate("stats")}
+                  onOpenCloud={() => handleNavigate("settings", { tab: "account" })}
+                  onOpenPairing={openConnectionModal}
                 />
               }
               onOpenStats={() => handleNavigate("stats")}
@@ -430,29 +413,12 @@ function SyncRemoteApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLo
         </main>
       </div>
 
-      {/* Barra de Navegação Inferior Fixa com Botão Central de Controle e Pull-Up para o Touchpad */}
-      <BottomDock
+      {/* Barra de abas inferior (mobile) */}
+      <TabBar
         page={page}
+        onNavigate={handleNavigate}
         hasRunningGame={activeGamesManager.activeGames.length > 0}
-        drawerState={remoteDrawerState}
-        onOpenRemote={() => openRemoteDrawer("expanded")}
-        onPullMove={handleDockPullMove}
-        onPullEnd={handleDockPullEnd}
         onHeightChange={setDockHeight}
-      />
-
-      {/* Drawer / Bottom-Sheet Deslizante do Touchpad Virtual & Controle LG */}
-      <RemoteDrawer
-        state={remoteDrawerState}
-        externalPullOffset={drawerPullOffset}
-        onStateChange={setRemoteDrawerState}
-        pc={pcStatus}
-        audio={audio}
-        remoteInfo={remoteInfo}
-        sensitivity={autoSettings.touchpadSensitivity}
-        onCloseGameSoft={() => handleSoftCloseGame(activeGamesManager.activeGames[0])}
-        onOpenPower={openPowerModal}
-        onOpenInputs={openInputsModal}
       />
 
       {/* Modal de Energia com confirmação (WoL / Suspender / Sleep / Reiniciar / Desligar) */}
@@ -469,7 +435,7 @@ function SyncRemoteApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLo
         onOpenConnection={openConnectionModal}
       />
 
-      {/* Modal "Entradas" (Vídeo, Áudio e Conexão de Rede) */}
+      {/* Tela, áudio e conexão do PC */}
       <InputsSheet
         open={sheets.inputs}
         onClose={() => closeSheet("inputs")}
@@ -482,7 +448,7 @@ function SyncRemoteApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLo
         appUpdate={appUpdate}
       />
 
-      {/* Teclado Rápido acionado pelo Carrossel de Mídia */}
+      {/* Teclado rápido (painel do PC) */}
       <Sheet
         open={sheets.keyboard}
         onClose={() => closeSheet("keyboard")}
@@ -490,6 +456,16 @@ function SyncRemoteApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLo
         subtitle="Envie texto ou acione teclas rápidas"
       >
         <RemoteTypeCard pcOnline={pcStatus.online} autoFocus />
+      </Sheet>
+
+      {/* Envio de arquivos (atalho da tela Início) */}
+      <Sheet
+        open={sheets.files}
+        onClose={() => closeSheet("files")}
+        title="Enviar arquivos para o PC"
+        subtitle="Selecione um ou vários arquivos do celular"
+      >
+        <FileTransferCard pcOnline={pcStatus.online} />
       </Sheet>
 
       {/* Modal de Atualização Automática do APK */}

@@ -1,67 +1,21 @@
-import React, { useRef, useEffect, useState, useId } from "react";
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  MousePointer,
-  Volume2,
-  VolumeX,
-} from "lucide-react";
+import React, { useRef, useEffect } from "react";
 import { systemApi } from "../../api";
 import { wsClient } from "../../hooks/useWebSocket";
 import { haptic } from "../../lib/haptics";
-import LgScrollWheel from "./LgScrollWheel";
 import {
   applyAdaptiveAngleSnap,
   createAngleSnapState,
   resetAngleSnapState,
 } from "../../lib/touchpadMotion";
 
-function DirectionalToggleIcon({ size = 20 }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M9.5 6.5 12 4l2.5 2.5" />
-      <path d="M9.5 17.5 12 20l2.5-2.5" />
-      <path d="M6.5 9.5 4 12l2.5 2.5" />
-      <path d="M17.5 9.5 20 12l-2.5 2.5" />
-      <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
 /**
- * Superfície de Touchpad estilo LG Magic Remote:
- * - Retângulo escuro minimalista (#0d0e10) com cantos bem arredondados
- * - Topo esquerdo: botão de Mudo (Volume)
- * - Canto inferior esquerdo: alterna entre Touchpad (cursor livre) e D-Pad (↑↓←→ + OK)
- * - Borda direita: roda vertical de rolagem estilo LG (LgScrollWheel)
- * - Suporta WebSocket ultrarrápido (<1ms), corretor de linha reta, toque curto = clique esquerdo
- *   e toque simultâneo com 2 dedos = clique direito
+ * Superfície do trackpad do SyncRemote PC (somente a área de movimento; botões, rolagem e
+ * setas ficam em componentes próprios da tela de Controle).
+ * - Movimento via WebSocket com fallback HTTP e corretor de linha reta opcional
+ * - Toque curto = clique esquerdo; toque simultâneo com 2 dedos = clique direito
+ * - Rastro e guias desenhados em Areia e Terracota
  */
-export default function TouchpadCanvas({
-  sensitivity = 2.1,
-  angleSnapEnabled = true,
-  pcOnline = true,
-  muted = false,
-  onToggleMute,
-  onScroll,
-  onSendKey,
-}) {
-  const rawPatternId = useId();
-  const gridPatternId = `touchpad-grid-${rawPatternId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
-
-  const [padMode, setPadMode] = useState("touchpad"); // 'touchpad' | 'dpad'
+export default function TouchpadCanvas({ sensitivity = 2.1, angleSnapEnabled = true, pcOnline = true }) {
 
   const angleSnapEnabledRef = useRef(angleSnapEnabled);
   useEffect(() => {
@@ -223,10 +177,10 @@ export default function TouchpadCanvas({
         ctx.setLineDash([3, 6]);
         ctx.lineCap = "round";
         ctx.lineWidth = 1.2;
-        ctx.strokeStyle = `rgba(212, 148, 62, ${guideAlpha})`;
+        ctx.strokeStyle = `rgba(184, 74, 50, ${guideAlpha})`;
         if (state.snapLockedAxis === "x") {
           ctx.moveTo(16, state.currentLocalY);
-          ctx.lineTo(width - 48, state.currentLocalY);
+          ctx.lineTo(width - 16, state.currentLocalY);
         } else {
           ctx.moveTo(state.currentLocalX, 16);
           ctx.lineTo(state.currentLocalX, height - 16);
@@ -243,7 +197,7 @@ export default function TouchpadCanvas({
         const alpha = (1 - progress) * 0.42;
         ctx.beginPath();
         ctx.arc(r.x, r.y, radius, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(212, 148, 62, ${alpha})`;
+        ctx.strokeStyle = `rgba(184, 74, 50, ${alpha})`;
         ctx.lineWidth = 1.5;
         ctx.stroke();
       }
@@ -264,7 +218,7 @@ export default function TouchpadCanvas({
           ctx.moveTo(prev.x, prev.y);
           ctx.lineTo(curr.x, curr.y);
 
-          ctx.strokeStyle = `rgba(216, 220, 230, ${life * 0.42})`;
+          ctx.strokeStyle = `rgba(245, 242, 236, ${life * 0.42})`;
           ctx.lineWidth = Math.max(1.3, 3.6 * life);
           ctx.stroke();
         }
@@ -274,12 +228,12 @@ export default function TouchpadCanvas({
       if (state.isTouching) {
         ctx.beginPath();
         ctx.arc(state.currentLocalX, state.currentLocalY, 11, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+        ctx.fillStyle = "rgba(245, 242, 236, 0.08)";
         ctx.fill();
 
         ctx.beginPath();
         ctx.arc(state.currentLocalX, state.currentLocalY, 3.8, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(241, 242, 244, 0.9)";
+        ctx.fillStyle = "rgba(245, 242, 236, 0.92)";
         ctx.fill();
       }
 
@@ -352,7 +306,6 @@ export default function TouchpadCanvas({
   }
 
   function handleTouchStart(e) {
-    if (padMode !== "touchpad") return;
     updateCanvasMetrics();
     const state = touchStateRef.current;
     state.lastTouchTime = Date.now();
@@ -381,7 +334,6 @@ export default function TouchpadCanvas({
   }
 
   function handleTouchMove(e) {
-    if (padMode !== "touchpad") return;
     const state = touchStateRef.current;
     state.lastTouchTime = Date.now();
     const touches = e.targetTouches || e.touches;
@@ -392,7 +344,6 @@ export default function TouchpadCanvas({
   }
 
   function handleTouchEnd(e) {
-    if (padMode !== "touchpad") return;
     const state = touchStateRef.current;
     state.lastTouchTime = Date.now();
     const remaining = (e.targetTouches || e.touches || []).length;
@@ -429,7 +380,6 @@ export default function TouchpadCanvas({
   }
 
   function handleMouseDown(e) {
-    if (padMode !== "touchpad") return;
     const state = touchStateRef.current;
     if (Date.now() - state.lastTouchTime < 800) return;
     updateCanvasMetrics();
@@ -449,7 +399,6 @@ export default function TouchpadCanvas({
   }
 
   function handleMouseMove(e) {
-    if (padMode !== "touchpad") return;
     const state = touchStateRef.current;
     if (!state.mouseDown) return;
     recordTrailPoint(e.clientX, e.clientY, false);
@@ -457,7 +406,6 @@ export default function TouchpadCanvas({
   }
 
   function handleMouseUp() {
-    if (padMode !== "touchpad") return;
     const state = touchStateRef.current;
     if (!state.mouseDown) return;
     state.mouseDown = false;
@@ -470,7 +418,6 @@ export default function TouchpadCanvas({
   }
 
   function handleClick(e) {
-    if (padMode !== "touchpad") return;
     const state = touchStateRef.current;
     if (Date.now() - state.lastTouchTime < 800) return;
     if (state.moved) return;
@@ -480,7 +427,6 @@ export default function TouchpadCanvas({
   }
 
   useEffect(() => {
-    if (padMode !== "touchpad") return undefined;
     updateCanvasMetrics();
     const canvas = canvasRef.current;
     let observer = null;
@@ -505,138 +451,29 @@ export default function TouchpadCanvas({
         cancelAnimationFrame(touchState.moveRafId);
       }
     };
-  }, [padMode]);
-
-  function stopOverlayPropagation(e) {
-    e.stopPropagation();
-  }
+  }, []);
 
   return (
-    <div className="touchpad-container lg-touchpad">
-      {padMode === "touchpad" ? (
-        <div
-          className="touchpad-surface"
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          onTouchCancel={handleTouchEnd}
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
-          onClick={handleClick}
-        >
-          <svg className="touchpad-grid" aria-hidden="true">
-            <defs>
-              <pattern
-                id={gridPatternId}
-                width="32"
-                height="32"
-                patternUnits="userSpaceOnUse"
-              >
-                <circle cx="16" cy="16" r="0.85" fill="rgba(255, 255, 255, 0.055)" />
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill={`url(#${gridPatternId})`} />
-          </svg>
-
-          <div className="gl-touchpad-watermark" aria-hidden="true">
-            <span className="gl-touchpad-watermark__cross" />
-          </div>
-
-          <canvas ref={canvasRef} className="touchpad-canvas" />
-        </div>
-      ) : (
-        /* Modo D-Pad Direcional (alternado pelo ícone inferior esquerdo, como no LG ThinQ) */
-        <div className="lg-pad-dpad-stage" role="group" aria-label="Controle Direcional">
-          <div className="lg-pad-dpad">
-            <button
-              type="button"
-              className="lg-pad-dpad__btn lg-pad-dpad__up"
-              disabled={!pcOnline}
-              onClick={() => onSendKey?.("up")}
-              aria-label="Cima"
-            >
-              <ChevronUp size={26} />
-            </button>
-            <button
-              type="button"
-              className="lg-pad-dpad__btn lg-pad-dpad__left"
-              disabled={!pcOnline}
-              onClick={() => onSendKey?.("left")}
-              aria-label="Esquerda"
-            >
-              <ChevronLeft size={26} />
-            </button>
-            <button
-              type="button"
-              className="lg-pad-dpad__btn lg-pad-dpad__ok"
-              disabled={!pcOnline}
-              onClick={() => onSendKey?.("enter", "Enter")}
-              aria-label="Confirmar (OK / Enter)"
-            >
-              OK
-            </button>
-            <button
-              type="button"
-              className="lg-pad-dpad__btn lg-pad-dpad__right"
-              disabled={!pcOnline}
-              onClick={() => onSendKey?.("right")}
-              aria-label="Direita"
-            >
-              <ChevronRight size={26} />
-            </button>
-            <button
-              type="button"
-              className="lg-pad-dpad__btn lg-pad-dpad__down"
-              disabled={!pcOnline}
-              onClick={() => onSendKey?.("down")}
-              aria-label="Baixo"
-            >
-              <ChevronDown size={26} />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Canto Superior Esquerdo: Mudo / Volume (idêntico às 3 imagens de referência) */}
-      <button
-        type="button"
-        className={`lg-pad-corner-btn lg-pad-corner-btn--top-left${muted ? " is-muted" : ""}`}
-        disabled={!pcOnline}
-        onPointerDown={stopOverlayPropagation}
-        onTouchStart={stopOverlayPropagation}
-        onMouseDown={stopOverlayPropagation}
-        onClick={(e) => {
-          e.stopPropagation();
-          onToggleMute?.();
-        }}
-        aria-label={muted ? "Ativar som do PC" : "Silenciar som do PC"}
-        title={muted ? "Ativar som (Mudo ativo)" : "Silenciar PC"}
+    <div className={`trackpad-surface-wrap${pcOnline ? "" : " is-disabled"}`}>
+      <div
+        className="touchpad-surface trackpad-surface"
+        aria-label="Trackpad: deslize para mover, toque para clicar, toque com dois dedos para clique direito"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+        onMouseDown={handleMouseDown}
+        onMouseMove={handleMouseMove}
+        onMouseUp={handleMouseUp}
+        onMouseLeave={handleMouseUp}
+        onClick={handleClick}
       >
-        {muted ? <VolumeX size={21} strokeWidth={1.9} /> : <Volume2 size={21} strokeWidth={1.9} />}
-      </button>
-
-      {/* Canto Inferior Esquerdo: Alternador Touchpad ↔ D-Pad (idêntico às 3 imagens de referência) */}
-      <button
-        type="button"
-        className={`lg-pad-corner-btn lg-pad-corner-btn--bottom-left${padMode === "dpad" ? " is-active" : ""}`}
-        onPointerDown={stopOverlayPropagation}
-        onTouchStart={stopOverlayPropagation}
-        onMouseDown={stopOverlayPropagation}
-        onClick={(e) => {
-          e.stopPropagation();
-          haptic.select();
-          setPadMode((prev) => (prev === "touchpad" ? "dpad" : "touchpad"));
-        }}
-        aria-label={padMode === "touchpad" ? "Alternar para setas direcionais" : "Alternar para touchpad"}
-        title={padMode === "touchpad" ? "Alternar para modo direcional (D-Pad)" : "Voltar para modo Touchpad"}
-      >
-        {padMode === "touchpad" ? <DirectionalToggleIcon size={21} /> : <MousePointer size={19} strokeWidth={1.9} />}
-      </button>
-
-      {/* Borda Direita: Barra Vertical de Rolagem Estilo LG */}
-      <LgScrollWheel disabled={!pcOnline} onScroll={onScroll} />
+        <div className="trackpad-hint" aria-hidden="true">
+          <span>Deslize para mover</span>
+          <span>Toque para clicar · dois dedos para clique direito</span>
+        </div>
+        <canvas ref={canvasRef} className="touchpad-canvas" />
+      </div>
     </div>
   );
 }

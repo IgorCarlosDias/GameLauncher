@@ -27,6 +27,7 @@ export default function LibraryPage({
   activeGamesManager,
   pcStatus,
   topPanel,
+  actionsPanel,
   onOpenAchievements,
   onOpenStats,
   onOpenSupabaseSettings,
@@ -108,41 +109,52 @@ export default function LibraryPage({
   }
 
   return (
-    <div className="library-page-container">
-      {/* 0. Painel Superior Unificado (Carrossel Estilo LG: Atalhos Rápidos / Mídia / Controle / Telemetria) */}
+    <div className="home-page">
+      {/* 1. Painel do PC (estado, telemetria, volume e ações frequentes) */}
       {topPanel}
 
-      {/* Container Inferior Arredondado da Biblioteca */}
-      <div className="library-surface">
-        {/* 1. Banner "Jogando agora" no topo */}
-        <NowPlaying
-          activeGames={activeGames}
-          onForceClose={handleConfirmForceClose}
-          onDismiss={dismiss}
+      {/* 2. Em execução: jogo aberto e tempo da sessão */}
+      {activeGames.length > 0 && (
+        <section className="home-section home-running" aria-labelledby="running-title">
+          <h2 id="running-title" className="home-section__title">
+            Em execução
+          </h2>
+          <NowPlaying activeGames={activeGames} onForceClose={handleConfirmForceClose} onDismiss={dismiss} />
+          {Boolean(currentSession) && (
+            <TelemetryCard
+              session={currentSession}
+              totalSeconds={totalSeconds}
+              gamesCount={games.length}
+              onOpen={onOpenStats}
+            />
+          )}
+        </section>
+      )}
+
+      {/* 3. Atalhos */}
+      {actionsPanel}
+
+      {/* 4. Continuar jogando */}
+      {recentGames.length > 0 && (
+        <ContinueRail
+          games={recentGames}
+          runningIds={runningIds}
+          launchingId={launchingId}
+          onLaunch={launch}
+          onOpenActions={handleOpenActions}
         />
+      )}
 
-        {/* 2. Card de Telemetria Compacto — exibido apenas quando há um jogo em execução */}
-        {Boolean(currentSession) && !search && filter === "all" && activeGenre === "all" && (
-          <TelemetryCard
-            session={currentSession}
-            totalSeconds={totalSeconds}
-            gamesCount={games.length}
-            onOpen={onOpenStats}
-          />
-        )}
+      {/* 5. Biblioteca completa */}
+      <section className="home-section library-block" aria-labelledby="library-title">
+        <div className="home-section__head">
+          <h2 id="library-title" className="home-section__title">
+            Biblioteca
+          </h2>
+          {games.length > 0 && <span className="home-section__count">{games.length} jogos</span>}
+        </div>
 
-        {/* 3. Carrossel Continuar Jogando */}
-        {recentGames.length > 0 && (
-          <ContinueRail
-            games={recentGames}
-            runningIds={runningIds}
-            launchingId={launchingId}
-            onLaunch={launch}
-            onOpenActions={handleOpenActions}
-          />
-        )}
-
-        {/* 4. Toolbar: Busca, Filtros, Gêneros, Ordenação e Grade/Lista */}
+        {/* Busca, filtros, gêneros, ordenação e grade/lista */}
         <LibraryToolbar
           search={search}
           onSearch={setSearch}
@@ -199,9 +211,9 @@ export default function LibraryPage({
             ))}
           </div>
         )}
-      </div>
+      </section>
 
-      {/* 6. Sheets e Diálogos de Ação */}
+      {/* Sheets e diálogos de ação */}
       <GameActionsSheet
         game={actionGame}
         running={actionGame ? runningIds.has(actionGame.id) : false}
