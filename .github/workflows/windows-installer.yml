@@ -60,7 +60,7 @@ jobs:
           echo "value=$v" >> $env:GITHUB_OUTPUT
 
       - name: "📤 Upload Windows Installer Artifact"
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: GameLauncher-Setup-v${{ steps.version.outputs.value }}-win64.exe
           path: |
