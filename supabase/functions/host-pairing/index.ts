@@ -31,6 +31,28 @@ function isPlausibleSecret(secret: string): boolean {
   return secret.length >= 16 && secret.length <= 256;
 }
 
+// Nome de exibição do perfil; sem ele, e-mail mascarado (ex.: "ig***@gmail.com"). Nunca o e-mail completo.
+// deno-lint-ignore no-explicit-any
+async function describeAccount(admin: any, userId: string): Promise<string> {
+  try {
+    const { data: profile } = await admin
+      .from("profiles")
+      .select("display_name")
+      .eq("user_id", userId)
+      .maybeSingle();
+    const name = String(profile?.display_name || "").trim();
+    if (name) return name.slice(0, 80);
+
+    const { data } = await admin.auth.admin.getUserById(userId);
+    const email = String(data?.user?.email || "").trim();
+    const at = email.indexOf("@");
+    if (at > 0) return `${email.slice(0, Math.min(2, at))}***${email.slice(at)}`.slice(0, 80);
+  } catch {
+    // Sem nome: o PC mostra um identificador curto
+  }
+  return "";
+}
+
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -135,10 +157,18 @@ Deno.serve(async (req) => {
       return jsonResponse({ status: "expired" });
     }
 
+    // Nome legível de quem usou o código, para o PC pedir aprovação quando for outra conta.
+    // Só o PC que gerou o código (dono do poll_token) recebe isto.
+    let claimedByName = "";
+    if (data.status === "claimed" && data.claimed_by_user_id) {
+      claimedByName = await describeAccount(admin, data.claimed_by_user_id);
+    }
+
     return jsonResponse({
       status: data.status,
       host_id: data.claimed_host_id || null,
       user_id: data.claimed_by_user_id || null,
+      claimed_by_name: claimedByName,
     });
   }
 

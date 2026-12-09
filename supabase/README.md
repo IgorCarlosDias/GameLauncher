@@ -4,6 +4,7 @@ Esta pasta contém a infraestrutura de nuvem da **Fase 1**:
 - `migrations/001_initial_playstore_schema.sql`: tabelas multi-usuário com **Row Level Security (RLS)**, RPC `claim_host_pairing_code` (código de 6 dígitos) e RPC `delete_my_account` (exclusão de conta Play Store).
 - `functions/auth-steam/index.ts`: Edge Function para **Login com Steam (OpenID 2.0)**.
 - `functions/host-pairing/index.ts`: Edge Function para o **PC Host** gerar o código de 6 dígitos, aguardar pareamento (`poll`) e enviar `heartbeat` (atualização automática de IP/MAC).
+  - Desde a v1.41.0 o `poll` também devolve `claimed_by_name` (nome do perfil ou e-mail mascarado de quem usou o código). O PC usa isso para pedir aprovação quando outra conta tenta entrar como convidado. Sem publicar a função nova, o recurso funciona igual, só que o PC mostra um identificador curto no lugar do nome.
 
 ---
 

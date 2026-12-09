@@ -66,6 +66,10 @@ namespace GameLauncher
         private readonly bool startHidden;
         private readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer();
         private readonly System.Windows.Forms.Timer updateCheckTimer = new System.Windows.Forms.Timer();
+        private readonly System.Windows.Forms.Timer pairingRequestTimer = new System.Windows.Forms.Timer();
+        private static readonly System.Net.Http.HttpClient PairingHttp = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        private bool pairingDialogOpen;
+        private bool checkingPairingRequest;
 
         private TitleBar titleBar;
         private StatusCard card;
@@ -135,6 +139,11 @@ namespace GameLauncher
             updateCheckTimer.Interval = 6 * 60 * 60 * 1000; // Verifica atualizações a cada 6 horas
             updateCheckTimer.Tick += delegate { CheckForDesktopUpdatesAsync(true); };
             updateCheckTimer.Start();
+
+            // Pedidos de acesso de outra conta precisam de aprovação aqui, mesmo com a janela de pareamento fechada
+            pairingRequestTimer.Interval = 4000;
+            pairingRequestTimer.Tick += async delegate { await CheckPendingPairingRequestAsync(); };
+            pairingRequestTimer.Start();
 
             if (!startHidden && openSettings)
                 Shown += delegate { OpenSettings(); };
@@ -224,6 +233,7 @@ namespace GameLauncher
             if (disposing)
             {
                 poll.Dispose();
+                pairingRequestTimer.Dispose();
                 sessionAgent.Dispose();
                 nativeSys.Dispose();
                 if (tray != null) tray.Dispose();
@@ -391,11 +401,45 @@ namespace GameLauncher
 
         private void OpenPairingDialog()
         {
-            using (var dialog = new PairingDialog(server))
+            if (pairingDialogOpen) return;
+            pairingDialogOpen = true;
+            try
             {
-                dialog.ShowDialog(this);
-                if (dialog.PairedChanged)
-                    Log("Status de pareamento do PC atualizado.", LogLevel.Ok);
+                using (var dialog = new PairingDialog(server))
+                {
+                    dialog.ShowDialog(this);
+                    if (dialog.PairedChanged)
+                        Log("Status de pareamento do PC atualizado.", LogLevel.Ok);
+                }
+            }
+            finally
+            {
+                pairingDialogOpen = false;
+            }
+        }
+
+        private async Task CheckPendingPairingRequestAsync()
+        {
+            if (pairingDialogOpen || checkingPairingRequest) return;
+            checkingPairingRequest = true;
+            try
+            {
+                var json = await PairingHttp.GetStringAsync("http://127.0.0.1:" + server.BackendPort + "/host/pairing/status");
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                if (!PairingDialog.TryGetPendingApproval(doc.RootElement, out _, out var account)) return;
+                if (pairingDialogOpen) return;
+
+                Log($"Pedido de acesso de {account}. Aprove ou recuse na janela de pareamento.", LogLevel.Warn);
+                ShowPanel();
+                OpenPairingDialog();
+            }
+            catch
+            {
+                // Serviço indisponível: tenta de novo no próximo ciclo
+            }
+            finally
+            {
+                checkingPairingRequest = false;
             }
         }
 
