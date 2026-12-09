@@ -1,13 +1,14 @@
-import { ChevronRight, Cloud, FolderUp, Gauge, MousePointer2, ShieldCheck } from "lucide-react";
+import { ChevronRight, Cloud, FolderUp, Gamepad2, Gauge, MousePointer2, ShieldCheck } from "lucide-react";
 import { haptic } from "../../lib/haptics";
 
 /**
  * Lista de atalhos da tela Início: linhas de comando com ícone, título e descrição curta.
  * Substitui o antigo carrossel paginado; tudo fica visível de uma vez, sem pontos de página.
  */
-export default function QuickActions({ pcOnline, onOpenControl, onOpenFiles, onOpenStats, onOpenCloud, onOpenPairing }) {
+export default function QuickActions({ pcOnline, onOpenControl, onOpenGames, onOpenFiles, onOpenStats, onOpenCloud, onOpenPairing }) {
   const items = [
     { id: "control", Icon: MousePointer2, title: "Controle do PC", desc: "Trackpad, teclado e mídia", onClick: onOpenControl },
+    { id: "games", Icon: Gamepad2, title: "Games", desc: "Biblioteca e continuar jogando", onClick: onOpenGames },
     { id: "files", Icon: FolderUp, title: "Enviar arquivos", desc: "Do celular para o PC", onClick: onOpenFiles, needsPc: true },
     { id: "stats", Icon: Gauge, title: "Tempo de jogo", desc: "Sessões e histórico", onClick: onOpenStats },
     { id: "cloud", Icon: Cloud, title: "Conta e Cloud", desc: "Perfil, saves e sincronização", onClick: onOpenCloud },

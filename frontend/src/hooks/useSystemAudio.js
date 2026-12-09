@@ -5,6 +5,8 @@ import { useWebSocket } from "./useWebSocket";
 
 const SEND_THROTTLE_MS = 45;
 const POST_COMMIT_SETTLE_MS = 350;
+// O host pode levar até ~3 s (IPC com o agente de sessão) para confirmar o mudo
+const MUTE_CONFIRM_TIMEOUT_MS = 4000;
 
 const clamp = (n) => Math.min(100, Math.max(0, Math.round(n)));
 
@@ -24,6 +26,8 @@ export function useSystemAudio({ enabled, toast }) {
   const lastCommitAtRef = useRef(0);
   const pendingRef = useRef(null);
   const timerRef = useRef(null);
+  // Confirmação pendente de um toggle de mudo enviado pelo WebSocket
+  const muteConfirmTimerRef = useRef(null);
 
   // Escuta eventos VOLUME_UPDATE em tempo real vindos do PC (teclado físico, mixer do Windows, etc.)
   useEffect(() => {
@@ -51,6 +55,12 @@ export function useSystemAudio({ enabled, toast }) {
 
       const rawVol = payload.value ?? payload.volume;
       const rawMuted = payload.is_muted ?? payload.muted;
+
+      // O PC respondeu ao toggle: cancela a verificação de segurança
+      if (payload.source === "mute") {
+        clearTimeout(muteConfirmTimerRef.current);
+        muteConfirmTimerRef.current = null;
+      }
 
       if (typeof rawVol === "number" && Number.isFinite(rawVol)) {
         setVolumeState(clamp(rawVol));
@@ -81,7 +91,24 @@ export function useSystemAudio({ enabled, toast }) {
     return undefined;
   }, [enabled, isConnected, sendMessage]);
 
-  useEffect(() => () => clearTimeout(timerRef.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(timerRef.current);
+      clearTimeout(muteConfirmTimerRef.current);
+    },
+    []
+  );
+
+  // Lê o estado real do PC (usado quando a confirmação do toggle não chega a tempo)
+  const resyncMute = useCallback(async () => {
+    try {
+      const res = await systemApi.getAudio();
+      if (typeof res?.muted === "boolean") setMuted(res.muted);
+      if (!isDraggingRef.current && typeof res?.volume === "number") setVolumeState(clamp(res.volume));
+    } catch {
+      // Sem resposta: mantém o estado atual; o próximo VOLUME_UPDATE corrige
+    }
+  }, []);
 
   const transmitVolume = useCallback(
     (value) => {
@@ -134,7 +161,15 @@ export function useSystemAudio({ enabled, toast }) {
     setMuted((prev) => !prev);
 
     const sent = sendMessage({ action: "TOGGLE_MUTE" });
-    if (sent) return;
+    if (sent) {
+      // Se a confirmação ("mute") não chegar, consulta o PC para não deixar o ícone dessincronizado
+      clearTimeout(muteConfirmTimerRef.current);
+      muteConfirmTimerRef.current = setTimeout(() => {
+        muteConfirmTimerRef.current = null;
+        resyncMute();
+      }, MUTE_CONFIRM_TIMEOUT_MS);
+      return;
+    }
 
     try {
       const res = await systemApi.toggleMute();
@@ -144,7 +179,7 @@ export function useSystemAudio({ enabled, toast }) {
       setMuted((prev) => !prev);
       toast.show("Falha ao alternar o mudo", "error");
     }
-  }, [sendMessage, toast]);
+  }, [sendMessage, toast, resyncMute]);
 
   const switchDevice = useCallback(
     async (device) => {
