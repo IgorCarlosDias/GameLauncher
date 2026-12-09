@@ -16,10 +16,31 @@ namespace GameLauncher
         {
             Native.EnableDpiAwareness();
 
+            // Modos sem interface usados pelo instalador (processo já elevado)
+            if (HasFlag(args, "--register-autostart"))
+            {
+                Environment.Exit(AutoStartManager.Set(true) ? 0 : 1);
+                return;
+            }
+            if (HasFlag(args, "--unregister-autostart"))
+            {
+                Environment.Exit(AutoStartManager.Set(false) ? 0 : 1);
+                return;
+            }
+            if (HasFlag(args, "--migrate-autostart"))
+            {
+                AutoStartManager.EnsureHealthy();
+                Environment.Exit(0);
+                return;
+            }
+
             bool created;
             using (new System.Threading.Mutex(true, "GameLauncher.Manager.SingleInstance", out created))
             {
                 if (!created) return;
+
+                // Migra chaves Run legadas e corrige tarefas antigas/apontando para outro caminho
+                System.Threading.Tasks.Task.Run(AutoStartManager.EnsureHealthy);
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);

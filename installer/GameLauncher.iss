@@ -97,15 +97,18 @@ Filename: "cmd.exe"; Parameters: "/c sc.exe stop {#MyAppServiceName} >nul 2>&1 &
 ; 2. Configura Firewall do Windows estritamente no perfil Privado (TCP 3060 API/WS, UDP 3061 Discovery) e remove regra web legada (8060)
 Filename: "cmd.exe"; Parameters: "/c netsh advfirewall firewall delete rule name=""GameLauncher API"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Web"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Discovery"" >nul 2>&1 & netsh advfirewall firewall add rule name=""GameLauncher API"" dir=in action=allow protocol=TCP localport=3060 profile=private & netsh advfirewall firewall add rule name=""GameLauncher Discovery"" dir=in action=allow protocol=UDP localport=3061 profile=private"; Flags: runhidden waituntilterminated; Tasks: firewall; StatusMsg: "Configurando Firewall do Windows (Rede Privada)..."
 
-; 2b. Registra Tarefa Agendada oficial do Windows (/RL HIGHEST ONLOGON) para iniciar GameLauncher.exe elevado na sessao do usuario sem bloqueio do HKLM\Run
-Filename: "cmd.exe"; Parameters: "/c reg delete ""HKLM\Software\Microsoft\Windows\CurrentVersion\Run"" /v GameLauncherTray /f >nul 2>&1 & reg delete ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v GameLauncherTray /f >nul 2>&1 & schtasks /Create /TN ""GameLauncher Tray Agent"" /TR """"""{app}\{#MyAppExeName}"""" --hidden"" /SC ONLOGON /RL HIGHEST /F"; Flags: runhidden waituntilterminated; Tasks: autostart; StatusMsg: "Configurando inicialização elevada do agente de sessão..."
+; 2b. Auto-start do agente elevado via Tarefa Agendada (XML com RunLevel=Highest, sem limite de 72 h e sem regra de bateria).
+;     O proprio GameLauncher.exe registra a tarefa e remove as chaves Run legadas (que o Windows ignora para apps elevados).
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--register-autostart"; Flags: runhidden waituntilterminated; Tasks: autostart; StatusMsg: "Configurando inicialização automática do agente..."
+; Sem a opcao marcada: apenas migra instalacoes antigas que usavam as chaves Run (intencao de auto-start ja registrada)
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--migrate-autostart"; Flags: runhidden waituntilterminated; Tasks: not autostart
 
 ; 3. Inicia o Agente Interativo / Bandeja do Sistema na sessao do usuario (inclusive apos upgrade silencioso)
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--hidden"; Flags: nowait postinstall shellexec skipifnotsilent
 Filename: "{app}\{#MyAppExeName}"; Description: "Abrir {#MyAppName} agora"; Flags: nowait postinstall skipifsilent shellexec
 
 [UninstallRun]
-Filename: "cmd.exe"; Parameters: "/c taskkill /F /IM {#MyAppExeName} >nul 2>&1 & schtasks /Delete /TN ""GameLauncher Tray Agent"" /F >nul 2>&1 & sc.exe stop {#MyAppServiceName} >nul 2>&1 & ping -n 2 127.0.0.1 >nul & sc.exe delete {#MyAppServiceName} >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher API"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Web"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Discovery"" >nul 2>&1"; Flags: runhidden waituntilterminated; RunOnceId: "UninstallGameLauncherService"
+Filename: "cmd.exe"; Parameters: "/c taskkill /F /IM {#MyAppExeName} >nul 2>&1 & schtasks /Delete /TN ""GameLauncher Tray Agent"" /F >nul 2>&1 & reg delete ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v GameLauncherTray /f >nul 2>&1 & reg delete ""HKLM\Software\Microsoft\Windows\CurrentVersion\Run"" /v GameLauncherTray /f >nul 2>&1 & sc.exe stop {#MyAppServiceName} >nul 2>&1 & ping -n 2 127.0.0.1 >nul & sc.exe delete {#MyAppServiceName} >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher API"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Web"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Discovery"" >nul 2>&1"; Flags: runhidden waituntilterminated; RunOnceId: "UninstallGameLauncherService"
 
 [Code]
 var
