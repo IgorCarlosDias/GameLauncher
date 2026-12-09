@@ -175,7 +175,7 @@ jobs:
           "sha=dist-release/GameLauncher-Setup-v$v-win64.exe.sha256" >> $env:GITHUB_OUTPUT
 
       - name: 📥 Download Android APK Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: android-release-apk
           path: dist-apk
