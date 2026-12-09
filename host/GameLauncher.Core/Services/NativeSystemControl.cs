@@ -420,6 +420,33 @@ public sealed class NativeSystemControl : IDisposable
         return new VolumeState(50, false);
     }
 
+    /// <summary>
+    /// Define o mudo para um estado explícito. Idempotente: repetir a chamada
+    /// (ex.: fallback após timeout do IPC) não desfaz a ação, ao contrário do toggle.
+    /// </summary>
+    public VolumeState SetMute(bool muted)
+    {
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                var vol = GetAudioEndpointVolume();
+                var ctx = SelfEventContext;
+                vol.SetMute(muted, ref ctx);
+                vol.GetMasterVolumeLevelScalar(out float level);
+                return new VolumeState(Math.Clamp((int)Math.Round(level * 100f), 0, 100), muted);
+            }
+            catch
+            {
+                InvalidateAudioCache();
+            }
+        }
+        // Fallback via tecla de hardware só quando o estado atual difere do desejado
+        var cur = GetVolume();
+        if (cur.Muted != muted) PressKey(0xAD, true);
+        return GetVolume();
+    }
+
     public VolumeState ToggleMute()
     {
         for (int attempt = 0; attempt < 2; attempt++)

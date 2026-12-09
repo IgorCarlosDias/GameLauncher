@@ -40,8 +40,10 @@ export function useSystemAudio({ enabled, toast }) {
       }
 
       // Ignora pacotes residuais em trânsito logo após o término do gesto (change)
+      // ("mute" é a confirmação do PC após alternar o mudo e sempre deve ser aplicada)
       if (
         payload.source !== "system" &&
+        payload.source !== "mute" &&
         Date.now() - lastCommitAtRef.current < POST_COMMIT_SETTLE_MS
       ) {
         return;

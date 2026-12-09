@@ -377,7 +377,8 @@ public sealed class WsConnectionManager
                     var st = await _sys.ToggleMuteAsync();
                     _volume = st.Volume;
                     _muted = st.Muted;
-                    await BroadcastVolumeAsync("client", client.Id);
+                    // Inclui quem pediu: o app confirma o estado real em vez de ficar só no otimista
+                    await BroadcastVolumeAsync("mute");
                     break;
                 }
 

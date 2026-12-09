@@ -180,6 +180,10 @@ public sealed class SessionAgentPipeServer : IDisposable
                     return new SessionIpcResponse { Ok = true, JsonPayload = JsonSerializer.Serialize(_sys.AdjustVolumeRelative(req.X)) };
                 case "audio_mute":
                     return new SessionIpcResponse { Ok = true, JsonPayload = JsonSerializer.Serialize(_sys.ToggleMute()) };
+                case "audio_get_vol":
+                    return new SessionIpcResponse { Ok = true, JsonPayload = JsonSerializer.Serialize(_sys.GetVolume()) };
+                case "audio_set_mute":
+                    return new SessionIpcResponse { Ok = true, JsonPayload = JsonSerializer.Serialize(_sys.SetMute(req.X != 0)) };
                 case "audio_set_device":
                     return new SessionIpcResponse { Ok = _sys.SetDefaultAudioDevice(req.Arg1 ?? "") };
                 case "display_get":
@@ -425,13 +429,28 @@ public sealed class SystemCommandDispatcher : IDisposable
         return Local.AdjustVolumeRelative(delta);
     }
 
+    /// <summary>
+    /// Alterna o mudo lendo o estado atual e enviando um "set" explícito.
+    /// Antes o toggle era repassado ao agente e, se a resposta passasse do timeout,
+    /// o fallback local alternava de novo — anulando o mudo (o botão "não respondia").
+    /// </summary>
     public async Task<VolumeState> ToggleMuteAsync()
     {
         if (_isSessionZero)
         {
-            var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "audio_mute" }, 800);
+            VolumeState? current = null;
+            var g = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "audio_get_vol" }, 1500);
+            if (g is { Ok: true, JsonPayload: not null })
+                current = JsonSerializer.Deserialize<VolumeState>(g.JsonPayload);
+            current ??= Local.GetVolume();
+
+            bool target = !current.Muted;
+            var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "audio_set_mute", X = target ? 1 : 0 }, 1500);
             if (r is { Ok: true, JsonPayload: not null })
-                return JsonSerializer.Deserialize<VolumeState>(r.JsonPayload) ?? new VolumeState(50, false);
+                return JsonSerializer.Deserialize<VolumeState>(r.JsonPayload) ?? new VolumeState(current.Volume, target);
+
+            // Seguro repetir: SetMute é idempotente
+            return Local.SetMute(target);
         }
         return Local.ToggleMute();
     }
