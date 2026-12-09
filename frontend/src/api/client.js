@@ -1,7 +1,7 @@
 import axios from "axios";
 import { registerPlugin } from "@capacitor/core";
 
-const NativeSecureStorage = registerPlugin("SecureStorage");
+export const NativeSecureStorage = registerPlugin("SecureStorage");
 
 /**
  * Cliente HTTP único do app, gerenciador de Token Bearer (`gamelauncher_auth_token`)

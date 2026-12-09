@@ -65,11 +65,36 @@ jobs:
           npm run lint
           npm run cap:sync
 
+      # Mesma keystore do android-apk.yml: sem ela o Gradle cairia na chave de debug (diferente a cada
+      # runner) e o APK publicado não conseguiria atualizar sobre a versão anterior.
+      - name: 🔐 Decode Release Signing Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Secret ANDROID_KEYSTORE_BASE64 ausente: o APK da release sairia assinado com a chave de debug."
+            exit 1
+          fi
+          KS_FILE="$RUNNER_TEMP/gamelauncher-release.keystore"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KS_FILE"
+          echo "ANDROID_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+
       - name: 🤖 Compile Signed Release APK
         working-directory: frontend/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x ./gradlew
           ./gradlew assembleSideloadRelease --no-daemon
+          # Garante que o APK não saiu com a chave de debug
+          APK=app/build/outputs/apk/sideload/release/app-sideload-release.apk
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          if "$APKSIGNER" verify --print-certs "$APK" | grep -q "CN=Android Debug"; then
+            echo "::error::APK assinado com a chave de debug."
+            exit 1
+          fi
 
       - name: 📦 Stage APK & Checksum
         run: |

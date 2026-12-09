@@ -1,7 +1,9 @@
 import {
   DEFAULT_API_PORT,
+  NativeSecureStorage,
   clearServerConfig,
   getServerConfig,
+  isNativeApp,
   setApiToken,
   setServerConfig,
 } from "../api/client";
@@ -9,6 +11,77 @@ import { normalizeMac, setWolConfig, syncLearnedWolConfig } from "./wol";
 
 export const LINKED_HOSTS_STORAGE_KEY = "gamelauncher_linked_hosts_v1";
 export const ACTIVE_HOST_STORAGE_KEY = "gamelauncher_active_host_v1";
+const HOST_TOKENS_STORAGE_KEY = "gamelauncher_host_tokens_v1";
+
+/*
+ * Tokens de dispositivo por PC ({ [profileKey]: { [hostId]: token } }).
+ * Nunca vão para localStorage/IndexedDB junto com a lista de PCs:
+ * - Android (Capacitor): Android Keystore via SecureStoragePlugin
+ * - Web: sessionStorage (mesma política do token ativo em api/client.js)
+ */
+let hostTokens = {};
+
+function persistHostTokens() {
+  if (typeof window === "undefined") return;
+  const payload = JSON.stringify(hostTokens);
+  try {
+    if (isNativeApp()) {
+      NativeSecureStorage.set({ key: HOST_TOKENS_STORAGE_KEY, value: payload }).catch(() => {});
+    } else {
+      window.sessionStorage.setItem(HOST_TOKENS_STORAGE_KEY, payload);
+    }
+  } catch {
+    // Silencioso
+  }
+}
+
+function parseTokenMap(raw) {
+  try {
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function getHostToken(profileKey, hostId) {
+  if (!hostId) return "";
+  return String(hostTokens?.[profileKey]?.[hostId] || "").trim();
+}
+
+function setHostToken(profileKey, hostId, token) {
+  const clean = String(token || "").trim();
+  if (!hostId) return false;
+  const current = getHostToken(profileKey, hostId);
+  if (clean === current) return false;
+  if (!hostTokens[profileKey]) hostTokens[profileKey] = {};
+  if (clean) {
+    hostTokens[profileKey][hostId] = clean;
+  } else {
+    delete hostTokens[profileKey][hostId];
+  }
+  return true;
+}
+
+/** Remove tokens de uma lista antes de gravar em localStorage/IndexedDB, movendo-os para o cofre. */
+function extractTokens(profileKey, hosts) {
+  let changed = false;
+  const stripped = (Array.isArray(hosts) ? hosts : []).map((h) => {
+    if (!h || typeof h !== "object") return h;
+    const { deviceToken, device_token: legacyToken, ...rest } = h;
+    const token = String(deviceToken || legacyToken || "").trim();
+    if (token && rest.id) {
+      changed = setHostToken(profileKey, rest.id, token) || changed;
+    }
+    return rest;
+  });
+  return { stripped, changed };
+}
+
+function withToken(profileKey, host) {
+  const token = getHostToken(profileKey, host?.id);
+  return token ? { ...host, deviceToken: token } : host;
+}
 
 const IDB_NAME = "gamelauncher-profile-hosts-v1";
 const IDB_STORE = "profiles";
@@ -58,12 +131,14 @@ async function readIdbProfile(profileKey) {
 
 async function writeIdbProfile(profileKey, hosts) {
   try {
+    const { stripped, changed } = extractTokens(profileKey, hosts);
+    if (changed) persistHostTokens();
     const db = await openHostsIdb();
     if (!db) return;
     await new Promise((resolve) => {
       const tx = db.transaction(IDB_STORE, "readwrite");
       const store = tx.objectStore(IDB_STORE);
-      store.put(hosts, profileKey);
+      store.put(stripped, profileKey);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
@@ -92,7 +167,15 @@ function readAllProfilesMap() {
 function writeAllProfilesMap(map) {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(LINKED_HOSTS_STORAGE_KEY, JSON.stringify(map));
+    let tokensChanged = false;
+    const safeMap = {};
+    for (const [profileKey, hosts] of Object.entries(map || {})) {
+      const { stripped, changed } = extractTokens(profileKey, hosts);
+      safeMap[profileKey] = stripped;
+      tokensChanged = tokensChanged || changed;
+    }
+    if (tokensChanged) persistHostTokens();
+    window.localStorage.setItem(LINKED_HOSTS_STORAGE_KEY, JSON.stringify(safeMap));
   } catch {
     // Ignora quota/storage restrito
   }
@@ -231,7 +314,7 @@ function saveProfileHosts(profileKey, hosts) {
 export function getLinkedHosts(profileKey = "local") {
   const map = readAllProfilesMap();
   const list = Array.isArray(map[profileKey]) ? map[profileKey] : [];
-  return sortLinkedHosts(list.map((h) => normalizeLinkedHost(h)));
+  return sortLinkedHosts(list.map((h) => normalizeLinkedHost(withToken(profileKey, h))));
 }
 
 /**
@@ -239,6 +322,7 @@ export function getLinkedHosts(profileKey = "local") {
  * sem nunca apagar máquinas já cadastradas localmente.
  */
 export async function hydrateLinkedHosts(profileKey = "local") {
+  await waitForLinkedHostTokens();
   const localHosts = getLinkedHosts(profileKey);
   const idbHosts = await readIdbProfile(profileKey);
   if (!idbHosts || idbHosts.length === 0) {
@@ -382,6 +466,7 @@ export function updateLinkedHostStatus(profileKey = "local", matcher, patch = {}
 export function removeLinkedHost(profileKey = "local", hostId) {
   if (!hostId) return getLinkedHosts(profileKey);
   const existing = getLinkedHosts(profileKey).filter((h) => h.id !== hostId);
+  if (setHostToken(profileKey, hostId, "")) persistHostTokens();
   if (getActiveLinkedHostId(profileKey) === hostId) {
     setActiveLinkedHostId(profileKey, "");
   }
@@ -484,4 +569,49 @@ export function clearActiveHostRuntimeState() {
   clearServerConfig();
   setApiToken("", { remember: false });
   setWolConfig({ mac: "" });
+}
+
+/*
+ * Inicialização do cofre de tokens:
+ * 1) migra tokens legados gravados em texto puro no localStorage (versões <= 1.37.6);
+ * 2) no Android, mescla com o que já está no Keystore; na Web, com o sessionStorage.
+ */
+const linkedHostTokensReady = (async () => {
+  if (typeof window === "undefined") return;
+  let migrated = false;
+  try {
+    const raw = window.localStorage.getItem(LINKED_HOSTS_STORAGE_KEY);
+    if (raw && /"device_?[tT]oken"\s*:\s*"[^"]+"/.test(raw)) {
+      writeAllProfilesMap(readAllProfilesMap());
+      migrated = true;
+    }
+  } catch {
+    // Silencioso
+  }
+
+  let stored = {};
+  try {
+    if (isNativeApp()) {
+      const res = await NativeSecureStorage.get({ key: HOST_TOKENS_STORAGE_KEY });
+      stored = parseTokenMap(res?.value);
+    } else {
+      stored = parseTokenMap(window.sessionStorage.getItem(HOST_TOKENS_STORAGE_KEY));
+    }
+  } catch {
+    stored = {};
+  }
+
+  // Tokens em memória (migrados ou recebidos agora) têm prioridade sobre os armazenados
+  for (const [profileKey, byHost] of Object.entries(stored)) {
+    if (!byHost || typeof byHost !== "object") continue;
+    for (const [hostId, token] of Object.entries(byHost)) {
+      if (!getHostToken(profileKey, hostId)) setHostToken(profileKey, hostId, token);
+    }
+  }
+  if (migrated) persistHostTokens();
+})();
+
+/** Resolve quando os tokens por PC foram carregados do Keystore/sessionStorage. */
+export function waitForLinkedHostTokens() {
+  return linkedHostTokensReady;
 }

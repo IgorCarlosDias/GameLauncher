@@ -33,6 +33,7 @@ import {
   resolveHostTargetIp,
   selectLinkedHost,
   syncCloudLinkedHosts,
+  waitForLinkedHostTokens,
 } from "../../lib/linkedHosts";
 
 /**
@@ -119,6 +120,8 @@ export default function AuthModal({ open, reason = "", canDismiss = false, onClo
     setLoadingCloud(true);
     try {
       const currentSession = await getCloudSession();
+      // Garante que os tokens por PC já saíram do Keystore antes de decidir reconectar
+      await waitForLinkedHostTokens();
       setSession(currentSession);
       const profileKey = getProfileKey(currentSession);
       if (currentSession) {

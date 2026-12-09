@@ -19,6 +19,18 @@ function generateRandomHex(byteLen = 24): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// O segredo do host nunca é guardado em texto puro: o banco só conhece o SHA-256 (hex)
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isPlausibleSecret(secret: string): boolean {
+  return secret.length >= 16 && secret.length <= 256;
+}
+
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -55,6 +67,10 @@ Deno.serve(async (req) => {
     if (!hostname || !hostSecret) {
       return jsonResponse({ error: "hostname e host_secret são obrigatórios" }, 400);
     }
+    if (!isPlausibleSecret(hostSecret)) {
+      return jsonResponse({ error: "host_secret inválido" }, 400);
+    }
+    const hostSecretHash = await sha256Hex(hostSecret);
 
     // Limpa códigos expirados antigos
     await admin
@@ -76,8 +92,7 @@ Deno.serve(async (req) => {
         port: Number(payload.port) || 3060,
         mac_address: String(payload.mac_address || ""),
         broadcast_ip: String(payload.broadcast_ip || ""),
-        local_secret: hostSecret,
-        host_secret: hostSecret,
+        host_secret_hash: hostSecretHash,
         pairing_device_token: pairingDeviceToken || null,
         os_version: String(payload.os_version || "Windows"),
         app_version: String(payload.app_version || ""),
@@ -134,6 +149,10 @@ Deno.serve(async (req) => {
     if (!hostId || !hostSecret) {
       return jsonResponse({ error: "host_id e host_secret são obrigatórios" }, 400);
     }
+    if (!UUID_RE.test(hostId) || !isPlausibleSecret(hostSecret)) {
+      return jsonResponse({ error: "Host não encontrado ou segredo inválido" }, 401);
+    }
+    const hostSecretHash = await sha256Hex(hostSecret);
 
     const { data, error } = await admin
       .from("hosts")
@@ -148,7 +167,7 @@ Deno.serve(async (req) => {
         updated_at: new Date().toISOString(),
       })
       .eq("id", hostId)
-      .or(`host_secret.eq.${hostSecret},local_secret.eq.${hostSecret}`)
+      .eq("host_secret_hash", hostSecretHash)
       .select("id, hostname, last_seen_at")
       .maybeSingle();
 

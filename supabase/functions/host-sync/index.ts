@@ -7,6 +7,14 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+// O banco só guarda o SHA-256 (hex) do segredo do host; comparação sempre via .eq(), nunca filtro montado por texto
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -36,6 +44,10 @@ Deno.serve(async (req) => {
   if (!hostId || !hostSecret) {
     return jsonResponse({ error: "host_id e host_secret são obrigatórios" }, 401);
   }
+  if (!UUID_RE.test(hostId) || hostSecret.length < 16 || hostSecret.length > 256) {
+    return jsonResponse({ error: "Host não autorizado ou segredo inválido" }, 401);
+  }
+  const hostSecretHash = await sha256Hex(hostSecret);
 
   const admin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
@@ -46,7 +58,7 @@ Deno.serve(async (req) => {
     .from("hosts")
     .select("id, user_id, hostname")
     .eq("id", hostId)
-    .or(`host_secret.eq.${hostSecret},local_secret.eq.${hostSecret}`)
+    .eq("host_secret_hash", hostSecretHash)
     .maybeSingle();
 
   if (hostErr || !hostRow?.user_id) {
