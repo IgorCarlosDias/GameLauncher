@@ -35,7 +35,9 @@ begin
 
   if coalesce((v_result->>'success')::boolean, false) then
     -- Sem caracteres de controle, espaços normalizados, até 60 caracteres
-    v_name := left(btrim(regexp_replace(regexp_replace(coalesce(p_device_name, ''), '[[:cntrl:]<>]', '', 'g'), '\s+', ' ', 'g')), 60);
+    v_name := left(btrim(regexp_replace(
+      regexp_replace(regexp_replace(coalesce(p_device_name, ''), '[<>]', '', 'g'), '[[:cntrl:]]', ' ', 'g'),
+      '\s+', ' ', 'g')), 60);
     v_install := case
       when coalesce(p_device_install_id, '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
         then lower(p_device_install_id)
