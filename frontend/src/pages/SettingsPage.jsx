@@ -22,8 +22,8 @@ import {
 } from "../lib/supabaseCloud";
 import { syncLearnedWolConfig } from "../lib/wol";
 import {
+  getTouchpadSensitivity,
   normalizeTouchpadSensitivity,
-  TOUCHPAD_SENSITIVITY_DEFAULT,
 } from "../lib/touchpadSensitivity";
 import "../styles/settings-panel.css";
 import AccountSection from "./settings/AccountSection";
@@ -107,7 +107,7 @@ export default function SettingsPage({
     monitorIntervalSec: 8,
     shutdownTimerSec: 30,
     defaultCloseMode: "force",
-    touchpadSensitivity: TOUCHPAD_SENSITIVITY_DEFAULT,
+    touchpadSensitivity: getTouchpadSensitivity(),
     autoBackupSaves: true,
     maxSaveBackupsPerGame: 5,
     uploadFolder: "",
@@ -186,7 +186,7 @@ export default function SettingsPage({
           monitorIntervalSec: Number(auto.monitorIntervalSec) || 8,
           shutdownTimerSec: Number(auto.shutdownTimerSec) || 30,
           defaultCloseMode: auto.defaultCloseMode || "force",
-          touchpadSensitivity: normalizeTouchpadSensitivity(auto.touchpadSensitivity),
+          touchpadSensitivity: getTouchpadSensitivity(),
           autoBackupSaves:
             auto.autoBackupSaves !== undefined ? Boolean(auto.autoBackupSaves) : true,
           maxSaveBackupsPerGame: Number(auto.maxSaveBackupsPerGame) || 2,

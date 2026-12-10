@@ -51,7 +51,6 @@ export default function RemotePage({
   onCloseGameSoft,
   onOpenPower,
   pcOnline,
-  sensitivity,
   onTouchpadModeChange,
 }) {
   const toast = useToast();
@@ -293,7 +292,7 @@ export default function RemotePage({
               <ArrowKeypad pcOnline={pcOnline} onSendKey={handleSendKey} />
             </div>
           ) : (
-            <TouchpadCanvas sensitivity={sensitivity} angleSnapEnabled={angleSnapEnabled} pcOnline={pcOnline}>
+            <TouchpadCanvas angleSnapEnabled={angleSnapEnabled} pcOnline={pcOnline}>
               <PageRail disabled={!pcOnline} onScroll={handleMouseScroll} />
             </TouchpadCanvas>
           )}

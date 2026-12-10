@@ -7,7 +7,11 @@ import {
   createAngleSnapState,
   resetAngleSnapState,
 } from "../../lib/touchpadMotion";
-import { TOUCHPAD_SENSITIVITY_DEFAULT, touchpadMultiplier } from "../../lib/touchpadSensitivity";
+import {
+  accumulateTouchpadDelta,
+  getTouchpadSensitivity,
+  touchpadGain,
+} from "../../lib/touchpadSensitivity";
 
 /**
  * Superfície do trackpad do SyncRemote PC (somente a área de movimento; botões, rolagem e
@@ -17,17 +21,10 @@ import { TOUCHPAD_SENSITIVITY_DEFAULT, touchpadMultiplier } from "../../lib/touc
  * - Rastro e guias desenhados em Areia e Terracota
  */
 export default function TouchpadCanvas({
-  sensitivity = TOUCHPAD_SENSITIVITY_DEFAULT,
   angleSnapEnabled = true,
   pcOnline = true,
   children,
 }) {
-  // Ref atualizada a cada mudança: o gesto em andamento passa a usar a nova sensibilidade na hora
-  const sensitivityRef = useRef(touchpadMultiplier(sensitivity));
-  useEffect(() => {
-    sensitivityRef.current = touchpadMultiplier(sensitivity);
-  }, [sensitivity]);
-
   const angleSnapEnabledRef = useRef(angleSnapEnabled);
   useEffect(() => {
     angleSnapEnabledRef.current = angleSnapEnabled;
@@ -53,8 +50,7 @@ export default function TouchpadCanvas({
     moved: false,
     twoFingerTap: false,
     twoFingerStartTime: 0,
-    accumX: 0,
-    accumY: 0,
+    accum: { x: 0, y: 0 }, // resto fracionário (px do PC) entre eventos consecutivos
     sending: false,
     moveRafId: null,
     isTouching: false,
@@ -99,8 +95,8 @@ export default function TouchpadCanvas({
     const state = touchStateRef.current;
     state.moveRafId = null;
 
-    const sendX = Math.trunc(state.accumX);
-    const sendY = Math.trunc(state.accumY);
+    const sendX = Math.trunc(state.accum.x);
+    const sendY = Math.trunc(state.accum.y);
     if (sendX === 0 && sendY === 0) return;
 
     const sentViaWs = wsClient.send({
@@ -110,14 +106,14 @@ export default function TouchpadCanvas({
     });
 
     if (sentViaWs) {
-      state.accumX -= sendX;
-      state.accumY -= sendY;
+      state.accum.x -= sendX;
+      state.accum.y -= sendY;
       return;
     }
 
     if (state.sending) return;
-    state.accumX -= sendX;
-    state.accumY -= sendY;
+    state.accum.x -= sendX;
+    state.accum.y -= sendY;
     state.sending = true;
 
     systemApi
@@ -125,7 +121,7 @@ export default function TouchpadCanvas({
       .catch(() => {})
       .finally(() => {
         state.sending = false;
-        if (Math.abs(state.accumX) >= 1 || Math.abs(state.accumY) >= 1) {
+        if (Math.abs(state.accum.x) >= 1 || Math.abs(state.accum.y) >= 1) {
           scheduleMoveFlush();
         }
       });
@@ -303,15 +299,10 @@ export default function TouchpadCanvas({
     state.snapLockedAxis = snapped.lockedAxis;
     state.snapLockStrength = snapped.lockStrength;
 
-    const baseSens = sensitivityRef.current;
-    const stepSpeed = Math.hypot(snapped.dx, snapped.dy);
-    const ballisticFactor = 1 + Math.min(1.25, stepSpeed * 0.028);
-    const effectiveSens = baseSens * ballisticFactor;
-
-    state.accumX += snapped.dx * effectiveSens;
-    state.accumY += snapped.dy * effectiveSens;
-
-    if (Math.abs(state.accumX) >= 1 || Math.abs(state.accumY) >= 1) {
+    // Ganho direto do slider, lido do store a cada evento (nunca um valor preso em closure)
+    const gain = touchpadGain(getTouchpadSensitivity());
+    const { sendX, sendY } = accumulateTouchpadDelta(state.accum, snapped.dx, snapped.dy, gain);
+    if (sendX !== 0 || sendY !== 0) {
       scheduleMoveFlush();
     }
   }
@@ -331,8 +322,8 @@ export default function TouchpadCanvas({
       state.moved = false;
       state.twoFingerTap = false;
       state.isTouching = true;
-      state.accumX = 0;
-      state.accumY = 0;
+      state.accum.x = 0;
+      state.accum.y = 0;
       state.snapLockedAxis = null;
       state.snapLockStrength = 0;
       resetAngleSnapState(state.angleSnap, performance.now());
@@ -401,8 +392,8 @@ export default function TouchpadCanvas({
     state.startX = e.clientX;
     state.startY = e.clientY;
     state.moved = false;
-    state.accumX = 0;
-    state.accumY = 0;
+    state.accum.x = 0;
+    state.accum.y = 0;
     state.snapLockedAxis = null;
     state.snapLockStrength = 0;
     resetAngleSnapState(state.angleSnap, performance.now());
