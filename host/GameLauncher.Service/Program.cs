@@ -20,6 +20,10 @@ builder.Host.UseWindowsService(o => o.ServiceName = "GameLauncherService");
 var hostPaths = new HostPaths();
 var hostConfig = new HostConfigService(hostPaths);
 
+// Dados do host (identidade, config, banco, instaladores) só para SYSTEM e Administradores.
+// Corrige também instalações antigas que davam "Usuários: Modificar" à pasta.
+_ = Task.Run(() => DataDirectoryAcl.Harden(hostPaths.DataDir, msg => Console.Error.WriteLine(msg)));
+
 // Bind seletivo no Kestrel (127.0.0.1 + LAN + Tailscale — nunca 0.0.0.0)
 if (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") != "1")
 {
@@ -40,6 +44,7 @@ builder.Services.AddSingleton(hostPaths);
 builder.Services.AddSingleton(hostConfig);
 builder.Services.AddSingleton(new DatabaseService(hostPaths.DatabasePath));
 builder.Services.AddSingleton<AuthFailureTracker>();
+builder.Services.AddSingleton(new LocalAdminCredential(LocalAdminKey.LoadOrCreate(hostPaths.DataDir)));
 builder.Services.AddSingleton<NativeSystemControl>();
 builder.Services.AddSingleton<SystemCommandDispatcher>();
 builder.Services.AddSingleton<DiscoveryService>();
@@ -649,6 +654,15 @@ app.MapPut("/settings", async (HttpContext ctx, HostConfigService cfg) =>
     // Impede a cadeia upload -> biblioteca -> /play: a pasta de recebimento nunca pode coincidir
     // (nem estar dentro/conter) a pasta de jogos escaneada pelo launcher.
     var requestedGameFolder = GetString(body, "gameFolder");
+    if (requestedGameFolder is not null)
+    {
+        // O launcher executa o que acha nesta pasta: só o dono (ou o próprio PC) muda, e nunca para pastas do sistema
+        bool isOwner = isLoopback || Equals(ctx.Items[SecurityMiddleware.DeviceRoleItemKey], PairedDeviceRoles.Owner);
+        if (!isOwner)
+            return Results.Json(new { success = false, code = "OWNER_ONLY", message = "Somente o dono do PC pode alterar a pasta de jogos." }, statusCode: StatusCodes.Status403Forbidden);
+        if (!string.IsNullOrWhiteSpace(requestedGameFolder) && FileTransferService.IsForbiddenGameFolder(requestedGameFolder))
+            return Results.BadRequest(new { success = false, code = "GAME_FOLDER_NOT_ALLOWED", message = "Essa pasta não pode ser usada como pasta de jogos (pasta do sistema, raiz de unidade ou rede)." });
+    }
     var effectiveGameFolder = requestedGameFolder ?? cfg.GameFolder;
     var effectiveUploadFolder = FileTransferService.ResolveUploadFolder(hasUploadFolder ? validatedUploadFolder : cfg.UploadFolder);
     if (!string.IsNullOrWhiteSpace(effectiveGameFolder) &&

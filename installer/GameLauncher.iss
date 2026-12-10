@@ -59,10 +59,12 @@ Name: "firewall"; Description: "Configurar regras de Firewall do Windows (apenas
 
 [Dirs]
 ; Todos os dados persistentes, SQLite WAL, host-config.json e segredos DPAPI ficam em %ProgramData%\GameLauncher
-Name: "{commonappdata}\{#MyAppName}"; Permissions: users-modify
-Name: "{commonappdata}\{#MyAppName}\covers"; Permissions: users-modify
-Name: "{commonappdata}\{#MyAppName}\logs"; Permissions: users-modify
-Name: "{commonappdata}\{#MyAppName}\updates"; Permissions: users-modify
+; Sem permissao para Usuarios: a pasta guarda a identidade do host, a config lida pelo agente elevado e o banco.
+; As permissoes finais (somente SYSTEM e Administradores) sao aplicadas em HardenDataDirAcl ([Code]).
+Name: "{commonappdata}\{#MyAppName}"
+Name: "{commonappdata}\{#MyAppName}\covers"
+Name: "{commonappdata}\{#MyAppName}\logs"
+Name: "{commonappdata}\{#MyAppName}\updates"
 
 [InstallDelete]
 ; Remove com seguranca resquicios da estrutura legada (pasta backend\, frontend\, runtime\, data\ e arquivos .env/ps1)
@@ -238,6 +240,22 @@ begin
   SaveStringToFile(ConfigPath, Json, False);
 end;
 
+// %ProgramData%\GameLauncher somente para SYSTEM (S-1-5-18) e Administradores (S-1-5-32-544).
+// SIDs em vez de nomes para funcionar em qualquer idioma do Windows. O /reset faz arquivos de versoes
+// antigas (com "Usuarios: Modificar" explicito) herdarem apenas essas regras.
+procedure HardenDataDirAcl;
+var
+  Dir, Icacls: String;
+  ResultCode: Integer;
+begin
+  Dir := ExpandConstant('{commonappdata}\{#MyAppName}');
+  Icacls := ExpandConstant('{sys}\icacls.exe');
+  if not Exec(Icacls, '"' + Dir + '" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /C /Q', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+    Log('icacls (raiz) falhou: ' + IntToStr(ResultCode));
+  if not Exec(Icacls, '"' + Dir + '\*" /reset /T /C /Q', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+    Log('icacls (reset) falhou: ' + IntToStr(ResultCode));
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ProgDataDir: String;
@@ -247,6 +265,7 @@ begin
     ProgDataDir := ExpandConstant('{commonappdata}\{#MyAppName}');
     ForceDirectories(ProgDataDir);
     WriteInitialConfigIfMissing(ProgDataDir + '\host-config.json', HostConfigPage.Values[0]);
+    HardenDataDirAcl;
   end
   else if CurStep = ssDone then
     SetupSucceeded := True;

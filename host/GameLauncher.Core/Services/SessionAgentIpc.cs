@@ -4,6 +4,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using GameLauncher.Core.Security;
 
 namespace GameLauncher.Core.Services;
 
@@ -107,6 +108,14 @@ public sealed class SessionAgentPipeServer : IDisposable
 
     private async Task HandleClientAsync(NamedPipeServerStream pipe, CancellationToken ct)
     {
+        // Só o GameLauncher.Service.exe instalado (Session 0) pode comandar o agente elevado (sem impersonação)
+        if (!PipePeerVerifier.IsTrustedServiceClient(pipe, out var reason))
+        {
+            _log?.Invoke("[SessionAgent] Conexão recusada no pipe: " + reason);
+            await pipe.DisposeAsync();
+            return;
+        }
+
         await using (pipe)
         using (var reader = new StreamReader(pipe, Encoding.UTF8, false, 4096, leaveOpen: true))
         await using (var writer = new StreamWriter(pipe, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true })
@@ -207,7 +216,12 @@ public sealed class SessionAgentPipeServer : IDisposable
         }
     }
 
-    private static PipeSecurity BuildPipeSecurity()
+    /// <summary>
+    /// SYSTEM (o serviço) conecta; Administradores só para o próprio agente elevado criar instâncias.
+    /// Sem regra para o SID do usuário: processos comuns dele (integridade média, com Administradores
+    /// desativado no token) não conseguem abrir o pipe nem criar uma instância falsa com o mesmo nome.
+    /// </summary>
+    public static PipeSecurity BuildPipeSecurity()
     {
         var ps = new PipeSecurity();
         ps.AddAccessRule(new PipeAccessRule(
@@ -218,16 +232,6 @@ public sealed class SessionAgentPipeServer : IDisposable
             new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
             PipeAccessRights.FullControl,
             AccessControlType.Allow));
-
-        var currentUser = WindowsIdentity.GetCurrent().User;
-        if (currentUser is not null)
-        {
-            ps.AddAccessRule(new PipeAccessRule(
-                currentUser,
-                PipeAccessRights.FullControl,
-                AccessControlType.Allow));
-        }
-
         return ps;
     }
 
@@ -290,9 +294,17 @@ public sealed class SystemCommandDispatcher : IDisposable
             if (_persistentPipe is null || !_persistentPipe.IsConnected)
             {
                 ResetPersistentPipe();
-                var client = new NamedPipeClientStream(".", SessionAgentPipeServer.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+                // Identification: o servidor do pipe pode saber quem somos, mas não agir como SYSTEM
+                var client = new NamedPipeClientStream(".", SessionAgentPipeServer.PipeName, PipeDirection.InOut,
+                    PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
                 using var connectCts = new CancellationTokenSource(Math.Min(timeoutMs, 300));
                 await client.ConnectAsync(connectCts.Token);
+                if (!PipePeerVerifier.IsTrustedAgentServer(client, out var reason))
+                {
+                    client.Dispose();
+                    Console.Error.WriteLine("[SessionAgent] Pipe recusado (servidor não é o GameLauncher.exe instalado): " + reason);
+                    return null;
+                }
                 _persistentPipe = client;
                 _pipeWriter = new StreamWriter(client, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true };
                 _pipeReader = new StreamReader(client, Encoding.UTF8, false, 4096, leaveOpen: true);
@@ -391,8 +403,10 @@ public sealed class SystemCommandDispatcher : IDisposable
     {
         if (_isSessionZero)
         {
+            // No serviço (Session 0, LocalSystem) só o agente da sessão do usuário inicia programas.
+            // Sem agente, recusa: o fallback local rodaria o executável como SYSTEM.
             var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "launch", Arg1 = filePath, Arg2 = workingDir, Arg3 = arguments }, 3000);
-            if (r is not null) return r.Ok;
+            return r?.Ok ?? false;
         }
         return Local.Launch(filePath, workingDir, arguments);
     }

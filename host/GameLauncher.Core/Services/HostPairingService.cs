@@ -75,6 +75,18 @@ public sealed class HostPairingService : IDisposable
     private string? _lastHeartbeatAt;
     private string _lastHeartbeatError = string.Empty;
 
+    /// <summary>
+    /// Disparado (fora do lock) quando aparelhos perdem o acesso: revogação, desvinculação ou transferência.
+    /// O WebSocket usa para derrubar conexões abertas com tokens que deixaram de valer.
+    /// </summary>
+    public event Action? DevicesChanged;
+
+    private void RaiseDevicesChanged()
+    {
+        try { DevicesChanged?.Invoke(); }
+        catch (Exception ex) { _log?.Invoke("[Pairing] Falha ao notificar revogação: " + ex.Message); }
+    }
+
     public HostPairingService(
         string identityFilePath,
         Func<(string SupabaseUrl, string SupabaseKey)> configProvider,
@@ -235,8 +247,12 @@ public sealed class HostPairingService : IDisposable
     /// Diz se o token pertence a um aparelho pareado, a um aparelho aguardando aprovação
     /// no PC, ou a ninguém. Aparelhos pendentes não contam como tentativa inválida.
     /// </summary>
-    public DeviceTokenState GetDeviceTokenState(string? candidateToken)
+    public DeviceTokenState GetDeviceTokenState(string? candidateToken) => GetDeviceTokenState(candidateToken, out _);
+
+    /// <summary>Igual a <see cref="GetDeviceTokenState(string?)"/>, informando o papel (dono/convidado) do aparelho válido.</summary>
+    public DeviceTokenState GetDeviceTokenState(string? candidateToken, out string? role)
     {
+        role = null;
         if (string.IsNullOrWhiteSpace(candidateToken)) return DeviceTokenState.Invalid;
         var candidateHash = HashToken(candidateToken.Trim());
 
@@ -247,6 +263,7 @@ public sealed class HostPairingService : IDisposable
                 if (HashEquals(candidateHash, dev.TokenHash))
                 {
                     dev.LastUsedAt = DateTime.UtcNow.ToString("O");
+                    role = PairedDeviceRoles.Normalize(dev.Role);
                     return DeviceTokenState.Valid;
                 }
             }
@@ -329,30 +346,34 @@ public sealed class HostPairingService : IDisposable
     public (bool Success, int Removed) RevokeDevice(string? deviceId)
     {
         var id = (deviceId ?? string.Empty).Trim();
+        int removed;
         lock (_lock)
         {
             int before = _identity.PairedDevices.Count;
             _identity.PairedDevices = _identity.PairedDevices
                 .Where(d => !string.Equals(d.Id, id, StringComparison.Ordinal))
                 .ToList();
-            int removed = before - _identity.PairedDevices.Count;
+            removed = before - _identity.PairedDevices.Count;
             if (removed <= 0) return (false, 0);
 
             _identity = SaveIdentity(_identity, _identityFilePath);
-            return (true, removed);
         }
+        RaiseDevicesChanged();
+        return (true, removed);
     }
 
     public (bool Success, int RevokedCount) RevokeAllDevices()
     {
+        int count;
         lock (_lock)
         {
-            int count = _identity.PairedDevices.Count;
+            count = _identity.PairedDevices.Count;
             _identity.PairedDevices.Clear();
             _pendingApproval = null;
             _identity = SaveIdentity(_identity, _identityFilePath);
-            return (true, count);
         }
+        RaiseDevicesChanged();
+        return (true, count);
     }
 
     public void UnlinkHost()
@@ -370,6 +391,7 @@ public sealed class HostPairingService : IDisposable
             _identity.PairedDevices.Clear();
             _identity = SaveIdentity(_identity, _identityFilePath);
         }
+        RaiseDevicesChanged();
     }
 
     public object GetStatus()
@@ -729,7 +751,11 @@ public sealed class HostPairingService : IDisposable
         }
 
         _log?.Invoke($"[Pairing] Pedido de outra conta: {choice}.");
-        if (transferred) StartHeartbeatLoop();
+        if (transferred)
+        {
+            RaiseDevicesChanged();
+            StartHeartbeatLoop();
+        }
         return (true, message);
     }
 

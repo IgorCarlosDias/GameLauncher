@@ -14,7 +14,7 @@ namespace GameLauncher
 {
     internal sealed class PairingDialog : Form
     {
-        private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        private static readonly HttpClient Http = LocalAdminKeyHandler.CreateClient(TimeSpan.FromSeconds(10));
 
         private readonly ServerController server;
         private readonly System.Windows.Forms.Timer pollTimer = new System.Windows.Forms.Timer();

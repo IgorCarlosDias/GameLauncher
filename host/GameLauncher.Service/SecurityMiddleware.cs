@@ -4,6 +4,9 @@ using GameLauncher.Core.Services;
 
 namespace GameLauncher.Service;
 
+/// <summary>Chave local exigida nas rotas /host/pairing/* (ver <see cref="LocalAdminKey"/>).</summary>
+public sealed record LocalAdminCredential(string Key);
+
 /// <summary>
 /// Middleware de segurançaFail-Closed:
 /// 1) Perímetro de rede (CIDR real das NICs LAN + Tailscale ACL)
@@ -18,14 +21,17 @@ public sealed class SecurityMiddleware
     private readonly HostPairingService _pairing;
     private readonly AuthFailureTracker _authTracker;
     private readonly ILogger<SecurityMiddleware> _logger;
+    private readonly LocalAdminCredential _localAdmin;
 
     public SecurityMiddleware(
         RequestDelegate next,
         HostConfigService config,
         HostPairingService pairing,
         AuthFailureTracker authTracker,
+        LocalAdminCredential localAdmin,
         ILogger<SecurityMiddleware> logger)
     {
+        _localAdmin = localAdmin;
         _next = next;
         _config = config;
         _pairing = pairing;
@@ -106,7 +112,9 @@ public sealed class SecurityMiddleware
             return;
         }
 
-        // Rotas de pareamento/revogação exclusivas via loopback (GameLauncher.exe)
+        // Rotas de pareamento/revogação: só o GameLauncher.exe (loopback + chave local de administrador).
+        // A chave fica num arquivo que só SYSTEM e Administradores leem: outras contas e processos comuns
+        // do PC não aprovam pedidos, não desvinculam e não revogam aparelhos.
         if (path.StartsWith("/host/pairing/", StringComparison.OrdinalIgnoreCase))
         {
             if (!SecurityGuard.IsLoopbackIp(remoteIp))
@@ -116,6 +124,18 @@ public sealed class SecurityMiddleware
                 {
                     success = false,
                     message = "Operação de pareamento permitida apenas localmente (127.0.0.1)."
+                });
+                return;
+            }
+            if (!LocalAdminKey.Matches(ctx.Request.Headers[LocalAdminKey.HeaderName].ToString(), _localAdmin.Key))
+            {
+                _logger.LogWarning("[Segurança] Rota de pareamento chamada sem a chave local de administrador.");
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await ctx.Response.WriteAsJsonAsync(new
+                {
+                    success = false,
+                    code = "LOCAL_ADMIN_REQUIRED",
+                    message = "Use o GameLauncher instalado neste PC (executado como administrador) para gerenciar o pareamento."
                 });
                 return;
             }
@@ -143,9 +163,10 @@ public sealed class SecurityMiddleware
             ctx.Request.Headers.Authorization.ToString(),
             ctx.Request.Headers["x-api-token"].ToString());
 
+        string? deviceRole = PairedDeviceRoles.Owner; // token mestre local equivale ao dono
         var tokenState = SecurityGuard.VerifyTokenTimingSafe(candidateToken, _config.ApiToken)
             ? DeviceTokenState.Valid
-            : _pairing.GetDeviceTokenState(candidateToken);
+            : _pairing.GetDeviceTokenState(candidateToken, out deviceRole);
 
         if (tokenState == DeviceTokenState.PendingApproval)
         {
@@ -179,6 +200,10 @@ public sealed class SecurityMiddleware
         }
 
         _authTracker.Clear(remoteIp);
+        ctx.Items[DeviceRoleItemKey] = PairedDeviceRoles.Normalize(deviceRole);
         await _next(ctx);
     }
+
+    /// <summary>Chave em HttpContext.Items com o papel do aparelho autenticado ("owner" ou "guest").</summary>
+    public const string DeviceRoleItemKey = "gl.deviceRole";
 }
