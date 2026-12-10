@@ -169,6 +169,18 @@ export function useGameLibrary({ toast }) {
       try {
         const res = await gamesApi.update(id, payload);
         if (!res?.success) throw new Error("update failed");
+        // O host devolve o jogo gravado: confere se o tempo pedido foi persistido de fato.
+        // Hosts anteriores à v1.42.1 ignoravam playTime e respondiam "success" (falha silenciosa).
+        const requestedPlayTime = payload?.playTime;
+        const savedPlayTime = res.game ? Number(res.game.playTime) : NaN;
+        if (Number.isFinite(requestedPlayTime) && savedPlayTime !== requestedPlayTime) {
+          toast.show(
+            "O tempo jogado não foi gravado no PC. Atualize o SyncRemote PC no computador (v1.42.1 ou superior).",
+            "error"
+          );
+          await load();
+          return false;
+        }
         toast.show("Jogo atualizado", "success");
         await load();
         return true;
