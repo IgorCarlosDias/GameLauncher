@@ -290,7 +290,7 @@ public sealed class SecurityHardeningApiTests : IDisposable
 {
     private const string TestToken = "gl_sec_hardening_test_token_123456";
     private readonly string _tempDataDir;
-    private readonly WebApplicationFactory<Program> _factory;
+    private readonly GameLauncherTestFactory _factory;
 
     public SecurityHardeningApiTests()
     {
@@ -304,7 +304,7 @@ public sealed class SecurityHardeningApiTests : IDisposable
         Environment.SetEnvironmentVariable("GAMELAUNCHER_DISABLE_STATIC_SERVER", "1");
         Environment.SetEnvironmentVariable("AUTH_TOKEN", TestToken);
         Environment.SetEnvironmentVariable("API_TOKEN", TestToken);
-        _factory = new WebApplicationFactory<Program>();
+        _factory = new GameLauncherTestFactory();
         _ = _factory.Server;
     }
 
@@ -379,5 +379,125 @@ public sealed class SecurityHardeningApiTests : IDisposable
         Assert.True(sawRevoked);
         Assert.Equal((WebSocketCloseStatus)4001, ws.CloseStatus);
         Assert.Equal("revoked", ws.CloseStatusDescription);
+    }
+}
+
+/// <summary>Papel de convidado, limite de corpo por rota e IP de origem (correções médias/baixas).</summary>
+[Collection("HostServiceEnvironment")]
+public sealed class GuestRoleAndLimitsApiTests : IDisposable
+{
+    private const string TestToken = "gl_sec_guest_role_test_token_1234567";
+    private readonly string _tempDataDir;
+    private readonly GameLauncherTestFactory _factory;
+
+    public GuestRoleAndLimitsApiTests()
+    {
+        _tempDataDir = Path.Combine(Path.GetTempPath(), $"gl_guest_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempDataDir);
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_TESTING", "1");
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_DATA_DIR", _tempDataDir);
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_EPHEMERAL_ENV", "1");
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_DISABLE_DISCOVERY", "1");
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_DISABLE_HEARTBEAT", "1");
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_DISABLE_STATIC_SERVER", "1");
+        Environment.SetEnvironmentVariable("AUTH_TOKEN", TestToken);
+        Environment.SetEnvironmentVariable("API_TOKEN", TestToken);
+        _factory = new GameLauncherTestFactory();
+        _ = _factory.Server;
+    }
+
+    public void Dispose()
+    {
+        _factory.Dispose();
+        try { Directory.Delete(_tempDataDir, true); } catch { }
+    }
+
+    private HttpClient ClientWith(string token)
+    {
+        var c = _factory.CreateClient();
+        c.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        return c;
+    }
+
+    private (string Owner, string Guest) PairOwnerAndGuest()
+    {
+        var pairing = (HostPairingService)_factory.Services.GetService(typeof(HostPairingService))!;
+        var owner = HostPairingService.GenerateDeviceToken();
+        pairing.CompleteClaim("host-1", "user-owner", "Dono", "", HostPairingService.HashToken(owner));
+        var guest = HostPairingService.GenerateDeviceToken();
+        pairing.CompleteClaim("host-1", "user-guest", "Visita", "Ana", HostPairingService.HashToken(guest));
+        pairing.ResolvePendingApproval("guest");
+        return (owner, guest);
+    }
+
+    [Fact]
+    public async Task Guest_CanUseLibraryButNotOwnerOnlyRoutes()
+    {
+        var (owner, guest) = PairOwnerAndGuest();
+        using var guestClient = ClientWith(guest);
+
+        Assert.Equal(HttpStatusCode.OK, (await guestClient.GetAsync("/games")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await guestClient.GetAsync("/settings")).StatusCode);
+
+        var settings = await guestClient.PutAsJsonAsync("/settings", new { automation = new { } });
+        Assert.Equal(HttpStatusCode.Forbidden, settings.StatusCode);
+        Assert.Contains("OWNER_ONLY", await settings.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await guestClient.PostAsJsonAsync("/system/power", new { action = "shutdown", delaySeconds = 600 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await guestClient.PostAsJsonAsync("/times/import", new { data = new { }, mode = "merge" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await guestClient.PutAsJsonAsync("/games/1", new { customName = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await guestClient.PostAsync("/system/files/upload", new ByteArrayContent(new byte[] { 1 }))).StatusCode);
+
+        // O dono continua com acesso (a rota responde algo diferente de 403)
+        using var ownerClient = ClientWith(owner);
+        var ownerPower = await ownerClient.PostAsJsonAsync("/system/power", new { action = "cancel" });
+        Assert.NotEqual(HttpStatusCode.Forbidden, ownerPower.StatusCode);
+    }
+
+    [Fact]
+    public async Task JsonRoutes_RejectBodiesAboveDefaultLimit()
+    {
+        using var client = ClientWith(TestToken);
+        var big = new string('a', (int)GameLauncher.Service.SecurityMiddleware.DefaultMaxBodyBytes + 1024);
+        var res = await client.PutAsync("/settings", new StringContent("{\"x\":\"" + big + "\"}", Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, res.StatusCode);
+
+        var small = await client.PutAsJsonAsync("/settings", new { automation = new { } });
+        Assert.Equal(HttpStatusCode.OK, small.StatusCode);
+    }
+}
+
+/// <summary>Sem o atalho de teste: requisição de fora da rede local é barrada, mesmo com GAMELAUNCHER_TESTING.</summary>
+[Collection("HostServiceEnvironment")]
+public sealed class RemoteOriginApiTests : IDisposable
+{
+    private readonly string _tempDataDir = Path.Combine(Path.GetTempPath(), $"gl_remote_{Guid.NewGuid():N}");
+    private readonly GameLauncherTestFactory _factory;
+
+    public RemoteOriginApiTests()
+    {
+        Directory.CreateDirectory(_tempDataDir);
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_TESTING", "1");
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_DATA_DIR", _tempDataDir);
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_EPHEMERAL_ENV", "1");
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_DISABLE_DISCOVERY", "1");
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_DISABLE_HEARTBEAT", "1");
+        Environment.SetEnvironmentVariable("GAMELAUNCHER_DISABLE_STATIC_SERVER", "1");
+        _factory = new GameLauncherTestFactory(IPAddress.Parse("203.0.113.7"));
+        _ = _factory.Server;
+    }
+
+    public void Dispose()
+    {
+        _factory.Dispose();
+        try { Directory.Delete(_tempDataDir, true); } catch { }
+    }
+
+    [Fact]
+    public async Task PublicInternetIp_IsBlockedByPerimeter()
+    {
+        using var client = _factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/discover")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/host/pairing/status")).StatusCode);
     }
 }

@@ -15,18 +15,31 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+/** IPv4 de rede privada (RFC 1918) ou da faixa do Tailscale (100.64.0.0/10, CGNAT). */
+function isPrivateLanIpv4(host: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const [a, b, c, d] = m.slice(1).map(Number);
+  if ([a, b, c, d].some((n) => n > 255)) return false;
+  return (
+    a === 10 ||
+    (a === 192 && b === 168) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
+}
+
+/**
+ * Destinos aceitos após o login: os esquemas do app Android, ou a versão web servida pelo
+ * próprio PC (localhost ou IP da rede local/Tailscale). Nunca domínios da internet.
+ */
 function isAllowedRedirect(urlStr: string): boolean {
   try {
     const u = new URL(urlStr);
-    return (
-      u.protocol === "com.gamelauncher.remote:" ||
-      u.protocol === "com.gamelauncher.app:" ||
-      u.hostname === "localhost" ||
-      u.hostname === "127.0.0.1" ||
-      /^192\.168\.\d{1,3}\.\d{1,3}$/.test(u.hostname) ||
-      /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(u.hostname) ||
-      /^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(u.hostname)
-    );
+    if (u.username || u.password) return false;
+    if (u.protocol === "com.gamelauncher.remote:" || u.protocol === "com.gamelauncher.app:") return true;
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    return u.hostname === "localhost" || u.hostname === "127.0.0.1" || isPrivateLanIpv4(u.hostname);
   } catch {
     return false;
   }

@@ -6,6 +6,8 @@ using Xunit;
 
 namespace GameLauncher.Tests;
 
+// Altera AUTH_TOKEN/API_TOKEN/UPLOAD_FOLDER do processo: roda em série com os testes que sobem o serviço
+[Collection("HostServiceEnvironment")]
 public sealed class SecurityAndCoreTests
 {
     [Fact]

@@ -29,7 +29,9 @@ if (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") != "1")
 {
     builder.WebHost.ConfigureKestrel(k =>
     {
-        k.Limits.MaxRequestBodySize = 512L * 1024 * 1024; // permite streaming de uploads até 512 MB
+        // Teto absoluto; o limite real por rota (4 MB por padrão, 512 MB no envio de arquivos)
+        // é aplicado pelo SecurityMiddleware a partir da metadata da rota.
+        k.Limits.MaxRequestBodySize = 512L * 1024 * 1024;
         var bindAddresses = SecurityGuard.GetSelectiveBindAddresses(hostConfig.ServerIp);
         foreach (var addr in bindAddresses)
         {
@@ -142,9 +144,16 @@ app.MapPost("/host/pairing/start", async (HttpRequest req, HostPairingService pa
         var res = await pairing.StartPairingAsync(deviceName);
         return Results.Ok(res);
     }
+    catch (InvalidOperationException ex)
+    {
+        // Mensagens pensadas para o usuário (configuração ausente, recusa da Edge Function)
+        return Results.BadRequest(new { success = false, message = ex.Message });
+    }
     catch (Exception ex)
     {
-        return Results.BadRequest(new { success = false, message = ex.Message });
+        // Falhas de rede/IO: detalhes só no log, nunca na resposta
+        app.Logger.LogWarning(ex, "[Pairing] Falha ao gerar código de pareamento");
+        return Results.BadRequest(new { success = false, message = "Não foi possível gerar o código agora. Verifique a internet do PC e tente novamente." });
     }
 });
 
@@ -332,7 +341,7 @@ app.MapPut("/games/{id:long}", async (long id, HttpRequest req, DatabaseService 
 
     var updated = await db.GetGameByIdAsync(id);
     return Results.Ok(new { success = true, game = updated is not null ? ToFrontendGameDto(updated) : null });
-});
+}).OwnerOnly();
 
 app.MapPost("/play", async (HttpRequest req, GameLibraryService library) =>
 {
@@ -449,7 +458,7 @@ app.MapPost("/games/{id:long}/saves/restore", async (long id, HttpRequest req, D
     var backupId = GetLong(body, "backupId");
     if (!backupId.HasValue) return Results.BadRequest(new { success = false, message = "backupId obrigatório." });
     return Results.Ok(await saves.RestoreBackupAsync(game, backupId.Value));
-});
+}).OwnerOnly();
 
 app.MapDelete("/games/{id:long}/saves/{backupId:long}", async (long id, long backupId, DatabaseService db) =>
 {
@@ -458,7 +467,7 @@ app.MapDelete("/games/{id:long}/saves/{backupId:long}", async (long id, long bac
     try { if (File.Exists(rec.StoragePath)) File.Delete(rec.StoragePath); } catch { }
     await db.ExecuteAsync("DELETE FROM save_backups WHERE id = $id", ("$id", backupId));
     return Results.Ok(new { success = true });
-});
+}).OwnerOnly();
 
 app.MapPost("/saves/backup-all", async (DatabaseService db, SaveBackupService saves) =>
 {
@@ -555,7 +564,7 @@ app.MapPost("/times/import", async (HttpRequest req, DatabaseService db, Playtim
     }
     if (updated > 0) playtimeSync.RequestSync("import");
     return Results.Ok(new { success = true, updated });
-});
+}).OwnerOnly().AllowLargeBody(16L * 1024 * 1024);
 
 // ===== Tempo de jogos locais na conta (Supabase) =====
 // Disparado pelo app ao abrir a biblioteca; limitado no serviço e com teto de 10 s para não travar a tela.
@@ -597,7 +606,7 @@ app.MapPut("/settings", async (HttpContext ctx, HostConfigService cfg) =>
     if (!body.HasValue) return Results.BadRequest(new { success = false, message = "Payload inválido." });
 
     var remoteIp = ctx.Connection.RemoteIpAddress?.ToString()
-                   ?? (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") == "1" ? "127.0.0.1" : string.Empty);
+                   ?? string.Empty;
     bool isLoopback = SecurityGuard.IsLoopbackIp(remoteIp);
 
     // Campos que alteram credenciais ou o perímetro de rede só podem ser mudados localmente no PC
@@ -735,13 +744,13 @@ app.MapPut("/settings", async (HttpContext ctx, HostConfigService cfg) =>
         message = hasUploadFolder ? "Pasta de destino salva com sucesso" : "Configurações salvas com sucesso!",
         settings = cfg.GetMaskedSettingsSnapshot(wol, FileTransferService.ResolveUploadFolder(cfg.UploadFolder))
     });
-});
+}).OwnerOnly();
 
 app.MapPost("/settings/validate-folder", async (HttpContext ctx) =>
 {
     // Sondar pastas arbitrárias do PC só faz sentido localmente; remotamente vira enumeração de diretórios
     var callerIp = ctx.Connection.RemoteIpAddress?.ToString()
-                   ?? (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") == "1" ? "127.0.0.1" : string.Empty);
+                   ?? string.Empty;
     if (!SecurityGuard.IsLoopbackIp(callerIp))
         return Results.Json(new { success = false, message = "Validação de pastas permitida apenas localmente no PC (127.0.0.1)." }, statusCode: StatusCodes.Status403Forbidden);
 
@@ -757,7 +766,7 @@ app.MapPost("/settings/test-steamgriddb", async (HttpRequest req, GenreAndCoverS
 {
     var body = await ReadJsonBodyAsync(req);
     return Results.Ok(await gc.TestSteamGridDbKeyAsync(GetString(body, "apiKey")));
-});
+}).OwnerOnly();
 
 // ===== Sistema: Stats, Áudio, Tela, Volume, Mídia, Mouse, Teclado =====
 app.MapGet("/system/stats", (SystemCommandDispatcher sys) => Results.Ok(sys.Local.GetSystemStats()));
@@ -974,7 +983,7 @@ app.MapPost("/system/files/upload", async (HttpRequest req, HostConfigService cf
         filePath,
         sizeBytes = written
     });
-});
+}).OwnerOnly().AllowLargeBody(512L * 1024 * 1024);
 
 // ===== Energia & Wake-on-LAN =====
 app.MapGet("/system/power", (PowerTimerService power) => Results.Ok(new
@@ -1022,7 +1031,7 @@ app.MapPost("/system/power", async (HttpRequest req, PowerTimerService power) =>
         NativeSystemControl.ExecutePowerAction(action);
     });
     return Results.Ok(new { success = true, action, immediate = true });
-});
+}).OwnerOnly();
 
 app.MapPost("/system/wake", async (HttpRequest req, HostConfigService cfg) =>
 {

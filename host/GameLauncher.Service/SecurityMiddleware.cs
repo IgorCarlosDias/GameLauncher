@@ -42,9 +42,24 @@ public sealed class SecurityMiddleware
     public async Task InvokeAsync(HttpContext ctx)
     {
         var remoteIp = ctx.Connection.RemoteIpAddress?.ToString()
-                       ?? (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") == "1" ? "127.0.0.1" : string.Empty);
+                       ?? string.Empty;
         var path = ctx.Request.Path.Value ?? "/";
         var method = ctx.Request.Method;
+        var endpoint = ctx.GetEndpoint();
+
+        // Limite de corpo por rota: 4 MB por padrão; só o envio de arquivos (e a importação de
+        // tempos) declara um limite maior. Evita que qualquer rota JSON aceite 512 MB.
+        var maxBody = endpoint?.Metadata.GetMetadata<LargeBodyMetadata>()?.MaxBytes ?? DefaultMaxBodyBytes;
+        if (ctx.Request.ContentLength > maxBody)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+            await ctx.Response.WriteAsJsonAsync(new { success = false, code = "PAYLOAD_TOO_LARGE", message = "Requisição grande demais para esta operação." });
+            return;
+        }
+        // Corpos sem Content-Length (chunked) são cortados pelo Kestrel no mesmo limite
+        var bodyLimit = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+        if (bodyLimit is { IsReadOnly: false })
+            bodyLimit.MaxRequestBodySize = maxBody;
 
         // 1. Filtro de Sub-rede + Tailscale ACL
         // ACL Tailscale vem da configuração persistida (com prioridade para ALLOWED_TAILSCALE_IPS)
@@ -200,9 +215,25 @@ public sealed class SecurityMiddleware
         }
 
         _authTracker.Clear(remoteIp);
-        ctx.Items[DeviceRoleItemKey] = PairedDeviceRoles.Normalize(deviceRole);
+        var role = PairedDeviceRoles.Normalize(deviceRole);
+        ctx.Items[DeviceRoleItemKey] = role;
+
+        if (endpoint?.Metadata.GetMetadata<OwnerOnlyMetadata>() is not null && role != PairedDeviceRoles.Owner)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await ctx.Response.WriteAsJsonAsync(new
+            {
+                success = false,
+                code = "OWNER_ONLY",
+                message = "Somente o dono do PC pode fazer isso. Aparelhos convidados usam o controle remoto e a biblioteca."
+            });
+            return;
+        }
+
         await _next(ctx);
     }
+
+    public const long DefaultMaxBodyBytes = 4L * 1024 * 1024;
 
     /// <summary>Chave em HttpContext.Items com o papel do aparelho autenticado ("owner" ou "guest").</summary>
     public const string DeviceRoleItemKey = "gl.deviceRole";

@@ -15,7 +15,7 @@ public sealed class ApiAndWebSocketIntegrationTests : IDisposable
 {
     private const string TestToken = "gl_sec_integration_test_token_123456";
     private readonly string _tempDataDir;
-    private readonly WebApplicationFactory<Program> _factory;
+    private readonly GameLauncherTestFactory _factory;
 
     public ApiAndWebSocketIntegrationTests()
     {
@@ -34,7 +34,7 @@ public sealed class ApiAndWebSocketIntegrationTests : IDisposable
         Directory.CreateDirectory(uploadDir);
         Environment.SetEnvironmentVariable("UPLOAD_FOLDER", uploadDir);
 
-        _factory = new WebApplicationFactory<Program>();
+        _factory = new GameLauncherTestFactory();
     }
 
     public void Dispose()

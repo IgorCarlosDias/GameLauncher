@@ -17,6 +17,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 // ===== Tempo de jogo de jogos locais =====
 const MAX_PLAYTIME_ROWS = 500;
+const MAX_SYNC_GAMES = 5000;
 const MAX_PLAYTIME_SECONDS = 360_000_000; // 100.000 h
 // Relógio do PC adiantado: datas no futuro viram "agora" (não ficam travadas à frente
 // de edições legítimas feitas depois em outro aparelho).
@@ -107,17 +108,23 @@ Deno.serve(async (req) => {
   // 1. Sincronizar biblioteca de jogos e tempo jogado do usuário
   if (action === "sync_games") {
     const games = Array.isArray(payload?.games) ? payload.games : [];
+    if (games.length > MAX_SYNC_GAMES) {
+      return jsonResponse({ error: `Máximo de ${MAX_SYNC_GAMES} jogos por envio` }, 400);
+    }
+    const text = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
     const rows = games
       .filter((g: Record<string, unknown>) => g && typeof g.name === "string" && g.name.trim())
       .map((g: Record<string, unknown>) => ({
         user_id: userId,
         host_id: hostId,
-        name: String(g.name).trim(),
-        executable: String(g.executable || ""),
-        genre: String(g.genre || ""),
-        steam_appid: String(g.steam_appid || ""),
-        playtime_seconds: Math.max(0, Number(g.playtime_seconds) || 0),
-        last_played_at: g.last_played_at ? String(g.last_played_at) : null,
+        name: text(g.name, 200),
+        executable: text(g.executable, 260),
+        genre: text(g.genre, 100),
+        steam_appid: /^\d{1,10}$/.test(text(g.steam_appid, 10)) ? text(g.steam_appid, 10) : "",
+        playtime_seconds: Math.min(Math.max(0, Math.floor(Number(g.playtime_seconds) || 0)), MAX_PLAYTIME_SECONDS),
+        last_played_at: g.last_played_at && !Number.isNaN(Date.parse(String(g.last_played_at)))
+          ? new Date(String(g.last_played_at)).toISOString()
+          : null,
         updated_at: new Date().toISOString(),
       }));
 
@@ -126,7 +133,8 @@ Deno.serve(async (req) => {
       await admin.from("games").delete().eq("user_id", userId).eq("host_id", hostId);
       const { error: insertErr } = await admin.from("games").insert(rows);
       if (insertErr) {
-        return jsonResponse({ error: insertErr.message }, 500);
+        console.error("[host-sync] sync_games insert:", insertErr.message);
+        return jsonResponse({ error: "Falha ao sincronizar a biblioteca" }, 500);
       }
     }
 
@@ -169,7 +177,13 @@ Deno.serve(async (req) => {
   // 2. Registrar metadados de backup de save isolado por user_id/host_id
   if (action === "register_save") {
     const storagePath = String(payload?.storage_path || "").trim();
-    if (!storagePath || !storagePath.startsWith(`${userId}/`)) {
+    if (
+      !storagePath ||
+      storagePath.length > 512 ||
+      !storagePath.startsWith(`${userId}/`) ||
+      storagePath.split("/").some((seg) => seg === "" || seg === "." || seg === "..") ||
+      /[\\\x00-\x1f]/.test(storagePath)
+    ) {
       return jsonResponse({ error: "storage_path inválido para este usuário" }, 400);
     }
 
@@ -177,12 +191,13 @@ Deno.serve(async (req) => {
       user_id: userId,
       host_id: hostId,
       storage_path: storagePath,
-      sha256: String(payload?.sha256 || ""),
-      size_bytes: Math.max(0, Number(payload?.size_bytes) || 0),
+      sha256: /^[0-9a-f]{64}$/i.test(String(payload?.sha256 || "")) ? String(payload.sha256).toLowerCase() : "",
+      size_bytes: Math.min(Math.max(0, Math.floor(Number(payload?.size_bytes) || 0)), 10 * 1024 * 1024),
     });
 
     if (saveErr) {
-      return jsonResponse({ error: saveErr.message }, 500);
+      console.error("[host-sync] register_save insert:", saveErr.message);
+      return jsonResponse({ error: "Falha ao registrar o backup" }, 500);
     }
 
     return jsonResponse({ success: true });
