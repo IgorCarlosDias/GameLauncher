@@ -24,6 +24,12 @@ public sealed record DisplayState(
     [property: JsonPropertyName("label")] string Label
 );
 
+/// <summary>Estado do foco de digitação no PC (caixa de texto com cursor/caret ativo na janela em primeiro plano).</summary>
+public sealed record TextFocusState(
+    [property: JsonPropertyName("focused")] bool Focused,
+    [property: JsonPropertyName("token")] long Token
+);
+
 public sealed record ShortcutInfo(
     [property: JsonPropertyName("target")] string Target,
     [property: JsonPropertyName("args")] string Args,
@@ -198,9 +204,76 @@ public sealed class NativeSystemControl : IDisposable
         }
     }
 
+    private static readonly HashSet<string> EditableWindowClasses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Edit", "RichEdit", "RichEdit20A", "RichEdit20W", "RICHEDIT50W", "RichEditD2DPT",
+        "WindowsForms10.EDIT", "WindowsForms10.RichEdit20W", "Scintilla"
+    };
+
+    /// <summary>
+    /// Detecta se a janela em primeiro plano está com uma caixa de texto focada, usando o caret do sistema
+    /// (GetGUIThreadInfo) e, como apoio, a classe da janela com foco (Edit/RichEdit…).
+    /// Precisa rodar na sessão do usuário (no serviço em Session 0 é feito via agente de sessão).
+    /// </summary>
+    public TextFocusState GetTextInputFocus()
+    {
+        try
+        {
+            var fg = GetForegroundWindow();
+            if (fg == IntPtr.Zero) return new TextFocusState(false, 0);
+            uint tid = GetWindowThreadProcessId(fg, out _);
+            if (tid == 0) return new TextFocusState(false, 0);
+
+            var info = new GUITHREADINFO { cbSize = (uint)Marshal.SizeOf<GUITHREADINFO>() };
+            if (!GetGUIThreadInfo(tid, ref info)) return new TextFocusState(false, 0);
+
+            bool hasCaret = info.hwndCaret != IntPtr.Zero || (info.flags & GUI_CARETBLINKING) != 0;
+            bool editableClass = false;
+            if (!hasCaret && info.hwndFocus != IntPtr.Zero)
+            {
+                var sb = new StringBuilder(128);
+                if (GetClassNameW(info.hwndFocus, sb, sb.Capacity) > 0)
+                {
+                    var cls = sb.ToString();
+                    editableClass = EditableWindowClasses.Contains(cls) ||
+                                    cls.StartsWith("WindowsForms10.EDIT", StringComparison.OrdinalIgnoreCase) ||
+                                    cls.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+
+            bool focused = hasCaret || editableClass;
+            var tokenHandle = info.hwndCaret != IntPtr.Zero ? info.hwndCaret : info.hwndFocus;
+            return new TextFocusState(focused, focused ? tokenHandle.ToInt64() : 0);
+        }
+        catch
+        {
+            return new TextFocusState(false, 0);
+        }
+    }
+
     // ===== Win32 P/Invoke =====
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT { public int X; public int Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GUITHREADINFO
+    {
+        public uint cbSize;
+        public uint flags;
+        public IntPtr hwndActive;
+        public IntPtr hwndFocus;
+        public IntPtr hwndCapture;
+        public IntPtr hwndMenuOwner;
+        public IntPtr hwndMoveSize;
+        public IntPtr hwndCaret;
+        public RECT rcCaret;
+    }
+
+    private const uint GUI_CARETBLINKING = 0x00000001;
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO lpgui);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct INPUT

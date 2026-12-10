@@ -1,5 +1,12 @@
 import React from "react";
 import { Download, Loader2, RefreshCw, Save } from "lucide-react";
+import Slider from "../../components/ui/Slider";
+import {
+  normalizeTouchpadSensitivity,
+  TOUCHPAD_SENSITIVITY_MAX,
+  TOUCHPAD_SENSITIVITY_MIN,
+  TOUCHPAD_SENSITIVITY_STEP,
+} from "../../lib/touchpadSensitivity";
 
 /** Seção de Configurações: automation (extraída de SettingsPage). */
 export default function AutomationSection({
@@ -181,58 +188,37 @@ export default function AutomationSection({
             </div>
           </div>
 
-          <div className="settings-row">
+          <div className="settings-row settings-row--stack-mobile">
             <div className="settings-row__info">
-              <label className="settings-row__title" htmlFor="volumeStep">
-                Passo de volume (%)
-              </label>
-              <p className="settings-row__desc">
-                Incremento aplicado ao ajustar o volume do PC pelo controle remoto.
-              </p>
-            </div>
-            <div className="settings-row__control">
-              <input
-                id="volumeStep"
-                type="number"
-                min="1"
-                max="20"
-                className="settings-input settings-input--sm"
-                value={form.volumeStep}
-                onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    volumeStep: parseInt(e.target.value, 10) || 3,
-                  }))
-                }
-              />
-            </div>
-          </div>
-
-          <div className="settings-row">
-            <div className="settings-row__info">
-              <label className="settings-row__title" htmlFor="touchpadSensitivity">
+              <span className="settings-row__title" id="touchpadSensitivityLabel">
                 Sensibilidade do touchpad virtual
-              </label>
+              </span>
               <p className="settings-row__desc">
-                Velocidade do cursor ao usar a tela do celular como mouse (0.5 a 5.0).
+                Velocidade do cursor ao usar a tela do celular como mouse (0 = mais lento, 5 = mais rápido).
               </p>
             </div>
-            <div className="settings-row__control">
-              <input
-                id="touchpadSensitivity"
-                type="number"
-                step="0.1"
-                min="0.5"
-                max="5.0"
-                className="settings-input settings-input--sm"
-                value={form.touchpadSensitivity}
-                onChange={(e) =>
+            <div className="settings-row__control settings-sensitivity">
+              <Slider
+                className="settings-sensitivity__slider"
+                label="Sensibilidade do touchpad virtual"
+                min={TOUCHPAD_SENSITIVITY_MIN}
+                max={TOUCHPAD_SENSITIVITY_MAX}
+                step={TOUCHPAD_SENSITIVITY_STEP}
+                value={normalizeTouchpadSensitivity(form.touchpadSensitivity)}
+                onChange={(v) =>
                   setForm((prev) => ({
                     ...prev,
-                    touchpadSensitivity: parseFloat(e.target.value) || 2.1,
+                    touchpadSensitivity: normalizeTouchpadSensitivity(v),
                   }))
                 }
               />
+              <output
+                className="settings-sensitivity__value"
+                htmlFor="touchpadSensitivityLabel"
+                aria-live="polite"
+              >
+                {normalizeTouchpadSensitivity(form.touchpadSensitivity).toFixed(1)}
+              </output>
             </div>
           </div>
 

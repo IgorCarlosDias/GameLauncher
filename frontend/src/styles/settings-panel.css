@@ -330,6 +330,26 @@
   font-family: var(--font-mono);
 }
 
+/* Slider de sensibilidade do touchpad (0–5) com valor ao lado */
+.settings-sensitivity {
+  width: 220px;
+  max-width: 100%;
+  gap: 12px;
+}
+
+.settings-sensitivity__slider {
+  min-width: 0;
+}
+
+.settings-sensitivity__value {
+  min-width: 2.6ch;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
 .settings-input--wide {
   width: 260px;
   max-width: 100%;

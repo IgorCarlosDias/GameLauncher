@@ -96,6 +96,28 @@ public sealed class ApiAndWebSocketIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Settings_PersistsTouchpadSensitivityAndClampsRange()
+    {
+        using var client = CreateAuthedClient();
+
+        // A resposta do PUT traz o snapshot salvo (o ambiente de teste é efêmero, sem gravação em disco)
+        var put = await client.PutAsJsonAsync("/settings", new { automation = new { touchpadSensitivity = 4.3, shutdownTimerSec = 45 } });
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        var json = await put.Content.ReadAsStringAsync();
+        Assert.Contains("\"touchpadSensitivity\":4.3", json);
+        Assert.Contains("\"shutdownTimerSec\":45", json);
+
+        // Fora da faixa 0–5 é limitado no host
+        var high = await client.PutAsJsonAsync("/settings", new { automation = new { touchpadSensitivity = 9 } });
+        Assert.Equal(HttpStatusCode.OK, high.StatusCode);
+        Assert.Contains("\"touchpadSensitivity\":5", await high.Content.ReadAsStringAsync());
+
+        var zero = await client.PutAsJsonAsync("/settings", new { automation = new { touchpadSensitivity = 0 } });
+        Assert.Equal(HttpStatusCode.OK, zero.StatusCode);
+        Assert.Contains("\"touchpadSensitivity\":0", await zero.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Upload_BlocksExecutableAndAllowsSafeTextFile()
     {
         using var client = CreateAuthedClient();

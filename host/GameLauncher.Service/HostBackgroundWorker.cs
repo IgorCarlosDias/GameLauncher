@@ -83,6 +83,9 @@ public sealed class HostBackgroundWorker : BackgroundService
                 _logger.LogInformation("[Retention] Limpeza inicial: {Files} arquivo(s) e {Sessions} sessão(ões) antigas removidas.", files, sessions);
         }, stoppingToken);
 
+        // Foco de digitação no PC: quando uma caixa de texto ganha foco, avisa o app para abrir o teclado
+        _ = Task.Run(() => RunTextFocusWatcherAsync(stoppingToken), stoppingToken);
+
         long tick = 0;
         int lastRunningCount = -1;
         while (!stoppingToken.IsCancellationRequested)
@@ -140,6 +143,47 @@ public sealed class HostBackgroundWorker : BackgroundService
             catch (Exception ex)
             {
                 _logger.LogDebug(ex, "[Worker] Erro transitório no loop de monitoramento");
+            }
+        }
+    }
+
+    private async Task RunTextFocusWatcherAsync(CancellationToken stoppingToken)
+    {
+        if (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") == "1") return;
+
+        var detector = new TextFocusEdgeDetector();
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(400, stoppingToken);
+
+                // Só consulta o foco enquanto houver celular conectado (custo zero com o app fechado)
+                if (_ws.ConnectedCount == 0)
+                {
+                    detector.Reset();
+                    continue;
+                }
+
+                var state = await _sys.GetTextInputFocusAsync();
+                var edge = detector.Update(state);
+                if (edge.HasValue)
+                {
+                    await _ws.BroadcastAsync(new
+                    {
+                        type = "PC_TEXT_FOCUS",
+                        focused = edge.Value,
+                        timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                    });
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "[TextFocus] Erro transitório ao consultar o foco de digitação");
             }
         }
     }

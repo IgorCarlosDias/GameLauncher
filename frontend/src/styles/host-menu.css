@@ -339,10 +339,17 @@
 .host-pairing-row {
   display: flex;
   gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
 }
 
+/* Caixa do código um pouco mais estreita: o input não encolhia abaixo da largura intrínseca
+   (min-width automático) e empurrava o botão "Vincular" para fora do contêiner. */
 .host-pairing-row input {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+  max-width: calc(100% - 7.25rem);
   height: 40px;
   padding: 0 0.75rem;
   border-radius: 10px;
@@ -350,6 +357,32 @@
   background: rgba(20, 23, 27, 0.6);
   color: var(--text-primary);
   font-size: 0.9rem;
+}
+
+.host-pairing-row > .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* Mesmo ajuste para o campo de código no modal de autenticação */
+.pairing-code-row {
+  display: flex;
+  gap: 0.45rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.pairing-code-row > .field__input {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+  max-width: calc(100% - 7.5rem);
+  padding-right: 0.75rem;
+}
+
+.pairing-code-row > .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 /* Side Drawer */

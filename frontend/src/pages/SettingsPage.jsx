@@ -21,6 +21,10 @@ import {
   syncSteamLibrary,
 } from "../lib/supabaseCloud";
 import { syncLearnedWolConfig } from "../lib/wol";
+import {
+  normalizeTouchpadSensitivity,
+  TOUCHPAD_SENSITIVITY_DEFAULT,
+} from "../lib/touchpadSensitivity";
 import "../styles/settings-panel.css";
 import AccountSection from "./settings/AccountSection";
 import SteamSection from "./settings/SteamSection";
@@ -61,6 +65,7 @@ export default function SettingsPage({
   cloudSession = null,
   onRefreshCloudSession,
   onReloadGames,
+  onAutomationSaved,
   onOpenConnection,
   appUpdate,
 }) {
@@ -102,8 +107,7 @@ export default function SettingsPage({
     monitorIntervalSec: 8,
     shutdownTimerSec: 30,
     defaultCloseMode: "force",
-    touchpadSensitivity: 2.1,
-    volumeStep: 3,
+    touchpadSensitivity: TOUCHPAD_SENSITIVITY_DEFAULT,
     autoBackupSaves: true,
     maxSaveBackupsPerGame: 5,
     uploadFolder: "",
@@ -182,8 +186,7 @@ export default function SettingsPage({
           monitorIntervalSec: Number(auto.monitorIntervalSec) || 8,
           shutdownTimerSec: Number(auto.shutdownTimerSec) || 30,
           defaultCloseMode: auto.defaultCloseMode || "force",
-          touchpadSensitivity: Number(auto.touchpadSensitivity) || 2.1,
-          volumeStep: Number(auto.volumeStep) || 3,
+          touchpadSensitivity: normalizeTouchpadSensitivity(auto.touchpadSensitivity),
           autoBackupSaves:
             auto.autoBackupSaves !== undefined ? Boolean(auto.autoBackupSaves) : true,
           maxSaveBackupsPerGame: Number(auto.maxSaveBackupsPerGame) || 2,
@@ -247,8 +250,7 @@ export default function SettingsPage({
           monitorIntervalSec: Number(form.monitorIntervalSec) || 8,
           shutdownTimerSec: Number(form.shutdownTimerSec) || 30,
           defaultCloseMode: form.defaultCloseMode === "soft" ? "soft" : "force",
-          touchpadSensitivity: Number(form.touchpadSensitivity) || 2.1,
-          volumeStep: Number(form.volumeStep) || 3,
+          touchpadSensitivity: normalizeTouchpadSensitivity(form.touchpadSensitivity),
           autoBackupSaves: Boolean(form.autoBackupSaves),
           maxSaveBackupsPerGame: Number(form.maxSaveBackupsPerGame) || 2,
           uploadFolder: (form.uploadFolder || "").trim(),
@@ -263,6 +265,8 @@ export default function SettingsPage({
           syncLearnedWolConfig(res.data.wol);
         }
         showToast?.(res.data.message || "Configurações salvas com sucesso!", "success");
+        // Aplica na hora a nova sensibilidade/timers no Controle (sem reiniciar o app)
+        onAutomationSaved?.(res.data?.settings?.automation);
         if (onReloadGames) onReloadGames();
 
         setForm((prev) => ({
