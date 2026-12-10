@@ -360,12 +360,14 @@ export async function signOutCloud() {
 export async function listLinkedHosts() {
   if (!supabase) return [];
   // Nunca solicita local_secret/host_secret: segredos do host permanecem privados no servidor
-  const { data, error } = await supabase
-    .from("hosts")
-    .select(
-      "id, hostname, lan_ip, tailscale_ip, port, tls_port, tls_spki_sha256, mac_address, broadcast_ip, app_version, last_seen_at"
-    )
-    .order("last_seen_at", { ascending: false });
+  const base = "id, hostname, lan_ip, tailscale_ip, port, mac_address, broadcast_ip, app_version, last_seen_at";
+  const query = (columns) =>
+    supabase.from("hosts").select(columns).order("last_seen_at", { ascending: false });
+  // tls_port/tls_spki_sha256 chegam com a migration 012; sem elas, o app segue em HTTP
+  let { data, error } = await query(`${base}, tls_port, tls_spki_sha256`);
+  if (error && (error.code === "42703" || /tls_/.test(error.message || ""))) {
+    ({ data, error } = await query(base));
+  }
   if (error) throw error;
   return data || [];
 }
