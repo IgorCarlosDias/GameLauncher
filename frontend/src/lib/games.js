@@ -126,6 +126,11 @@ export function getPlatform(game) {
   return game?.extension === ".url" ? "steam" : "local";
 }
 
+/** Tempo jogado vem da conta Steam (atalho Steam ou jogo vinculado à biblioteca Steam na nuvem). */
+export function isSteamPlayTime(game) {
+  return getPlatform(game) === "steam" || Boolean(game?.steamPlayTimeSynced);
+}
+
 const collator = new Intl.Collator("pt-BR", { sensitivity: "base" });
 const timeOf = (iso) => (iso ? new Date(iso).getTime() : 0);
 

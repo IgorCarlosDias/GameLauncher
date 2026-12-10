@@ -405,6 +405,10 @@ public sealed class SecurityAndCoreTests
     {
         Assert.Equal("1h 30m", GameLibraryService.FormatDurationText(5400));
         Assert.Equal(5400, GameLibraryService.ParseHumanDuration("1h 30m"));
+        Assert.Equal(5400, GameLibraryService.ParseHumanDuration("01:30h"));
+        Assert.Equal(45000, GameLibraryService.ParseHumanDuration("12:30"));
+        Assert.Equal(360000 + 300, GameLibraryService.ParseHumanDuration("100:05h"));
+        Assert.Null(GameLibraryService.ParseHumanDuration("12:75h"));
         Assert.True(UpdateServices.IsNewerVersion("1.32.0", "1.31.0"));
         Assert.False(UpdateServices.IsNewerVersion("1.31.0", "1.31.0"));
 

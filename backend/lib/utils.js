@@ -140,6 +140,11 @@ function parseHumanDuration(val) {
     return Math.max(0, directNum);
   }
 
+  // Formato "HH:MMh" / "HH:MM"
+  const clock = /^(\d{1,6})\s*:\s*([0-5]?\d)\s*h?$/.exec(trimmed);
+  if (clock) return Number(clock[1]) * 3600 + Number(clock[2]) * 60;
+  if (trimmed.includes(":")) return null;
+
   let total = 0;
   let matched = false;
   let numBuf = "";
