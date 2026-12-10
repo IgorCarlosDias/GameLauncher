@@ -410,7 +410,6 @@ function SyncRemoteApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLo
               onCloseGameSoft={() => handleSoftCloseGame(activeGamesManager.activeGames[0])}
               onOpenPower={openPowerModal}
               pcOnline={pcStatus.online}
-              sensitivity={autoSettings.touchpadSensitivity}
               onTouchpadModeChange={setTouchpadLocked}
             />
           )}

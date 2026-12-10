@@ -3,6 +3,7 @@ import { Download, Loader2, RefreshCw, Save } from "lucide-react";
 import Slider from "../../components/ui/Slider";
 import {
   normalizeTouchpadSensitivity,
+  setTouchpadSensitivity,
   TOUCHPAD_SENSITIVITY_MAX,
   TOUCHPAD_SENSITIVITY_MIN,
   TOUCHPAD_SENSITIVITY_STEP,
@@ -194,7 +195,7 @@ export default function AutomationSection({
                 Sensibilidade do touchpad virtual
               </span>
               <p className="settings-row__desc">
-                Velocidade do cursor ao usar a tela do celular como mouse (0 = mais lento, 5 = mais rápido).
+                Velocidade do cursor ao usar a tela do celular como mouse (0 = mais lento, 5 = mais rápido). Vale na hora e fica salva neste aparelho.
               </p>
             </div>
             <div className="settings-row__control settings-sensitivity">
@@ -205,12 +206,12 @@ export default function AutomationSection({
                 max={TOUCHPAD_SENSITIVITY_MAX}
                 step={TOUCHPAD_SENSITIVITY_STEP}
                 value={normalizeTouchpadSensitivity(form.touchpadSensitivity)}
-                onChange={(v) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    touchpadSensitivity: normalizeTouchpadSensitivity(v),
-                  }))
-                }
+                onChange={(v) => {
+                  const next = normalizeTouchpadSensitivity(v);
+                  // Aplica no touchpad na hora (sem esperar "Salvar") e persiste no aparelho
+                  setTouchpadSensitivity(next);
+                  setForm((prev) => ({ ...prev, touchpadSensitivity: next }));
+                }}
               />
               <output
                 className="settings-sensitivity__value"
