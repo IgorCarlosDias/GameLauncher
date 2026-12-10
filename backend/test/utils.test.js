@@ -136,6 +136,9 @@ describe("formatDurationText", () => {
 describe("parseHumanDuration", () => {
   test("aceita números e strings numéricas como segundos", () => {
     assert.equal(parseHumanDuration(90), 90);
+    assert.equal(parseHumanDuration("12:30h"), 45000);
+    assert.equal(parseHumanDuration("03:05"), 11100);
+    assert.equal(parseHumanDuration("12:75h"), null);
     assert.equal(parseHumanDuration(12.6), 13);
     assert.equal(parseHumanDuration("300"), 300);
     assert.equal(parseHumanDuration(-5), 0);

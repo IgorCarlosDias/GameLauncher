@@ -212,7 +212,7 @@ app.MapPut("/games/{id:long}", async (long id, HttpRequest req, DatabaseService 
     var genre = GetString(body, "genre") ?? game.Genre;
     var steamId = GetString(body, "steamId") ?? GetString(body, "steam_id") ?? game.SteamId;
     var cover = game.Cover;
-    var requestedCover = GetString(body, "cover");
+    var requestedCover = GetString(body, "cover") ?? GetString(body, "coverUrl");
     if (!string.IsNullOrWhiteSpace(requestedCover))
     {
         if (requestedCover.StartsWith("/covers/", StringComparison.Ordinal))
@@ -240,12 +240,36 @@ app.MapPut("/games/{id:long}", async (long id, HttpRequest req, DatabaseService 
         }
     }
 
+    // Tempo jogado editável apenas para jogos locais: jogos Steam (.url) têm o tempo sincronizado pela conta Steam.
+    var playTime = game.PlayTime;
+    var isSteamGame = string.Equals(game.Extension, ".url", StringComparison.OrdinalIgnoreCase);
+    if (body.HasValue && (body.Value.TryGetProperty("playTime", out _) || body.Value.TryGetProperty("play_time", out _)))
+    {
+        var requested = GetLong(body, "playTime") ?? GetLong(body, "play_time");
+        if (!requested.HasValue)
+        {
+            var raw = GetString(body, "playTime") ?? GetString(body, "play_time");
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                requested = GameLibraryService.ParseHumanDuration(raw);
+                if (!requested.HasValue)
+                    return Results.BadRequest(new { success = false, message = "Tempo jogado inválido. Use o formato 00:00h." });
+            }
+        }
+        if (requested.HasValue && requested.Value != game.PlayTime)
+        {
+            if (isSteamGame)
+                return Results.BadRequest(new { success = false, message = "O tempo de jogos da Steam é sincronizado pela conta Steam e não pode ser editado." });
+            playTime = Math.Clamp(requested.Value, 0, 100_000L * 3600);
+        }
+    }
+
     await db.ExecuteAsync("""
         UPDATE games
-        SET custom_name = $cn, genre = $g, steam_id = $sid, cover = $cov, save_path = $sp
+        SET custom_name = $cn, genre = $g, steam_id = $sid, cover = $cov, save_path = $sp, play_time = $pt
         WHERE id = $id
         """,
-        ("$cn", customName), ("$g", genre), ("$sid", steamId), ("$cov", cover), ("$sp", savePath), ("$id", id));
+        ("$cn", customName), ("$g", genre), ("$sid", steamId), ("$cov", cover), ("$sp", savePath), ("$pt", playTime), ("$id", id));
 
     // Remove a capa local anterior quando ela deixa de ser usada (evita acúmulo de arquivos duplicados em covers/)
     if (!string.IsNullOrWhiteSpace(game.Cover) &&
@@ -989,7 +1013,7 @@ static int GetInt(JsonElement? el, string prop)
         : 0;
 
 static long? GetLong(JsonElement? el, string prop)
-    => el.HasValue && el.Value.ValueKind == JsonValueKind.Object && el.Value.TryGetProperty(prop, out var p) && p.TryGetInt64(out long v)
+    => el.HasValue && el.Value.ValueKind == JsonValueKind.Object && el.Value.TryGetProperty(prop, out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetInt64(out long v)
         ? v
         : null;
 

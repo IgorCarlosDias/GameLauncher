@@ -355,6 +355,13 @@ public sealed class GameLibraryService
         if (!trimmed.Contains(' ') && long.TryParse(trimmed, out long direct))
             return Math.Max(0, direct);
 
+        // Formato "HH:MMh" / "HH:MM" (horas sem limite, minutos 0-59)
+        var clock = Regex.Match(trimmed, @"^(\d{1,6})\s*:\s*([0-5]?\d)\s*h?$");
+        if (clock.Success)
+            return long.Parse(clock.Groups[1].Value, CultureInfo.InvariantCulture) * 3600
+                 + long.Parse(clock.Groups[2].Value, CultureInfo.InvariantCulture) * 60;
+        if (trimmed.Contains(':')) return null;
+
         long total = 0;
         bool matched = false;
         var numBuf = new StringBuilder();

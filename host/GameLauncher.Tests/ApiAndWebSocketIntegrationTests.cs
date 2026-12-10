@@ -49,6 +49,51 @@ public sealed class ApiAndWebSocketIntegrationTests : IDisposable
         return c;
     }
 
+    private async Task<long> InsertGameAsync(string name, string extension, long playTime)
+    {
+        _ = _factory.Server; // garante o host inicializado (schema criado)
+        var db = (GameLauncher.Core.Services.DatabaseService)_factory.Services.GetService(typeof(GameLauncher.Core.Services.DatabaseService))!;
+        return await db.ExecuteInsertAsync(
+            "INSERT INTO games (name, path, extension, play_time) VALUES ($n, $p, $e, $pt)",
+            ("$n", name), ("$p", Path.Combine(_tempDataDir, name + extension)), ("$e", extension), ("$pt", playTime));
+    }
+
+    [Fact]
+    public async Task UpdateGame_PersistsEditedPlayTimeForLocalGames()
+    {
+        var id = await InsertGameAsync("LocalGame", ".lnk", 600);
+        using var client = CreateAuthedClient();
+
+        var r1 = await client.PutAsJsonAsync($"/games/{id}", new { customName = "LocalGame", playTime = 12 * 3600 + 30 * 60 });
+        Assert.Equal(HttpStatusCode.OK, r1.StatusCode);
+
+        var r2 = await client.PutAsJsonAsync($"/games/{id}", new { customName = "LocalGame" });
+        Assert.Equal(HttpStatusCode.OK, r2.StatusCode);
+        var json = await r2.Content.ReadAsStringAsync();
+        Assert.Contains("\"playTime\":45000", json);
+
+        var r3 = await client.PutAsJsonAsync($"/games/{id}", new { playTime = "03:05h" });
+        Assert.Contains("\"playTime\":11100", await r3.Content.ReadAsStringAsync());
+
+        var bad = await client.PutAsJsonAsync($"/games/{id}", new { playTime = "abc" });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdateGame_RejectsPlayTimeEditForSteamGames()
+    {
+        var id = await InsertGameAsync("SteamGame", ".url", 7200);
+        using var client = CreateAuthedClient();
+
+        var blocked = await client.PutAsJsonAsync($"/games/{id}", new { playTime = 99999 });
+        Assert.Equal(HttpStatusCode.BadRequest, blocked.StatusCode);
+
+        // Enviar o mesmo valor (ou omitir) continua permitido para editar outros campos
+        var ok = await client.PutAsJsonAsync($"/games/{id}", new { customName = "Renomeado", playTime = 7200 });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Contains("\"playTime\":7200", await ok.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task Discover_IsPublicAndNeverExposesSecrets()
     {

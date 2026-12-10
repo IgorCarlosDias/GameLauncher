@@ -841,6 +841,48 @@
   border-color: var(--gl-accent);
 }
 
+.field__input--mono {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.field__input--invalid,
+.field__input--invalid:focus {
+  border-color: var(--gl-accent);
+}
+
+.field__input:disabled {
+  cursor: not-allowed;
+  color: var(--text-secondary);
+  opacity: 0.75;
+}
+
+.field__lock-wrap {
+  position: relative;
+}
+
+.field--locked .field__input {
+  padding-right: 34px;
+}
+
+.field__lock-icon {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
+.field__hint {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.field__hint--error {
+  color: var(--gl-accent);
+}
+
 select.field__input {
   background-color: var(--bg-input);
   cursor: pointer;

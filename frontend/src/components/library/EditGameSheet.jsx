@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { CloudUpload, FolderSearch, Loader2, Search, Trophy } from "lucide-react";
+import { CloudUpload, FolderSearch, Loader2, Lock, Search, Trophy } from "lucide-react";
 import Sheet from "../ui/Sheet";
 import { gamesApi } from "../../api";
 import { useCoverSearch } from "../../hooks/useCoverSearch";
 import { useToast } from "../../hooks/useToast";
-import { formatPlayTime } from "../../lib/format";
-import { GENRES, getGameGenre, getPlatform } from "../../lib/games";
+import { formatPlayTimeDigits, playTimeDigitsToSeconds, playTimeToDigits } from "../../lib/format";
+import { GENRES, getGameGenre, getPlatform, isSteamPlayTime } from "../../lib/games";
 
 /** Editor de jogo: nome, gênero, tempo jogado, pasta de save e galeria de capas do SteamGridDB. */
 export default function EditGameSheet({ game, saving, onClose, onSave, onAchievements, onOpenSaves }) {
@@ -14,7 +14,8 @@ export default function EditGameSheet({ game, saving, onClose, onSave, onAchieve
 
   const [name, setName] = useState("");
   const [genre, setGenre] = useState("auto");
-  const [playTime, setPlayTime] = useState("");
+  const [playTimeDigits, setPlayTimeDigits] = useState("0000");
+  const [playTimeDirty, setPlayTimeDirty] = useState(false);
   const [steamId, setSteamId] = useState("");
   const [savePath, setSavePath] = useState("");
   const [detectingSave, setDetectingSave] = useState(false);
@@ -25,12 +26,16 @@ export default function EditGameSheet({ game, saving, onClose, onSave, onAchieve
   const gameId = game?.id;
   const gameName = game?.name;
   const isLocalGame = getPlatform(game) === "local";
+  const playTimeLocked = isSteamPlayTime(game);
+  const playTimeSeconds = playTimeDigitsToSeconds(playTimeDigits);
+  const playTimeInvalid = playTimeDirty && playTimeSeconds === null;
 
   useEffect(() => {
     if (!gameId) return;
     setName(game.name);
     setGenre(getGameGenre(game) || "auto");
-    setPlayTime(formatPlayTime(game.playTime) || (game.playTime ? `${game.playTime}s` : "0m"));
+    setPlayTimeDigits(playTimeToDigits(game.playTime));
+    setPlayTimeDirty(false);
     setSteamId(game.steamId || "");
     setSavePath(game.savePath || "");
     setQuery(game.name);
@@ -59,15 +64,32 @@ export default function EditGameSheet({ game, saving, onClose, onSave, onAchieve
     }
   };
 
-  const submit = (coverUrl) =>
-    onSave(game.id, {
+  // Edição no padrão 00:00h: só dígitos são aceitos; apagar o ":" ou o "h" remove o último dígito.
+  const handlePlayTimeChange = (e) => {
+    const typed = e.target.value.replace(/\D/g, "");
+    const shown = formatPlayTimeDigits(playTimeDigits);
+    // Usuário apagou só o ":" ou o "h": trata como apagar o último dígito.
+    const removedSeparator = e.target.value.length < shown.length && typed === shown.replace(/\D/g, "");
+    const next = (removedSeparator ? typed.slice(0, -1) : typed).replace(/^0+/, "").slice(0, 8);
+    setPlayTimeDigits(next.padStart(4, "0"));
+    setPlayTimeDirty(true);
+  };
+
+  const submit = (coverUrl) => {
+    if (playTimeInvalid) {
+      toast.show("Minutos devem ficar entre 00 e 59", "error");
+      return;
+    }
+    return onSave(game.id, {
       customName: name.trim(),
       genre,
       coverUrl: coverUrl || customUrl.trim() || undefined,
-      playTime: playTime.trim(),
+      // Só envia o tempo quando o usuário o alterou (preserva os segundos já acumulados).
+      ...(!playTimeLocked && playTimeDirty ? { playTime: playTimeSeconds } : {}),
       steamId: steamId.trim(),
       ...(isLocalGame ? { savePath: savePath.trim() } : {}),
     });
+  };
 
   return (
     <Sheet
@@ -146,15 +168,33 @@ export default function EditGameSheet({ game, saving, onClose, onSave, onAchieve
             />
           </label>
 
-          <label className="field">
-            <span className="field__label">Tempo jogado (ex.: 12h 30m)</span>
-            <input
-              className="field__input"
-              value={playTime}
-              onChange={(e) => setPlayTime(e.target.value)}
-              placeholder="5h 30m ou 0m"
-              autoComplete="off"
-            />
+          <label className={`field${playTimeLocked ? " field--locked" : ""}`}>
+            <span className="field__label">
+              Tempo jogado {playTimeLocked ? "(sincronizado pela Steam)" : "(00:00h)"}
+            </span>
+            <div className="field__lock-wrap">
+              <input
+                className={`field__input field__input--mono${playTimeInvalid ? " field__input--invalid" : ""}`}
+                value={formatPlayTimeDigits(playTimeDigits)}
+                onChange={handlePlayTimeChange}
+                onFocus={(e) => {
+                  const el = e.target;
+                  requestAnimationFrame(() => el.setSelectionRange(el.value.length - 1, el.value.length - 1));
+                }}
+                inputMode="numeric"
+                placeholder="00:00h"
+                autoComplete="off"
+                disabled={playTimeLocked}
+                aria-invalid={playTimeInvalid || undefined}
+                title={playTimeLocked ? "Tempo integrado à sua conta Steam" : undefined}
+              />
+              {playTimeLocked && <Lock size={14} className="field__lock-icon" aria-hidden="true" />}
+            </div>
+            {playTimeLocked ? (
+              <span className="field__hint">Bloqueado: o tempo é sincronizado automaticamente pela sua conta Steam.</span>
+            ) : playTimeInvalid ? (
+              <span className="field__hint field__hint--error">Minutos devem ficar entre 00 e 59.</span>
+            ) : null}
           </label>
 
           {isLocalGame && (

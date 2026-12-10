@@ -18,6 +18,30 @@ export function formatPlayTime(seconds) {
   return `${mins}m`;
 }
 
+/** Segundos -> dígitos "HHMM" (horas com no mínimo 2 dígitos) para a caixa de edição 00:00h. */
+export function playTimeToDigits(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  return `${String(hrs).padStart(2, "0")}${String(mins).padStart(2, "0")}`;
+}
+
+/** Dígitos digitados -> texto exibido no padrão "00:00h" (os 2 últimos dígitos são os minutos). */
+export function formatPlayTimeDigits(digits) {
+  const clean = String(digits || "").replace(/\D/g, "").replace(/^0+(?=\d{4})/, "");
+  const padded = clean.padStart(4, "0");
+  return `${padded.slice(0, -2)}:${padded.slice(-2)}h`;
+}
+
+/** Dígitos "HHMM" -> segundos. Retorna null quando os minutos passam de 59. */
+export function playTimeDigitsToSeconds(digits) {
+  const padded = String(digits || "").replace(/\D/g, "").padStart(4, "0");
+  const hrs = Number(padded.slice(0, -2));
+  const mins = Number(padded.slice(-2));
+  if (!Number.isFinite(hrs) || mins > 59) return null;
+  return hrs * 3600 + mins * 60;
+}
+
 /** Versão para listas: nunca retorna vazio. */
 export function formatPlayTimeDetailed(seconds) {
   if (!seconds || seconds <= 0) return "0m";
