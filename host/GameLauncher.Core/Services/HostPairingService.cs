@@ -46,6 +46,7 @@ public sealed class HostPairingService : IDisposable
         public string AccountId { get; init; } = string.Empty;
         public string AccountLabel { get; init; } = string.Empty;
         public string DeviceName { get; init; } = "Dispositivo Android";
+        public string InstallId { get; init; } = string.Empty;
         public string TokenHash { get; init; } = string.Empty;
         public DateTime ExpiresAtUtc { get; init; }
     }
@@ -203,13 +204,15 @@ public sealed class HostPairingService : IDisposable
             .Select(d => new PairedDevice
             {
                 Id = string.IsNullOrWhiteSpace(d.Id) ? Guid.NewGuid().ToString() : d.Id,
-                Name = Truncate(string.IsNullOrWhiteSpace(d.Name) ? "Dispositivo Android" : d.Name, 80),
+                // Vazio continua vazio: a exibição mostra "Dispositivo sem nome" (PairedDeviceNames.Display)
+                Name = PairedDeviceNames.Sanitize(d.Name),
                 TokenHash = d.TokenHash,
                 CreatedAt = string.IsNullOrWhiteSpace(d.CreatedAt) ? DateTime.UtcNow.ToString("O") : d.CreatedAt,
                 LastUsedAt = d.LastUsedAt ?? string.Empty,
                 Role = PairedDeviceRoles.Normalize(d.Role),
                 AccountId = (d.AccountId ?? string.Empty).Trim(),
-                AccountLabel = Truncate(d.AccountLabel ?? string.Empty, 120)
+                AccountLabel = Truncate(d.AccountLabel ?? string.Empty, 120),
+                InstallId = NormalizeInstallId(d.InstallId)
             })
             .ToList();
     }
@@ -313,6 +316,8 @@ public sealed class HostPairingService : IDisposable
             {
                 id = d.Id,
                 name = d.Name,
+                displayName = PairedDeviceNames.Display(d.Name, d.Id),
+                shortId = PairedDeviceNames.ShortId(d.Id),
                 createdAt = d.CreatedAt,
                 lastUsedAt = d.LastUsedAt,
                 role = d.Role,
@@ -592,16 +597,21 @@ public sealed class HostPairingService : IDisposable
             {
                 var nextHostId = hProp.GetString()!;
                 var nextUserId = root.TryGetProperty("user_id", out var uProp) ? uProp.GetString() ?? string.Empty : string.Empty;
-                var devName = root.TryGetProperty("device_name", out var dProp) && !string.IsNullOrWhiteSpace(dProp.GetString())
+                // Nome/ID enviados pelo celular (migration 009); vínculos de apps antigos não trazem
+                var devName = root.TryGetProperty("device_name", out var dProp) && dProp.ValueKind == JsonValueKind.String &&
+                              PairedDeviceNames.Sanitize(dProp.GetString()).Length > 0
                     ? dProp.GetString()!
                     : session.PendingDeviceName;
+                var installId = root.TryGetProperty("device_install_id", out var iProp) && iProp.ValueKind == JsonValueKind.String
+                    ? iProp.GetString() ?? string.Empty
+                    : string.Empty;
 
                 var accountLabel = root.TryGetProperty("claimed_by_name", out var nProp) && nProp.ValueKind == JsonValueKind.String
                     ? nProp.GetString() ?? string.Empty
                     : string.Empty;
 
                 StopPolling();
-                var outcome = CompleteClaim(nextHostId, nextUserId, devName, accountLabel, HashToken(session.PendingDeviceToken));
+                var outcome = CompleteClaim(nextHostId, nextUserId, devName, accountLabel, HashToken(session.PendingDeviceToken), installId);
                 if (outcome == ClaimOutcome.Paired)
                 {
                     _log?.Invoke($"[Pairing] Dispositivo vinculado com sucesso! hostId={nextHostId}");
@@ -628,9 +638,11 @@ public sealed class HostPairingService : IDisposable
     /// Registra o resultado de um código usado no celular. Mesma conta (ou PC sem dono):
     /// adiciona o aparelho na hora. Outra conta: fica pendente até aprovação no PC.
     /// </summary>
-    public ClaimOutcome CompleteClaim(string hostId, string userId, string deviceName, string accountLabel, string tokenHash)
+    public ClaimOutcome CompleteClaim(string hostId, string userId, string deviceName, string accountLabel, string tokenHash, string? installId = null)
     {
-        var name = Truncate(string.IsNullOrWhiteSpace(deviceName) ? "Dispositivo Android" : deviceName, 80);
+        var sanitized = PairedDeviceNames.Sanitize(deviceName);
+        var name = sanitized.Length > 0 ? sanitized : PairedDeviceNames.LegacyDefault;
+        var install = NormalizeInstallId(installId);
         var cleanUser = (userId ?? string.Empty).Trim();
 
         lock (_lock)
@@ -650,13 +662,14 @@ public sealed class HostPairingService : IDisposable
                     AccountId = cleanUser,
                     AccountLabel = Truncate(accountLabel ?? string.Empty, 120),
                     DeviceName = name,
+                    InstallId = install,
                     TokenHash = tokenHash,
                     ExpiresAtUtc = DateTime.UtcNow.Add(PendingApprovalTimeout)
                 };
                 return ClaimOutcome.AwaitingApproval;
             }
 
-            _identity.PairedDevices.Add(NewDevice(name, tokenHash, PairedDeviceRoles.Owner, cleanUser, accountLabel));
+            AddOrUpdateDeviceLocked(NewDevice(name, tokenHash, PairedDeviceRoles.Owner, cleanUser, accountLabel, install));
             _identity.HostId = hostId ?? string.Empty;
             _identity.UserId = cleanUser;
             _identity.Hostname = Environment.MachineName;
@@ -685,7 +698,7 @@ public sealed class HostPairingService : IDisposable
             switch (choice)
             {
                 case "guest":
-                    _identity.PairedDevices.Add(NewDevice(pending.DeviceName, pending.TokenHash, PairedDeviceRoles.Guest, pending.AccountId, pending.AccountLabel));
+                    AddOrUpdateDeviceLocked(NewDevice(pending.DeviceName, pending.TokenHash, PairedDeviceRoles.Guest, pending.AccountId, pending.AccountLabel, pending.InstallId));
                     _identity = SaveIdentity(_identity, _identityFilePath);
                     message = "Aparelho adicionado como convidado.";
                     break;
@@ -693,7 +706,7 @@ public sealed class HostPairingService : IDisposable
                 case "transfer":
                     _identity.PairedDevices = new List<PairedDevice>
                     {
-                        NewDevice(pending.DeviceName, pending.TokenHash, PairedDeviceRoles.Owner, pending.AccountId, pending.AccountLabel)
+                        NewDevice(pending.DeviceName, pending.TokenHash, PairedDeviceRoles.Owner, pending.AccountId, pending.AccountLabel, pending.InstallId)
                     };
                     _identity.HostId = pending.HostId;
                     _identity.UserId = pending.AccountId;
@@ -720,7 +733,57 @@ public sealed class HostPairingService : IDisposable
         return (true, message);
     }
 
-    private static PairedDevice NewDevice(string name, string tokenHash, string role, string accountId, string? accountLabel) => new()
+    private static string NormalizeInstallId(string? raw)
+        => Guid.TryParse((raw ?? string.Empty).Trim(), out var g) ? g.ToString("D") : string.Empty;
+
+    /// <summary>
+    /// Mesmo celular (mesmo ID de instalação) da mesma conta pareando de novo: troca o token e
+    /// atualiza nome/papel na linha existente (mantém Id e data de vínculo) em vez de duplicar.
+    /// Vínculos antigos (sem ID de instalação) nunca são mesclados.
+    /// </summary>
+    private void AddOrUpdateDeviceLocked(PairedDevice incoming)
+    {
+        var existing = string.IsNullOrEmpty(incoming.InstallId)
+            ? null
+            : _identity.PairedDevices.FirstOrDefault(d =>
+                string.Equals(d.InstallId, incoming.InstallId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(d.AccountId, incoming.AccountId, StringComparison.Ordinal));
+
+        if (existing is null)
+        {
+            _identity.PairedDevices.Add(incoming);
+            return;
+        }
+
+        existing.TokenHash = incoming.TokenHash;
+        existing.Name = incoming.Name;
+        existing.Role = incoming.Role;
+        existing.AccountLabel = incoming.AccountLabel;
+        existing.LastUsedAt = DateTime.UtcNow.ToString("O");
+    }
+
+    /// <summary>
+    /// O próprio celular (autenticado pelo token) informa o nome atual. Salva só se mudou.
+    /// Retorna (encontrado, alterado).
+    /// </summary>
+    public (bool Found, bool Changed) UpdateDeviceName(string? deviceToken, string? deviceName)
+    {
+        var clean = PairedDeviceNames.Sanitize(deviceName);
+        if (string.IsNullOrWhiteSpace(deviceToken) || clean.Length == 0) return (false, false);
+        var hash = HashToken(deviceToken.Trim());
+
+        lock (_lock)
+        {
+            var dev = _identity.PairedDevices.FirstOrDefault(d => HashEquals(hash, d.TokenHash));
+            if (dev is null) return (false, false);
+            if (string.Equals(dev.Name, clean, StringComparison.Ordinal)) return (true, false);
+            dev.Name = clean;
+            _identity = SaveIdentity(_identity, _identityFilePath);
+            return (true, true);
+        }
+    }
+
+    private static PairedDevice NewDevice(string name, string tokenHash, string role, string accountId, string? accountLabel, string? installId = null) => new()
     {
         Id = Guid.NewGuid().ToString(),
         Name = Truncate(name, 80),
@@ -729,7 +792,8 @@ public sealed class HostPairingService : IDisposable
         LastUsedAt = string.Empty,
         Role = role,
         AccountId = accountId ?? string.Empty,
-        AccountLabel = Truncate(accountLabel ?? string.Empty, 120)
+        AccountLabel = Truncate(accountLabel ?? string.Empty, 120),
+        InstallId = NormalizeInstallId(installId)
     };
 
     private static string DescribeAccount(string label, string accountId)

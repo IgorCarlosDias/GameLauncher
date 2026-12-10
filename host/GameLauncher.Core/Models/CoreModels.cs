@@ -69,6 +69,69 @@ public sealed class PairedDevice
     /// <summary>Nome legível da conta, quando a nuvem informar.</summary>
     [JsonPropertyName("accountLabel")]
     public string AccountLabel { get; set; } = string.Empty;
+
+    /// <summary>
+    /// ID da instalação do app no celular (UUID). Vazio em vínculos antigos.
+    /// Mesmo ID + mesma conta = mesmo aparelho: um novo pareamento atualiza esta linha.
+    /// </summary>
+    [JsonPropertyName("installId")]
+    public string InstallId { get; set; } = string.Empty;
+}
+
+/// <summary>Nome do aparelho: sanitização na entrada e texto de exibição com fallback.</summary>
+public static class PairedDeviceNames
+{
+    public const int MaxLength = 60;
+    public const string Unnamed = "Dispositivo sem nome";
+    public const string LegacyDefault = "Dispositivo Android";
+
+    /// <summary>Remove controle/invisíveis e "&lt;&gt;", normaliza espaços e limita a 60 caracteres visíveis.</summary>
+    public static string Sanitize(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var sb = new System.Text.StringBuilder(raw.Length);
+        bool lastSpace = false;
+        foreach (var ch in raw.Normalize(System.Text.NormalizationForm.FormC))
+        {
+            var cat = char.GetUnicodeCategory(ch);
+            if (ch is '<' or '>') continue;
+            bool space = char.IsWhiteSpace(ch) || cat is System.Globalization.UnicodeCategory.Control
+                or System.Globalization.UnicodeCategory.Format
+                or System.Globalization.UnicodeCategory.LineSeparator
+                or System.Globalization.UnicodeCategory.ParagraphSeparator;
+            if (space)
+            {
+                if (!lastSpace && sb.Length > 0) sb.Append(' ');
+                lastSpace = true;
+                continue;
+            }
+            sb.Append(ch);
+            lastSpace = false;
+        }
+        var text = sb.ToString().Trim();
+        var info = new System.Globalization.StringInfo(text);
+        return info.LengthInTextElements <= MaxLength ? text : info.SubstringByTextElements(0, MaxLength).Trim();
+    }
+
+    /// <summary>
+    /// Texto principal da lista: o nome do celular; vazio → "Dispositivo sem nome"; nome padrão
+    /// antigo ("Dispositivo Android") ganha o ID curto para diferenciar aparelhos iguais.
+    /// </summary>
+    public static string Display(string? name, string? id)
+    {
+        var clean = Sanitize(name);
+        var shortId = ShortId(id);
+        if (clean.Length == 0) return shortId.Length > 0 ? $"{Unnamed} (#{shortId})" : Unnamed;
+        if (string.Equals(clean, LegacyDefault, StringComparison.OrdinalIgnoreCase) && shortId.Length > 0)
+            return $"{clean} (#{shortId})";
+        return clean;
+    }
+
+    public static string ShortId(string? id)
+    {
+        var hex = new string((id ?? string.Empty).Where(char.IsLetterOrDigit).ToArray());
+        return hex.Length >= 4 ? hex[..4].ToLowerInvariant() : string.Empty;
+    }
 }
 
 public static class PairedDeviceRoles

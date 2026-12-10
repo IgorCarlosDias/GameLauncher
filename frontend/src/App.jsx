@@ -50,7 +50,9 @@ import {
   isNativeApp,
   onServerConfigChange,
   onUnauthorized,
+  systemApi,
 } from "./api";
+import { getDeviceName } from "./lib/deviceIdentity";
 import { formatPlayTimeDetailed } from "./lib/format";
 import { haptic } from "./lib/haptics";
 import { clearActiveHostRuntimeState, getActiveLinkedHost, getProfileKey } from "./lib/linkedHosts";
@@ -135,6 +137,19 @@ function SyncRemoteApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLo
 
   // 4. Configurações de automação
   const autoSettings = useAutomationSettings({ enabled: pcStatus.online });
+
+  // Nome deste celular na lista de aparelhos do PC: reenvia a cada conexão (reflete renomeação
+  // feita no Android). O PC só grava se mudou; PCs antigos sem a rota ignoram silenciosamente.
+  useEffect(() => {
+    if (!pcStatus.online) return undefined;
+    let cancelled = false;
+    getDeviceName()
+      .then((name) => (cancelled ? null : systemApi.reportDeviceName(name)))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [pcStatus.online]);
 
   // 5. Jogos em Execução
   const activeGamesManager = useActiveGames({
