@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   CheckCircle2,
+  CircleHelp,
   KeyRound,
   Loader2,
   LogOut,
@@ -38,12 +39,19 @@ import {
   listLinkedHosts,
 } from "../../lib/supabaseCloud";
 import { triggerWakeOnLan } from "../../lib/wol";
+import {
+  hasSeenPairingGuide,
+  markPairingGuideSeen,
+  shouldAutoOpenPairingGuide,
+} from "../../lib/pairingGuide";
 import "../../styles/host-menu.css";
 import BrandMark from "../brand/BrandMark";
+import PairingGuide from "./PairingGuide";
 
 const HOST_PROBE_TIMEOUT_MS = 1800;
 const WOL_POLL_INTERVAL_MS = 2500;
 const WOL_WAIT_TIMEOUT_MS = 90_000;
+const CODE_HIGHLIGHT_MS = 1600;
 
 async function probeSingleHost(host) {
   const rawCandidates = [host.tailscaleIp, host.lanIp].filter(Boolean);
@@ -120,6 +128,14 @@ export default function HostSelectorScreen({
   const [message, setMessage] = useState("");
   const [feedbackTone, setFeedbackTone] = useState("error"); // "info" | "success" | "error"
   const [wakeStates, setWakeStates] = useState({}); // { [hostId]: { state, detail } }
+
+  // Guia "Como vincular": "first-run" abre sozinho uma vez; "manual" vem do botão de ajuda
+  const [guide, setGuide] = useState({ open: false, mode: "first-run" });
+  const [codeGuided, setCodeGuided] = useState(false);
+  const autoGuideCheckedRef = useRef(false);
+  const lanFoundCountRef = useRef(0);
+  const codeInputRef = useRef(null);
+  const helpButtonRef = useRef(null);
 
   const scanAbortRef = useRef(null);
   const wakeTimersRef = useRef(new Map());
@@ -227,6 +243,22 @@ export default function HostSelectorScreen({
       await probeAllLinkedHosts(current);
     } finally {
       setLoadingHosts(false);
+      // Primeiro acesso: decide uma única vez, depois que a lista de PCs (local + nuvem) carregou.
+      // Quem já tem PC vinculado ou visível na rede local nunca vê o guia automaticamente.
+      if (!autoGuideCheckedRef.current) {
+        autoGuideCheckedRef.current = true;
+        if (
+          shouldAutoOpenPairingGuide({
+            seen: hasSeenPairingGuide(),
+            hasSession: Boolean(session),
+            hostsLoaded: true,
+            linkedHostCount: getLinkedHosts(profileKey).length,
+            lanHostCount: lanFoundCountRef.current,
+          })
+        ) {
+          setGuide({ open: true, mode: "first-run" });
+        }
+      }
     }
   }, [profileKey, session, probeAllLinkedHosts]);
 
@@ -243,6 +275,7 @@ export default function HostSelectorScreen({
         signal: controller.signal,
       });
       if (!controller.signal.aborted) {
+        lanFoundCountRef.current = found.length;
         setLanHosts(found);
         if (found.length > 0) {
           const updated = syncLanDiscoveryHosts(profileKey, found);
@@ -261,6 +294,39 @@ export default function HostSelectorScreen({
     loadLinkedHosts();
     scanLanHosts();
   }, [loadLinkedHosts, scanLanHosts]);
+
+  useEffect(() => {
+    if (!codeGuided) return undefined;
+    const timer = setTimeout(() => setCodeGuided(false), CODE_HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [codeGuided]);
+
+  const openGuide = useCallback(() => {
+    haptic.tap();
+    setGuide({ open: true, mode: "manual" });
+  }, []);
+
+  const handleGuideDismiss = useCallback(
+    (reason) => {
+      markPairingGuideSeen();
+      const reopenedManually = guide.mode === "manual";
+      if (reason === "finish") {
+        // Foco ainda dentro do toque do usuário: o Android abre o teclado no campo do código
+        codeInputRef.current?.focus({ preventScroll: true });
+      }
+      setGuide((g) => ({ ...g, open: false }));
+      requestAnimationFrame(() => {
+        if (reason === "finish") {
+          codeInputRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+          codeInputRef.current?.focus({ preventScroll: true });
+          setCodeGuided(true);
+        } else if (reopenedManually) {
+          helpButtonRef.current?.focus({ preventScroll: true });
+        }
+      });
+    },
+    [guide.mode]
+  );
 
   function handlePickLinkedHost(host) {
     const targetIp = resolveHostTargetIp(host);
@@ -645,7 +711,9 @@ export default function HostSelectorScreen({
               </label>
               <div className="host-pairing-row">
                 <input
+                  ref={codeInputRef}
                   id="host-pair-code"
+                  className={codeGuided ? "is-guided" : undefined}
                   type="text"
                   inputMode="numeric"
                   maxLength={7}
@@ -662,6 +730,16 @@ export default function HostSelectorScreen({
                   <span>Vincular</span>
                 </button>
               </div>
+              <button
+                ref={helpButtonRef}
+                type="button"
+                className="host-help-link"
+                onClick={openGuide}
+                aria-haspopup="dialog"
+              >
+                <CircleHelp size={15} aria-hidden="true" />
+                <span>Como vincular um PC</span>
+              </button>
             </form>
           )}
         </section>
@@ -721,6 +799,8 @@ export default function HostSelectorScreen({
           </div>
         )}
       </main>
+
+      {guide.open && <PairingGuide mode={guide.mode} onDismiss={handleGuideDismiss} />}
     </div>
   );
 }
