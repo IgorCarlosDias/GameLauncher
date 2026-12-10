@@ -124,7 +124,7 @@ public sealed class WsConnectionManager
         }
 
         var clientIp = ctx.Connection.RemoteIpAddress?.ToString()
-                       ?? (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") == "1" ? "127.0.0.1" : string.Empty);
+                       ?? string.Empty;
         if (!SecurityGuard.IsAllowedClientIp(clientIp, _config.ServerIp, new SecurityOptions(AllowedTailscaleIps: _config.AllowedTailscaleIps)))
         {
             ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
