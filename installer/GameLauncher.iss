@@ -103,8 +103,11 @@ Filename: "{app}\{#MyAppExeName}"; Parameters: "--register-autostart"; Flags: ru
 ; Sem a opcao marcada: apenas migra instalacoes antigas que usavam as chaves Run (intencao de auto-start ja registrada)
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--migrate-autostart"; Flags: runhidden waituntilterminated; Tasks: not autostart
 
-; 3. Inicia o Agente Interativo / Bandeja do Sistema na sessao do usuario (inclusive apos upgrade silencioso)
-Filename: "{app}\{#MyAppExeName}"; Parameters: "--hidden"; Flags: nowait postinstall shellexec skipifnotsilent
+; 3. Reabre o agente na sessao do usuario apos instalacao/atualizacao silenciosa (a atualizacao pelo proprio app usa /VERYSILENT).
+;    Antes era sempre "--hidden": a janela nunca voltava e o icone ficava escondido na bandeja, parecendo que o app nao reabriu.
+;    Agora reabre visivel (com "--after-update") a menos que o app peca /GLSHOW=0 (estava na bandeja ao atualizar).
+;    Se a instalacao falhar, este passo nao roda: DeinitializeSetup reabre a versao atual (ver [Code]).
+Filename: "{app}\{#MyAppExeName}"; Parameters: "{code:GetRelaunchParams}"; Flags: nowait postinstall shellexec skipifnotsilent
 Filename: "{app}\{#MyAppExeName}"; Description: "Abrir {#MyAppName} agora"; Flags: nowait postinstall skipifsilent shellexec
 
 [UninstallRun]
@@ -114,6 +117,21 @@ Filename: "cmd.exe"; Parameters: "/c taskkill /F /IM {#MyAppExeName} >nul 2>&1 &
 var
   HostConfigPage: TInputQueryWizardPage;
   BrowseGamesBtn: TNewButton;
+  SetupSucceeded: Boolean;
+
+// Atualizacao disparada pelo proprio GameLauncher.exe (DesktopUpdateLaunch.BuildInstallerArguments)
+function IsAgentUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:GLUPDATE|0}') = '1';
+end;
+
+// Parametros do agente reaberto. Padrao visivel: versoes antigas do agente nao enviam /GLSHOW.
+function GetRelaunchParams(Param: String): String;
+begin
+  Result := '--after-update';
+  if ExpandConstant('{param:GLSHOW|1}') = '0' then
+    Result := '--hidden --after-update';
+end;
 
 procedure BrowseGamesFolderClick(Sender: TObject);
 var
@@ -229,5 +247,34 @@ begin
     ProgDataDir := ExpandConstant('{commonappdata}\{#MyAppName}');
     ForceDirectories(ProgDataDir);
     WriteInitialConfigIfMissing(ProgDataDir + '\host-config.json', HostConfigPage.Values[0]);
+  end
+  else if CurStep = ssDone then
+    SetupSucceeded := True;
+end;
+
+// Instalacao silenciosa que falhou ou foi abortada depois que o agente ja tinha fechado para atualizar:
+// religa o servico e reabre o executavel que pediu a atualizacao, para o PC nao ficar sem o app.
+procedure DeinitializeSetup;
+var
+  AppExe, Params: String;
+  ResultCode: Integer;
+begin
+  if SetupSucceeded or (not IsAgentUpdate) then
+    Exit;
+
+  Log('Atualizacao nao concluida: religando o servico e reabrindo o agente atual.');
+  Exec('cmd.exe', '/c sc.exe start {#MyAppServiceName} >nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+
+  AppExe := ExpandConstant('{param:GLAPP|}');
+  if (AppExe = '') or (CompareText(ExtractFileName(AppExe), '{#MyAppExeName}') <> 0) or (not FileExists(AppExe)) then
+  begin
+    Log('Caminho do agente invalido ou ausente; nada para reabrir: ' + AppExe);
+    Exit;
   end;
+
+  Params := '--after-update=failed';
+  if ExpandConstant('{param:GLSHOW|1}') = '0' then
+    Params := '--hidden ' + Params;
+  if not ShellExecAsOriginalUser('', AppExe, Params, ExtractFileDir(AppExe), SW_SHOWNORMAL, ewNoWait, ResultCode) then
+    Log('Falha ao reabrir o agente: ' + SysErrorMessage(ResultCode));
 end;

@@ -144,7 +144,7 @@ namespace GameLauncher
 
         private async Task InitializeAsync()
         {
-            if (!server.Probe().Backend)
+            if (!server.IsApiListening())
             {
                 ShowError("Serviço offline.", "Inicie o serviço no painel principal antes de gerar o código.");
                 return;
@@ -208,7 +208,7 @@ namespace GameLauncher
         private async Task StartPairingAsync()
         {
             if (busy) return;
-            if (!server.Probe().Backend)
+            if (!server.IsApiListening())
             {
                 ShowError("Serviço offline.", "Inicie o serviço antes de gerar o código.");
                 return;
@@ -691,7 +691,7 @@ namespace GameLauncher
 
         private async Task FetchCodeWithoutUnlinkingAsync()
         {
-            if (!server.Probe().Backend) return;
+            if (!server.IsApiListening()) return;
             SetBusy(true);
             try
             {
@@ -806,13 +806,14 @@ namespace GameLauncher
                 g.ScaleTransform(Theme.Scale, Theme.Scale);
 
                 float w = Width / Theme.Scale, h = Height / Theme.Scale;
+                // Cores sólidas: código em areia (máximo contraste), vínculo concluído em jade, erro em vermelho
                 Color fill = pairedStyle
-                    ? Theme.Alpha(Theme.Accent, hovered ? 38 : 24)
+                    ? (hovered ? Theme.Mix(Theme.Ok, Theme.Card, 0.24f) : Theme.OkSoft)
                     : (hovered && isInteractive ? Theme.Hover : Theme.Inset);
                 Color border = pairedStyle
-                    ? Theme.Alpha(Theme.Accent, hovered ? 165 : 110)
-                    : (errorStyle ? Theme.Alpha(Theme.Danger, 100) : (hovered && isInteractive ? Theme.Accent : Theme.BorderStrong));
-                Color textCol = errorStyle ? Theme.DangerText : Theme.AccentText;
+                    ? (hovered ? Theme.Ok : Theme.OkBorder)
+                    : (errorStyle ? Theme.Mix(Theme.Danger, Theme.Bg, 0.55f) : (hovered && isInteractive ? Theme.Brand : Theme.BorderStrong));
+                Color textCol = errorStyle ? Theme.DangerText : pairedStyle ? Theme.OkText : Theme.Text;
 
                 Theme.FillRound(g, new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 12f, fill, border);
                 float textHeight = string.IsNullOrEmpty(hintText) ? h : h - 18f;

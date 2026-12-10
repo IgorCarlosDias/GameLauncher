@@ -136,7 +136,7 @@ namespace GameLauncher
 
             var pnl = new Panel { Bounds = Theme.Area(0, 22, 456, 98), BackColor = Theme.Card };
             lblServiceStatus = new Label { Text = "Serviço: Verificando...", ForeColor = Theme.Text, Font = Theme.SmallBold, Bounds = Theme.Area(12, 10, 430, 22), TextAlign = ContentAlignment.MiddleLeft };
-            lblAgentStatus = new Label { Text = "Agente de sessão: Ativo", ForeColor = Theme.AccentText, Font = Theme.SmallBold, Bounds = Theme.Area(12, 36, 430, 22), TextAlign = ContentAlignment.MiddleLeft };
+            lblAgentStatus = new Label { Text = "Agente de sessão: Ativo", ForeColor = Theme.OkText, Font = Theme.SmallBold, Bounds = Theme.Area(12, 36, 430, 22), TextAlign = ContentAlignment.MiddleLeft };
             lblRuntimeStatus = new Label { Text = $"{BrandAssets.ProductName} v{server.Config.AppVersion}", ForeColor = Theme.TextSoft, Font = Theme.Small, Bounds = Theme.Area(12, 62, 430, 22), TextAlign = ContentAlignment.MiddleLeft };
             pnl.Controls.AddRange(new Control[] { lblServiceStatus, lblAgentStatus, lblRuntimeStatus });
             page.Controls.Add(pnl);
@@ -174,7 +174,7 @@ namespace GameLauncher
         {
             var (installed, state) = server.QueryWindowsService();
             lblServiceStatus.Text = "Serviço: " + state;
-            lblServiceStatus.ForeColor = installed && state.Contains("execução") ? Theme.AccentText : Theme.Warn;
+            lblServiceStatus.ForeColor = installed && state.Contains("execução") ? Theme.OkText : Theme.WarnText;
         }
 
         private void BuildFooter()

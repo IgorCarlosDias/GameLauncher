@@ -289,14 +289,15 @@ Isso cria regras liberando as portas `3060` e `8060` estritamente para a sua sub
 
 ### 🎛️ Executável Central Unificado (Tudo-em-Um)
 - **`GameLauncher.exe`**: Painel de controle nativo Windows com ícone na bandeja do sistema (System Tray) e central de configurações integrada:
-  - 🟢 **Status em Tempo Real:** Monitora as portas ativas do Frontend e Backend e exibe a URL de acesso dinamicamente.
-  - ▶ **Iniciar Servidor:** Modo oculto (segundo plano) ou com janela de logs.
-  - ⏹ **Parar Servidor:** Encerra os serviços e libera as portas.
-  - 🌐 **Abrir no Navegador:** Dispara diretamente a URL `http://<IP_DO_PC>:<PORTA_FRONT>`.
+  - 🟢 **Status em Tempo Real:** Mostra Online / Iniciando / Parando / Offline a partir do estado real do Windows Service e das portas em escuta (API/WS TCP e Discovery UDP), com o endereço do host na rede local.
+  - ▶ **Iniciar Serviço:** Modo oculto (segundo plano) ou com janela de logs (`Shift`).
+  - ⏹ **Parar Serviço:** Encerra o serviço e libera as portas.
+  - 📱 **Vincular Celular:** Gera o código de 6 dígitos para parear o app Android.
   - ⚙️ **Configurações & Setup:** Abre o painel completo de configuração para escolher a pasta dos jogos, portas do frontend e backend, e chaves de API com persistência automática nos arquivos `.env`.
   - 🛡 **Firewall com 1 Clique:** Aplica regras no Windows Defender Firewall para as portas configuradas.
   - ⏰ **Auto-Start no Windows:** Ativa ou desativa a inicialização automática silenciosa como Administrador.
-  - 📌 **Minimizar para a Bandeja:** Fica discreto perto do relógio do Windows com atalhos rápidos ao clicar com o botão direito.
+  - 📌 **Minimizar para a Bandeja:** Fica discreto perto do relógio do Windows com atalhos rápidos ao clicar com o botão direito. A preferência é salva; desligada, fechar a janela encerra o agente (com confirmação).
+  - 🔄 **Atualização automática:** Baixa o instalador da última release, confere o SHA-256, instala em silêncio e reabre o programa ao terminar (ou reabre a versão atual se a instalação falhar). Log do instalador em `%ProgramData%\GameLauncher\logs\update-v<versão>.log`.
 
 ### Scripts PowerShell & Automação
 - **`gamelauncher-manager.ps1`**: Gerenciador via PowerShell com menu interativo no terminal ou parâmetros (`-Action Start`, `-Action Stop`, `-Action Firewall`, `-Action AutoStart`, `-Action OpenBrowser`).
