@@ -38,7 +38,9 @@ public sealed record HostSnapshot(
     int Port,
     string Mac,
     string BroadcastIp,
-    string Version
+    string Version,
+    int TlsPort = 0,
+    string TlsSpkiSha256 = ""
 );
 
 public sealed class PairedDevice

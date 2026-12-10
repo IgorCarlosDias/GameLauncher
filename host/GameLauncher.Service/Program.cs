@@ -24,6 +24,17 @@ var hostConfig = new HostConfigService(hostPaths);
 // Corrige também instalações antigas que davam "Usuários: Modificar" à pasta.
 _ = Task.Run(() => DataDirectoryAcl.Harden(hostPaths.DataDir, msg => Console.Error.WriteLine(msg)));
 
+// Certificado TLS próprio do PC: HTTPS/WSS na rede local, com a chave pública fixada no app pelo pareamento.
+// Se falhar, o serviço segue só em HTTP (o app continua usando a porta antiga).
+HostTlsCertificate? hostTls = null;
+if (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") != "1")
+{
+    try { hostTls = HostTlsCertificate.LoadOrCreate(hostPaths.DataDir, msg => Console.Error.WriteLine(msg)); }
+    catch (Exception ex) { Console.Error.WriteLine($"HTTPS local indisponível: {ex.Message}"); }
+    if (hostTls is not null)
+        _ = Task.Run(() => TlsFirewallRule.Ensure(hostConfig.TlsPort, msg => Console.Error.WriteLine(msg)));
+}
+
 // Bind seletivo no Kestrel (127.0.0.1 + LAN + Tailscale — nunca 0.0.0.0)
 if (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") != "1")
 {
@@ -35,8 +46,10 @@ if (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") != "1")
         var bindAddresses = SecurityGuard.GetSelectiveBindAddresses(hostConfig.ServerIp);
         foreach (var addr in bindAddresses)
         {
-            if (IPAddress.TryParse(addr, out var ip))
-                k.Listen(ip, hostConfig.Port);
+            if (!IPAddress.TryParse(addr, out var ip)) continue;
+            k.Listen(ip, hostConfig.Port);
+            if (hostTls is not null)
+                k.Listen(ip, hostConfig.TlsPort, o => o.UseHttps(hostTls.Certificate));
         }
     });
 }
@@ -72,7 +85,9 @@ builder.Services.AddSingleton(sp =>
                 cfg.Port,
                 wol.Mac,
                 wol.BroadcastIp,
-                cfg.AppVersion);
+                cfg.AppVersion,
+                hostTls is null ? 0 : cfg.TlsPort,
+                hostTls?.SpkiSha256 ?? string.Empty);
         },
         log: msg => logger.LogInformation("{Msg}", msg));
 });

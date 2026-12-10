@@ -271,7 +271,8 @@ export default function HostSelectorScreen({
       const cfg = getServerConfig();
       const found = await discoverLocalServers({
         preferredHost: cfg.host || "",
-        port: cfg.port || DEFAULT_API_PORT,
+        // A descoberta usa a porta HTTP; com HTTPS fixado a porta ativa é a do certificado
+        port: cfg.protocol === "https:" ? DEFAULT_API_PORT : cfg.port || DEFAULT_API_PORT,
         signal: controller.signal,
       });
       if (!controller.signal.aborted) {
@@ -499,6 +500,8 @@ export default function HostSelectorScreen({
           lanIp: claimed.lan_ip,
           tailscaleIp: claimed.tailscale_ip,
           port: String(claimed.port || DEFAULT_API_PORT),
+          tlsPort: claimed.tls_port ?? "",
+          tlsSpki: claimed.tls_spki_sha256 ?? "",
           macAddress: claimed.mac_address,
           broadcastIp: claimed.broadcast_ip,
           deviceToken: claimed.device_token || "",

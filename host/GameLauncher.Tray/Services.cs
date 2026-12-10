@@ -234,7 +234,10 @@ namespace GameLauncher
                 $"/c netsh advfirewall firewall delete rule name=\"GameLauncher API\" >nul 2>&1 & " +
                 $"netsh advfirewall firewall delete rule name=\"GameLauncher Web\" >nul 2>&1 & " +
                 $"netsh advfirewall firewall delete rule name=\"GameLauncher Discovery\" >nul 2>&1 & " +
+                $"netsh advfirewall firewall delete rule name=\"GameLauncher API TLS\" >nul 2>&1 & " +
                 $"netsh advfirewall firewall add rule name=\"GameLauncher API\" dir=in action=allow protocol=TCP localport={bePort} profile=private & " +
+                // HTTPS/WSS da rede local (certificado próprio fixado no app): sempre API + 2
+                $"netsh advfirewall firewall add rule name=\"GameLauncher API TLS\" dir=in action=allow protocol=TCP localport={bePort + 2} profile=private & " +
                 $"netsh advfirewall firewall add rule name=\"GameLauncher Discovery\" dir=in action=allow protocol=UDP localport={Config.DiscoveryUdpPort} profile=private";
             return RunElevated("cmd.exe", cmd);
         }
