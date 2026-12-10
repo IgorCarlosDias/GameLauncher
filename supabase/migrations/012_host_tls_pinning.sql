@@ -30,6 +30,10 @@ begin
 end;
 $$;
 
+-- hosts usa permissão de leitura por coluna (segredos ficam de fora): libera só as duas novas.
+-- A RLS (hosts_select_own) continua limitando às linhas do próprio usuário.
+grant select (tls_port, tls_spki_sha256) on public.hosts to authenticated;
+
 -- Claim: igual à 011, copiando também a porta HTTPS e a impressão digital do certificado
 create or replace function public.claim_host_pairing_code(p_code text)
 returns jsonb
