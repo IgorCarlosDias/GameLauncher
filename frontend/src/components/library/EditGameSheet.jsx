@@ -194,6 +194,12 @@ export default function EditGameSheet({ game, saving, onClose, onSave, onAchieve
               <span className="field__hint">Bloqueado: o tempo é sincronizado automaticamente pela sua conta Steam.</span>
             ) : playTimeInvalid ? (
               <span className="field__hint field__hint--error">Minutos devem ficar entre 00 e 59.</span>
+            ) : game.playtimeSyncPending !== undefined ? (
+              <span className="field__hint">
+                {game.playtimeSyncPending
+                  ? "Salvo no PC; será enviado à sua conta assim que houver conexão."
+                  : "Salvo no PC e na sua conta."}
+              </span>
             ) : null}
           </label>
 

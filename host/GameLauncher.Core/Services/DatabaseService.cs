@@ -90,6 +90,10 @@ public sealed class DatabaseService
                 ("save_auto_backup", "ALTER TABLE games ADD COLUMN save_auto_backup INTEGER DEFAULT 1"),
                 ("last_save_hash", "ALTER TABLE games ADD COLUMN last_save_hash TEXT"),
                 ("last_save_backup_at", "ALTER TABLE games ADD COLUMN last_save_backup_at TEXT"),
+                // Sincronização do tempo de jogos locais com a conta (Supabase)
+                ("playtime_manual_at", "ALTER TABLE games ADD COLUMN playtime_manual_at TEXT"),
+                ("playtime_dirty", "ALTER TABLE games ADD COLUMN playtime_dirty INTEGER DEFAULT 1"),
+                ("playtime_synced_at", "ALTER TABLE games ADD COLUMN playtime_synced_at TEXT"),
             };
 
             foreach (var (col, sql) in migrations)
@@ -467,7 +471,10 @@ public sealed class DatabaseService
         SavePath = GetNullableString(r, "save_path"),
         SaveAutoBackup = GetInt32(r, "save_auto_backup", 1),
         LastSaveHash = GetNullableString(r, "last_save_hash"),
-        LastSaveBackupAt = GetNullableString(r, "last_save_backup_at")
+        LastSaveBackupAt = GetNullableString(r, "last_save_backup_at"),
+        PlaytimeManualAt = GetNullableString(r, "playtime_manual_at"),
+        PlaytimeDirty = GetInt32(r, "playtime_dirty", 1),
+        PlaytimeSyncedAt = GetNullableString(r, "playtime_synced_at")
     };
 
     private static SaveBackupRecord ReadSaveBackup(SqliteDataReader r) => new()

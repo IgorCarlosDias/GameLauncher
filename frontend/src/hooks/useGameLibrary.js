@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { errorMessage, gamesApi } from "../api";
 import { haptic } from "../lib/haptics";
 import { preloadGameCovers } from "../lib/imageCache";
@@ -74,9 +74,10 @@ export function useGameLibrary({ toast }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const playtimeSyncInFlight = useRef(false);
 
   const load = useCallback(
-    async ({ notify = false } = {}) => {
+    async function loadLibrary({ notify = false, fromPlaytimeSync = false } = {}) {
       try {
         setError("");
         const [localResult, cloudGames] = await Promise.all([
@@ -92,6 +93,24 @@ export function useGameLibrary({ toast }) {
         const unified = mergeHostAndCloudGames(localResult || [], cloudGames || []);
         setGames(unified);
         preloadGameCovers(unified);
+
+        // Tempo dos jogos locais na conta: o PC envia pendências e hidrata o que veio da nuvem.
+        // Em segundo plano; só recarrega a lista se algo mudou (sem laço: a recarga não dispara outra).
+        if (localResult !== null && !fromPlaytimeSync && !playtimeSyncInFlight.current) {
+          playtimeSyncInFlight.current = true;
+          gamesApi
+            .syncPlaytime()
+            .then((res) => {
+              if (res?.changed > 0) return loadLibrary({ fromPlaytimeSync: true });
+              return undefined;
+            })
+            .catch(() => {
+              // Offline/PC antigo: a lista local continua valendo.
+            })
+            .finally(() => {
+              playtimeSyncInFlight.current = false;
+            });
+        }
 
         // Enriquece capas em 600x900 via SteamGridDB centralizado no Supabase (em background, sem bloquear UI)
         (async () => {

@@ -18,6 +18,7 @@ public sealed class HostBackgroundWorker : BackgroundService
     private readonly SystemCommandDispatcher _sys;
     private readonly WsConnectionManager _ws;
     private readonly RetentionService _retention;
+    private readonly PlaytimeCloudSyncService _playtimeSync;
     private readonly ILogger<HostBackgroundWorker> _logger;
 
     public HostBackgroundWorker(
@@ -29,6 +30,7 @@ public sealed class HostBackgroundWorker : BackgroundService
         SystemCommandDispatcher sys,
         WsConnectionManager ws,
         RetentionService retention,
+        PlaytimeCloudSyncService playtimeSync,
         ILogger<HostBackgroundWorker> logger)
     {
         _config = config;
@@ -39,6 +41,7 @@ public sealed class HostBackgroundWorker : BackgroundService
         _sys = sys;
         _ws = ws;
         _retention = retention;
+        _playtimeSync = playtimeSync;
         _logger = logger;
     }
 
@@ -74,7 +77,12 @@ public sealed class HostBackgroundWorker : BackgroundService
         if (!disablePairingHeartbeat)
         {
             _pairing.StartHeartbeatLoop();
+
+            // Tempo de jogos locais na conta: hidrata ao iniciar, envia após fim de sessão e a cada 30 min
+            _library.PlaytimeChanged += _ => _playtimeSync.RequestSync("session_end");
+            _ = Task.Run(() => _playtimeSync.RunAsync(stoppingToken), stoppingToken);
         }
+        string lastSyncHostId = _pairing.GetSyncIdentity().HostId;
 
         _ = Task.Run(async () =>
         {
@@ -94,6 +102,17 @@ public sealed class HostBackgroundWorker : BackgroundService
             {
                 await Task.Delay(1000, stoppingToken);
                 tick++;
+
+                // PC pareado (ou re-pareado) com uma conta: hidrata/sobe os tempos locais na hora
+                if (tick % 30 == 0 && !disablePairingHeartbeat)
+                {
+                    var currentHostId = _pairing.GetSyncIdentity().HostId;
+                    if (!string.Equals(currentHostId, lastSyncHostId, StringComparison.Ordinal))
+                    {
+                        lastSyncHostId = currentHostId;
+                        if (!string.IsNullOrEmpty(currentHostId)) _playtimeSync.RequestSync("paired");
+                    }
+                }
 
                 if (tick % 3 == 0)
                 {

@@ -219,6 +219,12 @@ public sealed class HostPairingService : IDisposable
         lock (_lock) return _identity.HostSecret;
     }
 
+    /// <summary>host_id + segredo para chamadas autenticadas do host às Edge Functions (vazio se não pareado).</summary>
+    public (string HostId, string HostSecret) GetSyncIdentity()
+    {
+        lock (_lock) return (_identity.HostId ?? string.Empty, _identity.HostSecret ?? string.Empty);
+    }
+
     public bool VerifyDeviceToken(string? candidateToken)
         => GetDeviceTokenState(candidateToken) == DeviceTokenState.Valid;
 

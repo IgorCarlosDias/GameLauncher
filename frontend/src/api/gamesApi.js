@@ -7,6 +7,8 @@ export const gamesApi = {
   searchCovers: (id, query) =>
     http.get(`/games/${id}/covers`, { params: { query } }).then((r) => r.data?.covers || []),
   update: (id, payload) => http.put(`/games/${id}`, payload).then((r) => r.data),
+  /** Sincroniza o tempo dos jogos locais com a conta (o PC limita a frequência). */
+  syncPlaytime: () => http.post("/games/playtime/sync").then((r) => r.data),
 
   play: (id) => http.post("/play", { id }).then((r) => r.data),
   getActive: () => http.get("/system/active-game").then((r) => r.data),

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using GameLauncher.Core.Models;
@@ -66,6 +67,17 @@ builder.Services.AddSingleton(sp =>
                 wol.BroadcastIp,
                 cfg.AppVersion);
         },
+        log: msg => logger.LogInformation("{Msg}", msg));
+});
+builder.Services.AddSingleton(sp =>
+{
+    var cfg = sp.GetRequiredService<HostConfigService>();
+    var pairing = sp.GetRequiredService<HostPairingService>();
+    var logger = sp.GetRequiredService<ILogger<PlaytimeCloudSyncService>>();
+    return new PlaytimeCloudSyncService(
+        sp.GetRequiredService<DatabaseService>(),
+        pairing.GetSyncIdentity,
+        () => (cfg.SupabaseUrl, cfg.SupabaseKey),
         log: msg => logger.LogInformation("{Msg}", msg));
 });
 builder.Services.AddSingleton<WsConnectionManager>();
@@ -202,7 +214,7 @@ app.MapGet("/games/{id:long}/covers", async (long id, string? q, DatabaseService
     return Results.Ok(new { success = true, query, covers });
 });
 
-app.MapPut("/games/{id:long}", async (long id, HttpRequest req, DatabaseService db, HostConfigService cfg, GenreAndCoverService gc) =>
+app.MapPut("/games/{id:long}", async (long id, HttpRequest req, DatabaseService db, HostConfigService cfg, GenreAndCoverService gc, PlaytimeCloudSyncService playtimeSync) =>
 {
     var game = await db.GetGameByIdAsync(id);
     if (game is null) return Results.NotFound(new { success = false, message = "Jogo não encontrado." });
@@ -263,6 +275,7 @@ app.MapPut("/games/{id:long}", async (long id, HttpRequest req, DatabaseService 
             playTime = Math.Clamp(requested.Value, 0, 100_000L * 3600);
         }
     }
+    bool playTimeEdited = playTime != game.PlayTime;
 
     await db.ExecuteAsync("""
         UPDATE games
@@ -270,6 +283,15 @@ app.MapPut("/games/{id:long}", async (long id, HttpRequest req, DatabaseService 
         WHERE id = $id
         """,
         ("$cn", customName), ("$g", genre), ("$sid", steamId), ("$cov", cover), ("$sp", savePath), ("$pt", playTime), ("$id", id));
+
+    // Edição manual vira a nova base do merge com a nuvem (pode diminuir o tempo); envio em segundo plano
+    if (playTimeEdited)
+    {
+        await db.ExecuteAsync(
+            "UPDATE games SET playtime_manual_at = $m, playtime_dirty = 1 WHERE id = $id",
+            ("$m", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture)), ("$id", id));
+        playtimeSync.RequestSync("manual_edit");
+    }
 
     // Remove a capa local anterior quando ela deixa de ser usada (evita acúmulo de arquivos duplicados em covers/)
     if (!string.IsNullOrWhiteSpace(game.Cover) &&
@@ -486,7 +508,7 @@ app.MapGet("/times/export", async (DatabaseService db) =>
     });
 });
 
-app.MapPost("/times/import", async (HttpRequest req, DatabaseService db) =>
+app.MapPost("/times/import", async (HttpRequest req, DatabaseService db, PlaytimeCloudSyncService playtimeSync) =>
 {
     var body = await ReadJsonBodyAsync(req);
     if (!body.HasValue || !body.Value.TryGetProperty("games", out var arr) || arr.ValueKind != JsonValueKind.Array)
@@ -507,12 +529,32 @@ app.MapPost("/times/import", async (HttpRequest req, DatabaseService db) =>
         if (!pt.HasValue) pt = GameLibraryService.ParseHumanDuration(GetString(item, "playTimeFormatted"));
         if (pt.HasValue && pt.Value > matched.PlayTime)
         {
-            await db.ExecuteAsync("UPDATE games SET play_time = $pt WHERE id = $id", ("$pt", pt.Value), ("$id", matched.Id));
+            await db.ExecuteAsync("UPDATE games SET play_time = $pt, playtime_dirty = 1 WHERE id = $id", ("$pt", pt.Value), ("$id", matched.Id));
             updated++;
         }
     }
+    if (updated > 0) playtimeSync.RequestSync("import");
     return Results.Ok(new { success = true, updated });
 });
+
+// ===== Tempo de jogos locais na conta (Supabase) =====
+// Disparado pelo app ao abrir a biblioteca; limitado no serviço e com teto de 10 s para não travar a tela.
+app.MapPost("/games/playtime/sync", async (PlaytimeCloudSyncService playtimeSync) =>
+{
+    var result = await playtimeSync.SyncFromAppAsync(TimeSpan.FromSeconds(10));
+    return Results.Ok(new
+    {
+        success = result.Ok || result.Skipped,
+        synced = result.Ok && !result.Skipped,
+        sent = result.Sent,
+        changed = result.Changed,
+        error = result.Ok ? null : result.Error,
+        status = await playtimeSync.GetStatusAsync()
+    });
+});
+
+app.MapGet("/games/playtime/sync-status", async (PlaytimeCloudSyncService playtimeSync)
+    => Results.Ok(await playtimeSync.GetStatusAsync()));
 
 app.MapGet("/supabase/status", (HostConfigService cfg) => Results.Ok(new
 {
@@ -1035,6 +1077,8 @@ static object ToFrontendGameDto(GameRecord g) => new
     steamId = g.SteamId,
     playTime = g.PlayTime,
     playTimeFormatted = GameLibraryService.FormatDurationText(g.PlayTime),
+    // Tempo local ainda não confirmado na conta (só jogos não Steam)
+    playtimeSyncPending = PlaytimeCloudSyncService.IsLocalGame(g) && g.PlaytimeDirty == 1,
     playCount = g.PlayCount,
     favorite = g.Favorite == 1,
     lastPlayed = g.LastPlayed,
