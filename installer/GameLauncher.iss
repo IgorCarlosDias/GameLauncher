@@ -55,7 +55,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Criar atalho na Área de Trabalho"; GroupDescription: "Atalhos adicionais:"; Flags: checkedonce
 Name: "autostart"; Description: "Iniciar o agente do GameLauncher automaticamente ao entrar no Windows"; GroupDescription: "Inicialização:"; Flags: checkedonce
-Name: "firewall"; Description: "Configurar regras de Firewall do Windows (apenas rede Privada — TCP 3060, UDP 3061)"; GroupDescription: "Rede local:"; Flags: checkedonce
+Name: "firewall"; Description: "Configurar regras de Firewall do Windows (apenas rede Privada — TCP 3060 e 3062, UDP 3061)"; GroupDescription: "Rede local:"; Flags: checkedonce
 
 [Dirs]
 ; Todos os dados persistentes, SQLite WAL, host-config.json e segredos DPAPI ficam em %ProgramData%\GameLauncher
@@ -96,8 +96,8 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 ; 1. Registra e inicia o Windows Service nativo (Session 0, Automatic, LocalSystem)
 Filename: "cmd.exe"; Parameters: "/c sc.exe stop {#MyAppServiceName} >nul 2>&1 & sc.exe delete {#MyAppServiceName} >nul 2>&1 & ping -n 2 127.0.0.1 >nul & sc.exe create {#MyAppServiceName} binPath= """"""{app}\{#MyServiceExeName}"""""" start= auto DisplayName= ""GameLauncher Host Service"" & sc.exe description {#MyAppServiceName} ""Servico nativo de controle remoto, biblioteca de jogos e Wake-on-LAN do GameLauncher."" & sc.exe failure {#MyAppServiceName} reset= 86400 actions= restart/5000/restart/15000/restart/30000 & sc.exe start {#MyAppServiceName}"; Flags: runhidden waituntilterminated; StatusMsg: "Registrando e iniciando GameLauncher Host Service..."
 
-; 2. Configura Firewall do Windows estritamente no perfil Privado (TCP 3060 API/WS, UDP 3061 Discovery) e remove regra web legada (8060)
-Filename: "cmd.exe"; Parameters: "/c netsh advfirewall firewall delete rule name=""GameLauncher API"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Web"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Discovery"" >nul 2>&1 & netsh advfirewall firewall add rule name=""GameLauncher API"" dir=in action=allow protocol=TCP localport=3060 profile=private & netsh advfirewall firewall add rule name=""GameLauncher Discovery"" dir=in action=allow protocol=UDP localport=3061 profile=private"; Flags: runhidden waituntilterminated; Tasks: firewall; StatusMsg: "Configurando Firewall do Windows (Rede Privada)..."
+; 2. Configura Firewall do Windows estritamente no perfil Privado (TCP 3060 API/WS, TCP 3062 API/WS com HTTPS, UDP 3061 Discovery) e remove regra web legada (8060)
+Filename: "cmd.exe"; Parameters: "/c netsh advfirewall firewall delete rule name=""GameLauncher API"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Web"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Discovery"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher API TLS"" >nul 2>&1 & netsh advfirewall firewall add rule name=""GameLauncher API"" dir=in action=allow protocol=TCP localport=3060 profile=private & netsh advfirewall firewall add rule name=""GameLauncher API TLS"" dir=in action=allow protocol=TCP localport=3062 profile=private & netsh advfirewall firewall add rule name=""GameLauncher Discovery"" dir=in action=allow protocol=UDP localport=3061 profile=private"; Flags: runhidden waituntilterminated; Tasks: firewall; StatusMsg: "Configurando Firewall do Windows (Rede Privada)..."
 
 ; 2b. Auto-start do agente elevado via Tarefa Agendada (XML com RunLevel=Highest, sem limite de 72 h e sem regra de bateria).
 ;     O proprio GameLauncher.exe registra a tarefa e remove as chaves Run legadas (que o Windows ignora para apps elevados).
@@ -113,7 +113,7 @@ Filename: "{app}\{#MyAppExeName}"; Parameters: "{code:GetRelaunchParams}"; Flags
 Filename: "{app}\{#MyAppExeName}"; Description: "Abrir {#MyAppName} agora"; Flags: nowait postinstall skipifsilent shellexec
 
 [UninstallRun]
-Filename: "cmd.exe"; Parameters: "/c taskkill /F /IM {#MyAppExeName} >nul 2>&1 & schtasks /Delete /TN ""GameLauncher Tray Agent"" /F >nul 2>&1 & reg delete ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v GameLauncherTray /f >nul 2>&1 & reg delete ""HKLM\Software\Microsoft\Windows\CurrentVersion\Run"" /v GameLauncherTray /f >nul 2>&1 & sc.exe stop {#MyAppServiceName} >nul 2>&1 & ping -n 2 127.0.0.1 >nul & sc.exe delete {#MyAppServiceName} >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher API"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Web"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Discovery"" >nul 2>&1"; Flags: runhidden waituntilterminated; RunOnceId: "UninstallGameLauncherService"
+Filename: "cmd.exe"; Parameters: "/c taskkill /F /IM {#MyAppExeName} >nul 2>&1 & schtasks /Delete /TN ""GameLauncher Tray Agent"" /F >nul 2>&1 & reg delete ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v GameLauncherTray /f >nul 2>&1 & reg delete ""HKLM\Software\Microsoft\Windows\CurrentVersion\Run"" /v GameLauncherTray /f >nul 2>&1 & sc.exe stop {#MyAppServiceName} >nul 2>&1 & ping -n 2 127.0.0.1 >nul & sc.exe delete {#MyAppServiceName} >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher API"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Web"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher Discovery"" >nul 2>&1 & netsh advfirewall firewall delete rule name=""GameLauncher API TLS"" >nul 2>&1"; Flags: runhidden waituntilterminated; RunOnceId: "UninstallGameLauncherService"
 
 [Code]
 var

@@ -19,20 +19,7 @@ public static class LocalAdminKey
     public static string LoadOrCreate(string dataDir)
     {
         var path = GetPath(dataDir);
-        var dir = Path.GetDirectoryName(path)!;
-        var asSystem = DataDirectoryAcl.IsLocalSystem();
-
-        if (asSystem)
-        {
-            // Cria (ou reaplica, se já existia) a ACL fechada antes de gravar a chave
-            var info = new DirectoryInfo(dir);
-            if (info.Exists) info.SetAccessControl(DataDirectoryAcl.BuildRootSecurity());
-            else info.Create(DataDirectoryAcl.BuildRootSecurity());
-        }
-        else
-        {
-            Directory.CreateDirectory(dir);
-        }
+        EnsureSecureDirectory(dataDir);
 
         var existing = TryRead(dataDir);
         if (existing is not null) return existing;
@@ -42,6 +29,26 @@ public static class LocalAdminKey
         File.WriteAllText(tmp, key);
         File.Move(tmp, path, overwrite: true);
         return key;
+    }
+
+    /// <summary>
+    /// Pasta "secure" dos segredos locais. Como LocalSystem, cria (ou reaplica, se já existia)
+    /// a ACL fechada de SYSTEM e Administradores antes de qualquer gravação.
+    /// </summary>
+    public static string EnsureSecureDirectory(string dataDir)
+    {
+        var dir = Path.Combine(dataDir, "secure");
+        if (DataDirectoryAcl.IsLocalSystem())
+        {
+            var info = new DirectoryInfo(dir);
+            if (info.Exists) info.SetAccessControl(DataDirectoryAcl.BuildRootSecurity());
+            else info.Create(DataDirectoryAcl.BuildRootSecurity());
+        }
+        else
+        {
+            Directory.CreateDirectory(dir);
+        }
+        return dir;
     }
 
     /// <summary>GameLauncher.exe: lê a chave (precisa estar elevado). Devolve null se ausente ou inválida.</summary>

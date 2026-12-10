@@ -363,7 +363,7 @@ export async function listLinkedHosts() {
   const { data, error } = await supabase
     .from("hosts")
     .select(
-      "id, hostname, lan_ip, tailscale_ip, port, mac_address, broadcast_ip, app_version, last_seen_at"
+      "id, hostname, lan_ip, tailscale_ip, port, tls_port, tls_spki_sha256, mac_address, broadcast_ip, app_version, last_seen_at"
     )
     .order("last_seen_at", { ascending: false });
   if (error) throw error;

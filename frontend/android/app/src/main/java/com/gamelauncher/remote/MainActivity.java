@@ -11,7 +11,13 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(WolPlugin.class);
         registerPlugin(SecureStoragePlugin.class);
         registerPlugin(AppUpdaterPlugin.class);
+        registerPlugin(TlsPinPlugin.class);
         super.onCreate(savedInstanceState);
+
+        // HTTPS com o PC: certificado autoassinado aceito só se bater com o fixado no pareamento
+        if (getBridge() != null) {
+            getBridge().setWebViewClient(new PinnedWebViewClient(getBridge()));
+        }
 
         // No flavor sideload, o app roda em https://localhost (Secure Context) mas se conecta
         // ao host local em LAN/Tailscale via http:// e ws:// (IPs privados). O WebView bloqueia

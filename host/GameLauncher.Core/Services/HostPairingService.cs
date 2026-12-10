@@ -111,6 +111,13 @@ public sealed class HostPairingService : IDisposable
     public static string GenerateHostSecret()
         => "gl_hst_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
 
+    /// <summary>Porta HTTPS publicada no Supabase só quando há certificado válido (64 hex) e porta plausível.</summary>
+    public static int? TlsPortOrNull(HostSnapshot snap)
+        => snap.TlsPort is > 0 and <= 65535
+           && snap.TlsSpkiSha256 is { Length: 64 } spki && spki.All(Uri.IsHexDigit)
+            ? snap.TlsPort
+            : null;
+
     public static string GenerateDeviceToken()
         => "gl_dev_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
 
@@ -455,7 +462,9 @@ public sealed class HostPairingService : IDisposable
             mac_address = snap.Mac ?? string.Empty,
             broadcast_ip = snap.BroadcastIp ?? string.Empty,
             os_version = $"Windows {Environment.OSVersion.Version}",
-            app_version = snap.Version ?? string.Empty
+            app_version = snap.Version ?? string.Empty,
+            tls_port = TlsPortOrNull(snap),
+            tls_spki_sha256 = TlsPortOrNull(snap) is null ? null : snap.TlsSpkiSha256
         };
 
         using var doc = await PostEdgeAsync(edge.Url, edge.AnonKey, payload);
@@ -568,7 +577,9 @@ public sealed class HostPairingService : IDisposable
                 port = snap.Port > 0 ? snap.Port : 3060,
                 mac_address = snap.Mac ?? string.Empty,
                 broadcast_ip = snap.BroadcastIp ?? string.Empty,
-                app_version = snap.Version ?? string.Empty
+                app_version = snap.Version ?? string.Empty,
+                tls_port = TlsPortOrNull(snap),
+                tls_spki_sha256 = TlsPortOrNull(snap) is null ? null : snap.TlsSpkiSha256
             };
 
             using var _ = await PostEdgeAsync(edge.Value.Url, edge.Value.AnonKey, payload);

@@ -255,6 +255,9 @@ public sealed class HostConfigService
     }
 
     public int Port { get { lock (_lock) return ValidatePort(GetEnvInt("PORT") ?? _model.Port, DefaultApiPort); } }
+
+    /// <summary>Porta HTTPS/WSS da rede local (certificado próprio fixado no app): sempre API + 2 (3062 por padrão).</summary>
+    public int TlsPort => Port + 2;
     public int FrontendPort { get { lock (_lock) return ValidatePort(GetEnvInt("FRONTEND_PORT") ?? _model.FrontendPort, DefaultFrontendPort); } }
     public int DiscoveryUdpPort { get { lock (_lock) return ValidatePort(GetEnvInt("DISCOVERY_UDP_PORT") ?? _model.DiscoveryUdpPort, DefaultDiscoveryUdpPort); } }
     public string ServerIp { get { lock (_lock) return FirstNonEmpty(Environment.GetEnvironmentVariable("SERVER_IP"), _model.ServerIp, "127.0.0.1"); } }

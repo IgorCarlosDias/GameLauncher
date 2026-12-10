@@ -60,6 +60,17 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
+// HTTPS da rede local (migration 012): porta e SHA-256 da chave pública do certificado do PC.
+// Os dois vêm juntos e válidos, ou nenhum é gravado (o app continua em HTTP).
+function tlsFields(payload: Record<string, unknown>): { tls_port: number | null; tls_spki_sha256: string | null } {
+  const port = Number(payload?.tls_port);
+  const spki = String(payload?.tls_spki_sha256 || "").trim().toLowerCase();
+  if (Number.isInteger(port) && port > 0 && port <= 65535 && /^[0-9a-f]{64}$/.test(spki)) {
+    return { tls_port: port, tls_spki_sha256: spki };
+  }
+  return { tls_port: null, tls_spki_sha256: null };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -118,6 +129,7 @@ Deno.serve(async (req) => {
         pairing_device_token: pairingDeviceToken || null,
         os_version: String(payload.os_version || "Windows"),
         app_version: String(payload.app_version || ""),
+        ...tlsFields(payload),
         expires_at: expiresAt,
       });
 
@@ -196,6 +208,7 @@ Deno.serve(async (req) => {
         mac_address: String(payload.mac_address || ""),
         broadcast_ip: String(payload.broadcast_ip || ""),
         app_version: String(payload.app_version || ""),
+        ...tlsFields(payload),
         last_seen_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })

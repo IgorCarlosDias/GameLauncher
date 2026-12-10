@@ -8,6 +8,7 @@ import {
   setServerConfig,
 } from "../api/client";
 import { normalizeMac, setWolConfig, syncLearnedWolConfig } from "./wol";
+import { canPinTls, hasTlsPin, normalizeTlsPort, normalizeTlsSpki, pinHostCertificate } from "./tlsPin";
 
 export const LINKED_HOSTS_STORAGE_KEY = "gamelauncher_linked_hosts_v1";
 export const ACTIVE_HOST_STORAGE_KEY = "gamelauncher_active_host_v1";
@@ -246,6 +247,17 @@ export function normalizeLinkedHost(raw = {}, fallback = {}) {
 
   const wolPort = Number(raw.wolPort ?? raw.wol?.port ?? fallback.wolPort) || 9;
 
+  // Certificado do PC (HTTPS na rede local): só a conta na nuvem informa. Quando a origem traz o
+  // campo (pareamento ou lista da nuvem), ele vale, mesmo vazio; descobertas na rede não o trazem
+  // e mantêm o que já estava salvo.
+  const rawHasTls = "tlsSpki" in raw || "tls_spki_sha256" in raw;
+  const tlsSpki = rawHasTls
+    ? normalizeTlsSpki(raw.tlsSpki ?? raw.tls_spki_sha256)
+    : normalizeTlsSpki(fallback.tlsSpki);
+  const tlsPort = tlsSpki
+    ? normalizeTlsPort(rawHasTls ? raw.tlsPort ?? raw.tls_port : fallback.tlsPort)
+    : "";
+
   const id =
     cleanStr(raw.id) ||
     cleanStr(fallback.id) ||
@@ -260,6 +272,8 @@ export function normalizeLinkedHost(raw = {}, fallback = {}) {
     broadcastIp,
     port,
     protocol,
+    tlsPort: tlsSpki && tlsPort ? tlsPort : "",
+    tlsSpki: tlsSpki && tlsPort ? tlsSpki : "",
     wolPort,
     deviceToken,
     appVersion,
@@ -381,6 +395,8 @@ export function syncCloudLinkedHosts(profileKey = "local", cloudHosts = [], isOn
       tailscaleIp: ch.tailscale_ip,
       broadcastIp: ch.broadcast_ip,
       port: ch.port || DEFAULT_API_PORT,
+      tlsPort: ch.tls_port ?? "",
+      tlsSpki: ch.tls_spki_sha256 ?? "",
       macAddress: ch.mac_address,
       appVersion: ch.app_version,
       lastSeenAt: ch.last_seen_at,
@@ -399,7 +415,12 @@ export function syncCloudLinkedHosts(profileKey = "local", cloudHosts = [], isOn
     }
   }
 
-  return saveProfileHosts(profileKey, list);
+  const saved = saveProfileHosts(profileKey, list);
+  // Deixa os certificados fixados antes de qualquer conexão com esses PCs
+  for (const h of saved || []) {
+    if (hasTlsPin(h)) void pinHostCertificate(h);
+  }
+  return saved;
 }
 
 /**
@@ -513,7 +534,8 @@ export function getActiveLinkedHost(profileKey = "local") {
     const byCfg = hosts.find(
       (h) =>
         (h.lanIp === cfg.host || h.tailscaleIp === cfg.host) &&
-        String(h.port || DEFAULT_API_PORT) === String(cfg.port || DEFAULT_API_PORT)
+        (String(h.port || DEFAULT_API_PORT) === String(cfg.port || DEFAULT_API_PORT) ||
+          (h.tlsPort && String(h.tlsPort) === String(cfg.port)))
     );
     if (byCfg) return byCfg;
   }
@@ -530,16 +552,21 @@ export function resolveHostTargetIp(host) {
  */
 export function selectLinkedHost(profileKey = "local", host) {
   if (!host) return null;
-  const normalized = normalizeLinkedHost(host);
-  upsertLinkedHost(profileKey, normalized);
+  const incoming = normalizeLinkedHost(host);
+  const saved = upsertLinkedHost(profileKey, incoming) || [];
+  // Usa o registro mesclado: uma descoberta na rede mantém o certificado que veio da nuvem
+  const normalized = saved.find((h) => isSameHost(h, incoming)) || incoming;
   setActiveLinkedHostId(profileKey, normalized.id);
 
   const targetIp = resolveHostTargetIp(normalized);
   if (targetIp) {
+    // PC com certificado fixado: HTTPS/WSS na porta própria, sem voltar para HTTP
+    const useTls = canPinTls() && hasTlsPin(normalized);
+    if (useTls) void pinHostCertificate(normalized);
     setServerConfig({
-      protocol: normalized.protocol || "http:",
+      protocol: useTls ? "https:" : normalized.protocol || "http:",
       host: targetIp,
-      port: String(normalized.port || DEFAULT_API_PORT),
+      port: String(useTls ? normalized.tlsPort : normalized.port || DEFAULT_API_PORT),
     });
   }
 
