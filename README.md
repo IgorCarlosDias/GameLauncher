@@ -300,12 +300,12 @@ Isso cria regras liberando as portas `3060` e `8060` estritamente para a sua sub
   - 🔄 **Atualização automática:** Baixa o instalador da última release, confere o SHA-256, instala em silêncio e reabre o programa ao terminar (ou reabre a versão atual se a instalação falhar). Log do instalador em `%ProgramData%\GameLauncher\logs\update-v<versão>.log`.
 
 ### Scripts PowerShell & Automação
-- **`gamelauncher-manager.ps1`**: Gerenciador via PowerShell com menu interativo no terminal ou parâmetros (`-Action Start`, `-Action Stop`, `-Action Firewall`, `-Action AutoStart`, `-Action OpenBrowser`).
+- **`gamelauncher-manager.ps1`**: Gerenciador via PowerShell com menu interativo no terminal ou parâmetros (`-Action Start`, `-Action Stop`, `-Action Firewall`, `-Action AutoStart`).
 - **`start-gamelauncher.ps1`**: Inicia backend e frontend como Administrador (suporta flag `-Hidden`).
 - **`stop-gamelauncher.ps1`**: Encerra os processos nas portas configuradas e `syscontrol`.
 - **`setup-firewall.ps1`**: Configura as regras restritas no Firewall do Windows.
 - **`setup-autostart.ps1`**: Configura o Agendador de Tarefas para iniciar com o Windows como Administrador silencioso.
-- **`build.ps1`**: Compila os binários nativos com o `csc.exe` do Windows: `.\build.ps1` (`GameLauncher.exe`), `.\build.ps1 -Target SysControl` (`backend\syscontrol.exe`, gerando `syscontrol_new.exe` se estiver em uso) ou `.\build.ps1 -Target All`.
+- **`build.ps1`**: Compila a solução .NET 8 do host (`host\GameLauncher.Host.sln`) com o `dotnet`: `.\build.ps1` (build de depuração), `.\build.ps1 -Release` (publica `GameLauncher.Service` e `GameLauncher.exe` self-contained win-x64 em `host\publish\win-x64`) ou `.\build.ps1 -Test` (roda os testes xUnit).
 
 ### 🧪 Testes & CI/CD
 - **Testes do backend**: `cd backend && npm test` (ou `npm run test:coverage`) — suíte com o test runner nativo do Node cobrindo segurança de rede/token, validação de URLs de capas, parsers de conquistas (INI/JSON/VDF binário) e importação de tempos.
