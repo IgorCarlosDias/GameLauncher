@@ -107,6 +107,22 @@ public sealed class ApiAndWebSocketIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task DeviceName_RequiresAuthAndIgnoresNonDeviceTokens()
+    {
+        var anon = _factory.CreateClient();
+        var unauth = await anon.PostAsJsonAsync("/device/name", new { deviceName = "Pixel 8" });
+        Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
+
+        using var client = CreateAuthedClient(); // token de API, não de aparelho pareado
+        var ok = await client.PostAsJsonAsync("/device/name", new { deviceName = "Pixel 8" });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Contains("\"found\":false", await ok.Content.ReadAsStringAsync());
+
+        var bad = await client.PostAsJsonAsync("/device/name", new { deviceName = " \u0000 " });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
+    [Fact]
     public async Task Discover_IsPublicAndNeverExposesSecrets()
     {
         var client = _factory.CreateClient();

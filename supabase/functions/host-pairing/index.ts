@@ -144,7 +144,7 @@ Deno.serve(async (req) => {
 
     const { data, error } = await admin
       .from("host_pairing_codes")
-      .select("status, claimed_host_id, claimed_by_user_id, expires_at")
+      .select("status, claimed_host_id, claimed_by_user_id, claimed_device_name, claimed_device_install_id, expires_at")
       .eq("code", code)
       .eq("poll_token", pollToken)
       .maybeSingle();
@@ -169,6 +169,9 @@ Deno.serve(async (req) => {
       host_id: data.claimed_host_id || null,
       user_id: data.claimed_by_user_id || null,
       claimed_by_name: claimedByName,
+      // Nome amigável e ID de instalação informados pelo celular (migration 009)
+      device_name: data.status === "claimed" ? data.claimed_device_name || "" : "",
+      device_install_id: data.status === "claimed" ? data.claimed_device_install_id || "" : "",
     });
   }
 

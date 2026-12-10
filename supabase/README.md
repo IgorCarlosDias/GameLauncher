@@ -12,9 +12,10 @@ Esta pasta contém a infraestrutura de nuvem da **Fase 1**:
 
 ### Opção A — Pelo Supabase Dashboard (mais rápido)
 1. Acesse o **SQL Editor** do seu projeto no [Supabase Dashboard](https://supabase.com/dashboard).
-2. Copie e execute, em ordem, o conteúdo de cada arquivo em `supabase/migrations/` (`001_…` até o mais recente, atualmente `008_local_game_playtime.sql`).
+2. Copie e execute, em ordem, o conteúdo de cada arquivo em `supabase/migrations/` (`001_…` até o mais recente, atualmente `009_pairing_device_name.sql`).
 3. A `007` muda a forma como o segredo do PC é validado: logo depois dela, publique as Edge Functions `host-pairing` e `host-sync` (`npx supabase functions deploy host-pairing host-sync`). Entre os dois passos, o heartbeat dos PCs falha por alguns minutos e se recupera sozinho.
 4. A `008` cria `local_game_playtime` (tempo de jogos locais/não Steam por conta, separado de `games`, que é da Steam). Publique em seguida a `host-sync` (`npx supabase functions deploy host-sync --no-verify-jwt`). Até lá, os PCs v1.43+ mantêm os tempos como pendentes no SQLite e enviam sozinhos depois — nada se perde.
+5. A `009` guarda o nome do celular e o ID de instalação ao usar o código de pareamento (nova sobrecarga `claim_host_pairing_code(p_code, p_device_name, p_device_install_id)`; a versão de 1 argumento continua igual para apps antigos). Publique em seguida a `host-pairing` (`npx supabase functions deploy host-pairing --no-verify-jwt`) para o PC receber o nome no `poll`. Sem a 009, o app v1.44+ volta sozinho para a chamada antiga.
 
 ### Opção B — Via Supabase CLI
 ```powershell

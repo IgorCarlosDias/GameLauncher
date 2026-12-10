@@ -9,6 +9,8 @@ export const systemApi = {
   wake: (payload) => wakeHttp.post("/system/wake", payload || {}).then(data),
 
   getStats: () => http.get("/system/stats").then(data),
+  /** Informa ao PC o nome atual deste celular (lista de aparelhos vinculados). */
+  reportDeviceName: (deviceName) => http.post("/device/name", { deviceName }).then(data),
   getAudio: () => http.get("/system/audio").then(data),
   getDisplay: () => http.get("/system/display").then(data),
 

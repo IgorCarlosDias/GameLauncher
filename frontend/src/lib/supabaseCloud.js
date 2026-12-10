@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { isNativeApp } from "../api";
+import { getDeviceInstallId, getDeviceName } from "./deviceIdentity";
 
 const SUPABASE_URL = String(import.meta.env.VITE_SUPABASE_URL || "").trim().replace(/\/+$/, "");
 const SUPABASE_ANON_KEY = String(import.meta.env.VITE_SUPABASE_ANON_KEY || "").trim();
@@ -366,9 +367,18 @@ export async function claimPairingCode(code) {
   if (clean.length !== 6) {
     throw new Error("Digite os 6 dígitos exibidos no PC.");
   }
-  const { data, error } = await supabase.rpc("claim_host_pairing_code", {
+  // Nome do aparelho + ID de instalação: o PC mostra o nome na lista de aparelhos vinculados
+  // e atualiza o mesmo registro se este celular parear de novo.
+  const [deviceName, installId] = await Promise.all([getDeviceName(), getDeviceInstallId()]);
+  let { data, error } = await supabase.rpc("claim_host_pairing_code", {
     p_code: clean,
+    p_device_name: deviceName,
+    p_device_install_id: installId,
   });
+  // Banco ainda sem a migration 009: cai para a versão antiga (sem nome), sem impedir o pareamento
+  if (error && (error.code === "PGRST202" || /could not find the function/i.test(error.message || ""))) {
+    ({ data, error } = await supabase.rpc("claim_host_pairing_code", { p_code: clean }));
+  }
   if (error) throw error;
   // A partir da migration 006 as falhas voltam como { success: false } (para registrar a tentativa)
   if (data && data.success === false) {

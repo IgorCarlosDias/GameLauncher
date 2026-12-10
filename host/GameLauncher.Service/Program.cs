@@ -178,6 +178,21 @@ app.MapPost("/host/pairing/devices/revoke-all", (HostPairingService pairing) =>
     return Results.Ok(new { success = true, revokedCount = count });
 });
 
+// O celular informa o próprio nome (ex.: renomeado nas configurações do Android).
+// Fora de /host/pairing: autenticado pelo token do aparelho no middleware; só altera a linha desse token.
+app.MapPost("/device/name", async (HttpRequest req, HostPairingService pairing) =>
+{
+    var body = await ReadJsonBodyAsync(req);
+    var name = GetString(body, "deviceName") ?? GetString(body, "device_name");
+    var token = SecurityGuard.ExtractRequestToken(req.Headers.Authorization.ToString(), req.Headers["x-api-token"].ToString());
+    if (PairedDeviceNames.Sanitize(name).Length == 0)
+        return Results.BadRequest(new { success = false, message = "Nome do aparelho inválido." });
+
+    var (found, changed) = pairing.UpdateDeviceName(token, name);
+    // Token de API/local (não é de aparelho pareado): nada a atualizar, mas não é erro
+    return Results.Ok(new { success = true, found, changed });
+});
+
 app.MapPost("/host/pairing/ping", async (HostPairingService pairing) =>
 {
     var ok = await pairing.SendHeartbeatOnceAsync();

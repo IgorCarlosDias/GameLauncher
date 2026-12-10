@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using GameLauncher.Core.Models;
 
 namespace GameLauncher
 {
@@ -340,25 +341,29 @@ namespace GameLauncher
         private sealed class PairedDeviceItem
         {
             public string Id { get; set; } = "";
-            public string Name { get; set; } = "Dispositivo";
+            /// <summary>Nome do telefone já com fallback ("Dispositivo sem nome", ID curto em nomes padrão antigos).</summary>
+            public string DisplayName { get; set; } = PairedDeviceNames.Unnamed;
             public string CreatedAt { get; set; } = "";
             public string LastUsedAt { get; set; } = "";
             public bool IsGuest { get; set; }
             public string AccountLabel { get; set; } = "";
 
+            /// <summary>Nome do telefone primeiro; papel, datas em seguida.</summary>
             public override string ToString()
             {
-                string used = string.IsNullOrEmpty(LastUsedAt) ? "Nunca usado" : "Último uso: " + FormatShortDate(LastUsedAt);
-                string who = IsGuest
-                    ? "Convidado" + (string.IsNullOrEmpty(AccountLabel) ? "" : " (" + AccountLabel + ")")
-                    : "";
-                return string.IsNullOrEmpty(who) ? $"{Name}  ·  {used}" : $"{Name}  ·  {who}  ·  {used}";
+                var parts = new List<string> { DisplayName };
+                if (IsGuest)
+                    parts.Add("Convidado" + (string.IsNullOrEmpty(AccountLabel) ? "" : " (" + AccountLabel + ")"));
+                if (!string.IsNullOrEmpty(CreatedAt))
+                    parts.Add("Vinculado " + FormatShortDate(CreatedAt, withTime: false));
+                parts.Add(string.IsNullOrEmpty(LastUsedAt) ? "Nunca usado" : "Último uso " + FormatShortDate(LastUsedAt, withTime: true));
+                return string.Join("  ·  ", parts);
             }
 
-            private static string FormatShortDate(string iso)
+            private static string FormatShortDate(string iso, bool withTime)
             {
                 return DateTime.TryParse(iso, null, System.Globalization.DateTimeStyles.RoundtripKind, out var dt)
-                    ? dt.ToLocalTime().ToString("dd/MM HH:mm")
+                    ? dt.ToLocalTime().ToString(withTime ? "dd/MM HH:mm" : "dd/MM/yyyy")
                     : iso;
             }
         }
@@ -379,7 +384,10 @@ namespace GameLauncher
                             devices.Add(new PairedDeviceItem
                             {
                                 Id = GetStr(el, "id"),
-                                Name = GetStr(el, "name") is { Length: > 0 } n ? n : "Dispositivo Android",
+                                // displayName vem pronto do serviço; serviço antigo → mesmo fallback aqui
+                                DisplayName = GetStr(el, "displayName") is { Length: > 0 } dn
+                                    ? dn
+                                    : PairedDeviceNames.Display(GetStr(el, "name"), GetStr(el, "id")),
                                 CreatedAt = GetStr(el, "createdAt"),
                                 LastUsedAt = GetStr(el, "lastUsedAt"),
                                 IsGuest = GetStr(el, "role") == "guest",
@@ -430,7 +438,7 @@ namespace GameLauncher
         {
             using var dlg = new Form
             {
-                Text = "Selecionar Dispositivos para Revogar",
+                Text = "Aparelhos vinculados",
                 StartPosition = FormStartPosition.CenterParent,
                 FormBorderStyle = FormBorderStyle.FixedDialog,
                 MaximizeBox = false,
@@ -438,15 +446,15 @@ namespace GameLauncher
                 ShowInTaskbar = false,
                 BackColor = Theme.Bg,
                 ForeColor = Theme.Text,
-                ClientSize = new Size(Theme.Px(400), Theme.Px(300))
+                ClientSize = new Size(Theme.Px(520), Theme.Px(320))
             };
 
             var info = new Label
             {
-                Text = "Marque os dispositivos específicos cujo acesso será revogado:",
+                Text = $"{devices.Count} aparelho(s) com acesso a este PC. Marque os que devem perder o acesso:",
                 Font = Theme.Small,
                 ForeColor = Theme.Muted,
-                Bounds = Theme.Area(16, 14, 368, 22)
+                Bounds = Theme.Area(16, 14, 488, 22)
             };
 
             var list = new CheckedListBox
@@ -456,14 +464,16 @@ namespace GameLauncher
                 ForeColor = Theme.Text,
                 BorderStyle = BorderStyle.FixedSingle,
                 Font = Theme.Small,
-                Bounds = Theme.Area(16, 42, 368, 194)
+                HorizontalScrollbar = true,
+                IntegralHeight = false,
+                Bounds = Theme.Area(16, 42, 488, 214)
             };
             foreach (var d in devices) list.Items.Add(d, false);
 
-            var btnCancel = new FlatButton("Cancelar", ButtonKind.Utility) { Bounds = Theme.Area(16, 248, 176, 36) };
+            var btnCancel = new FlatButton("Cancelar", ButtonKind.Utility) { Bounds = Theme.Area(16, 268, 236, 36) };
             btnCancel.Click += delegate { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
 
-            var btnConfirm = new FlatButton("Revogar Selecionados", ButtonKind.DangerOutline) { Bounds = Theme.Area(208, 248, 176, 36) };
+            var btnConfirm = new FlatButton("Revogar selecionados", ButtonKind.DangerOutline) { Bounds = Theme.Area(268, 268, 236, 36) };
             btnConfirm.Click += delegate
             {
                 if (list.CheckedItems.Count == 0)
