@@ -22,6 +22,9 @@ public sealed class GameLibraryService
 
     public event Action<List<ActiveGameState>>? ActiveGamesChanged;
 
+    /// <summary>Tempo de jogo de um jogo mudou (fim de sessão) — usado para sincronizar com a nuvem.</summary>
+    public event Action<long>? PlaytimeChanged;
+
     public GameLibraryService(
         DatabaseService db,
         HostConfigService config,
@@ -195,7 +198,7 @@ public sealed class GameLibraryService
         if (durationSec > 0)
         {
             await _db.ExecuteAsync(
-                "UPDATE games SET play_time = COALESCE(play_time, 0) + $dur, last_played = $lp WHERE id = $id",
+                "UPDATE games SET play_time = COALESCE(play_time, 0) + $dur, last_played = $lp, playtime_dirty = 1 WHERE id = $id",
                 ("$dur", durationSec),
                 ("$lp", endedUtc.ToString("O")),
                 ("$id", gameId));
@@ -209,6 +212,7 @@ public sealed class GameLibraryService
         }
 
         ActiveGamesChanged?.Invoke(GetActiveGamesSnapshot());
+        if (durationSec > 0) PlaytimeChanged?.Invoke(gameId);
         return new { gameId, name = state.Name, duration = durationSec };
     }
 

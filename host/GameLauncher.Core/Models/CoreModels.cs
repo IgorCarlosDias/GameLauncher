@@ -166,6 +166,17 @@ public sealed class GameRecord
 
     [JsonPropertyName("last_save_backup_at")]
     public string? LastSaveBackupAt { get; set; }
+
+    /// <summary>Data (ISO UTC) da última edição manual do tempo; base do merge com a nuvem.</summary>
+    [JsonPropertyName("playtime_manual_at")]
+    public string? PlaytimeManualAt { get; set; }
+
+    /// <summary>1 = tempo alterado localmente e ainda não confirmado pela nuvem.</summary>
+    [JsonPropertyName("playtime_dirty")]
+    public int PlaytimeDirty { get; set; } = 1;
+
+    [JsonPropertyName("playtime_synced_at")]
+    public string? PlaytimeSyncedAt { get; set; }
 }
 
 public sealed class SessionRecord

@@ -12,8 +12,9 @@ Esta pasta contém a infraestrutura de nuvem da **Fase 1**:
 
 ### Opção A — Pelo Supabase Dashboard (mais rápido)
 1. Acesse o **SQL Editor** do seu projeto no [Supabase Dashboard](https://supabase.com/dashboard).
-2. Copie e execute, em ordem, o conteúdo de cada arquivo em `supabase/migrations/` (`001_…` até o mais recente, atualmente `007_host_secret_hash.sql`).
+2. Copie e execute, em ordem, o conteúdo de cada arquivo em `supabase/migrations/` (`001_…` até o mais recente, atualmente `008_local_game_playtime.sql`).
 3. A `007` muda a forma como o segredo do PC é validado: logo depois dela, publique as Edge Functions `host-pairing` e `host-sync` (`npx supabase functions deploy host-pairing host-sync`). Entre os dois passos, o heartbeat dos PCs falha por alguns minutos e se recupera sozinho.
+4. A `008` cria `local_game_playtime` (tempo de jogos locais/não Steam por conta, separado de `games`, que é da Steam). Publique em seguida a `host-sync` (`npx supabase functions deploy host-sync --no-verify-jwt`). Até lá, os PCs v1.43+ mantêm os tempos como pendentes no SQLite e enviam sozinhos depois — nada se perde.
 
 ### Opção B — Via Supabase CLI
 ```powershell

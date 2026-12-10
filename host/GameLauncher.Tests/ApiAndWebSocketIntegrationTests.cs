@@ -77,6 +77,18 @@ public sealed class ApiAndWebSocketIntegrationTests : IDisposable
 
         var bad = await client.PutAsJsonAsync($"/games/{id}", new { playTime = "abc" });
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+
+        // Edição manual vira base do merge com a nuvem e fica pendente de envio
+        var db = (GameLauncher.Core.Services.DatabaseService)_factory.Services.GetService(typeof(GameLauncher.Core.Services.DatabaseService))!;
+        var stored = await db.GetGameByIdAsync(id);
+        Assert.NotNull(stored!.PlaytimeManualAt);
+        Assert.Equal(1, stored.PlaytimeDirty);
+        Assert.Contains("\"playtimeSyncPending\":true", await r3.Content.ReadAsStringAsync());
+
+        // Sem pareamento: sincronização pelo app não falha nem trava
+        var sync = await client.PostAsync("/games/playtime/sync", null);
+        Assert.Equal(HttpStatusCode.OK, sync.StatusCode);
+        Assert.Contains("\"synced\":false", await sync.Content.ReadAsStringAsync());
     }
 
     [Fact]

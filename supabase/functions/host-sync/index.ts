@@ -15,6 +15,43 @@ async function sha256Hex(value: string): Promise<string> {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// ===== Tempo de jogo de jogos locais =====
+const MAX_PLAYTIME_ROWS = 500;
+const MAX_PLAYTIME_SECONDS = 360_000_000; // 100.000 h
+// Relógio do PC adiantado: datas no futuro viram "agora" (não ficam travadas à frente
+// de edições legítimas feitas depois em outro aparelho).
+
+type PlaytimeRow = {
+  game_key: string;
+  name: string;
+  playtime_seconds: number;
+  last_played_at: string | null;
+  manual_edit_at: string | null;
+};
+
+function sanitizeIso(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms) || ms < Date.UTC(2000, 0, 1)) return null;
+  return new Date(Math.min(ms, Date.now())).toISOString();
+}
+
+function sanitizePlaytimeRow(raw: unknown): PlaytimeRow | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const key = typeof r.game_key === "string" ? r.game_key.trim() : "";
+  if (!key || key.length > 200) return null;
+  const seconds = Math.floor(Number(r.playtime_seconds));
+  if (!Number.isFinite(seconds) || seconds < 0) return null;
+  return {
+    game_key: key,
+    name: typeof r.name === "string" ? r.name.trim().slice(0, 200) : "",
+    playtime_seconds: Math.min(seconds, MAX_PLAYTIME_SECONDS),
+    last_played_at: sanitizeIso(r.last_played_at),
+    manual_edit_at: sanitizeIso(r.manual_edit_at),
+  };
+}
+
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -94,6 +131,39 @@ Deno.serve(async (req) => {
     }
 
     return jsonResponse({ success: true, synced: rows.length, user_id: userId });
+  }
+
+  // 1b. Tempo de jogo de jogos locais (não Steam): merge por conta + devolve o estado final
+  //     para o host hidratar o SQLite. Tabela própria (local_game_playtime), sem tocar em
+  //     public.games, que pertence à sincronização Steam.
+  if (action === "sync_local_playtime") {
+    const input = Array.isArray(payload?.rows) ? payload.rows : [];
+    if (input.length > MAX_PLAYTIME_ROWS) {
+      return jsonResponse({ error: `Máximo de ${MAX_PLAYTIME_ROWS} jogos por envio` }, 400);
+    }
+    const rows = input
+      .map(sanitizePlaytimeRow)
+      .filter((r: PlaytimeRow | null): r is PlaytimeRow => r !== null);
+
+    const { data, error } = await admin.rpc("merge_local_game_playtime", {
+      p_user_id: userId,
+      p_host_id: hostId,
+      p_rows: rows,
+    });
+    if (error) {
+      return jsonResponse({ error: "Falha ao sincronizar tempo de jogo" }, 500);
+    }
+
+    const out = (Array.isArray(data) ? data : []).map((r: Record<string, unknown>) => ({
+      game_key: r.game_key,
+      name: r.name,
+      playtime_seconds: Number(r.playtime_seconds) || 0,
+      last_played_at: r.last_played_at ?? null,
+      manual_edit_at: r.manual_edit_at ?? null,
+      revision: Number(r.revision) || 0,
+      updated_at: r.updated_at ?? null,
+    }));
+    return jsonResponse({ success: true, accepted: rows.length, rows: out });
   }
 
   // 2. Registrar metadados de backup de save isolado por user_id/host_id
