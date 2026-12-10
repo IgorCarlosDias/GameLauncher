@@ -25,6 +25,8 @@ public sealed class WsConnectionManager
         public required WebSocket Socket { get; init; }
         public string Ip { get; init; } = string.Empty;
         public volatile bool Authenticated;
+        /// <summary>Token que autenticou esta conexão; reconferido a cada mensagem e a cada revogação.</summary>
+        public string? Token;
         public long MsgWindowStartMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         public int MsgCount;
         public readonly SemaphoreSlim SendLock = new(1, 1);
@@ -87,6 +89,9 @@ public sealed class WsConnectionManager
                 activeGame = activeList.FirstOrDefault()
             });
         };
+
+        // Revogou/desvinculou no PC: derruba na hora as conexões cujo token deixou de valer
+        _pairing.DevicesChanged += () => _ = DropRevokedClientsAsync();
 
         _power.ScheduleChanged += sched =>
         {
@@ -196,7 +201,8 @@ public sealed class WsConnectionManager
         {
             Socket = ws,
             Ip = clientIp,
-            Authenticated = preAuthenticated
+            Authenticated = preAuthenticated,
+            Token = preAuthenticated ? headerToken : null
         };
         _clients[client.Id] = client;
 
@@ -330,11 +336,19 @@ public sealed class WsConnectionManager
                     return;
                 }
 
+                client.Token = token;
                 client.Authenticated = true;
                 _authTracker.Clear(client.Ip);
                 authCts.Cancel();
                 await SendAsync(client, new { type = "AUTH_OK" });
                 await SendInitialSnapshotAsync(client);
+                return;
+            }
+
+            // Defesa extra: token revogado por qualquer caminho (inclusive edição do arquivo) perde o canal
+            if (GetTokenState(client.Token ?? string.Empty) != DeviceTokenState.Valid)
+            {
+                await CloseRevokedAsync(client);
                 return;
             }
 
@@ -589,6 +603,51 @@ public sealed class WsConnectionManager
         finally
         {
             client.SendLock.Release();
+        }
+    }
+
+    /// <summary>Fecha as conexões autenticadas cujo token não é mais válido. Devolve quantas foram fechadas.</summary>
+    public async Task<int> DropRevokedClientsAsync()
+    {
+        int closed = 0;
+        foreach (var client in _clients.Values)
+        {
+            if (!client.Authenticated) continue;
+            if (GetTokenState(client.Token ?? string.Empty) == DeviceTokenState.Valid) continue;
+            await CloseRevokedAsync(client);
+            closed++;
+        }
+        if (closed > 0) _logger.LogInformation("[WS] {Count} conexão(ões) encerrada(s) após revogação.", closed);
+        return closed;
+    }
+
+    private async Task CloseRevokedAsync(WsClient client)
+    {
+        client.Authenticated = false; // para de receber broadcasts e comandos imediatamente
+        try
+        {
+            await SendAsync(client, new { type = "AUTH_REVOKED", message = "Acesso deste aparelho foi revogado no PC." });
+        }
+        catch { }
+
+        bool locked = false;
+        try
+        {
+            locked = await client.SendLock.WaitAsync(TimeSpan.FromSeconds(2));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            if (client.Socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
+                await client.Socket.CloseOutputAsync((WebSocketCloseStatus)4001, "revoked", cts.Token);
+        }
+        catch
+        {
+            try { client.Socket.Abort(); } catch { }
+        }
+        finally
+        {
+            if (locked)
+            {
+                try { client.SendLock.Release(); } catch (ObjectDisposedException) { }
+            }
         }
     }
 

@@ -9,6 +9,8 @@ using Xunit;
 
 namespace GameLauncher.Tests;
 
+// Mesma coleção dos outros testes que sobem o serviço: variáveis de ambiente do processo são globais
+[Collection("HostServiceEnvironment")]
 public sealed class ApiAndWebSocketIntegrationTests : IDisposable
 {
     private const string TestToken = "gl_sec_integration_test_token_123456";

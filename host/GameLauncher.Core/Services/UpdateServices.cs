@@ -5,6 +5,24 @@ using System.Text.RegularExpressions;
 
 namespace GameLauncher.Core.Services;
 
+/// <summary>
+/// Instalador baixado e verificado. Mantém o arquivo aberto só para leitura, sem compartilhar escrita
+/// nem exclusão: ninguém troca o executável entre a verificação e a execução. Descarte depois de iniciar.
+/// </summary>
+public sealed class VerifiedInstaller : IDisposable
+{
+    private readonly FileStream _lock;
+    public string Path { get; }
+
+    internal VerifiedInstaller(string path, FileStream lockStream)
+    {
+        Path = path;
+        _lock = lockStream;
+    }
+
+    public void Dispose() => _lock.Dispose();
+}
+
 public sealed record DesktopUpdateInfo(
     string CurrentVersion,
     string LatestVersion,
@@ -378,22 +396,32 @@ public sealed partial class UpdateServices
         return host is "github.com" or "api.github.com" or "objects.githubusercontent.com" or "release-assets.githubusercontent.com";
     }
 
-    public async Task<string> DownloadAndVerifyDesktopInstallerAsync(DesktopUpdateInfo info, IProgress<int>? progress = null, CancellationToken ct = default)
+    /// <summary>
+    /// Baixa o instalador para %ProgramData%\GameLauncher\updates (só SYSTEM/Administradores) e confere o SHA-256
+    /// publicado na mesma release. Falha fechada: sem checksum válido, nada é executado.
+    /// </summary>
+    public async Task<VerifiedInstaller> DownloadAndVerifyDesktopInstallerAsync(DesktopUpdateInfo info, IProgress<int>? progress = null, CancellationToken ct = default)
     {
         if (!IsAllowedGithubHttpsUrl(info.DownloadUrl))
             throw new InvalidOperationException("URL de atualização fora do domínio oficial GitHub HTTPS.");
+        if (!IsAllowedGithubHttpsUrl(info.Sha256Url))
+            throw new InvalidOperationException("A release não publica o checksum SHA-256 do instalador: atualização recusada.");
 
-        var tempUpdateDir = Path.Combine(Path.GetTempPath(), "GameLauncherUpdate");
-        Directory.CreateDirectory(tempUpdateDir);
-        var outPath = Path.Combine(tempUpdateDir, Path.GetFileName(info.AssetName));
-        var tmpPath = outPath + ".downloading";
+        var shaText = await _http.GetStringAsync(info.Sha256Url, ct);
+        var expected = ParseSha256Content(shaText);
+        if (string.IsNullOrEmpty(expected))
+            throw new InvalidOperationException("Checksum SHA-256 ausente ou inválido na release: atualização recusada.");
+
+        var updateDir = _config.Paths.TempUpdatesDir;
+        Directory.CreateDirectory(updateDir);
+        var outPath = Path.Combine(updateDir, $"GameLauncher-Setup-{Guid.NewGuid():N}.exe");
 
         using (var resp = await _http.GetAsync(info.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct))
         {
             resp.EnsureSuccessStatusCode();
             var total = resp.Content.Headers.ContentLength ?? info.SizeBytes;
             await using var src = await resp.Content.ReadAsStreamAsync(ct);
-            await using var dst = File.Create(tmpPath);
+            await using var dst = new FileStream(outPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
             var buf = new byte[65536];
             long readTotal = 0;
             int read;
@@ -405,22 +433,20 @@ public sealed partial class UpdateServices
             }
         }
 
-        if (!string.IsNullOrEmpty(info.Sha256Url) && IsAllowedGithubHttpsUrl(info.Sha256Url))
+        // Reabre só para leitura (sem FileShare.Write/Delete) e verifica o mesmo handle que ficará travado
+        var locked = new FileStream(outPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
         {
-            var shaText = await _http.GetStringAsync(info.Sha256Url, ct);
-            var expected = ParseSha256Content(shaText);
-            if (!string.IsNullOrEmpty(expected))
-            {
-                var actual = await ComputeFileSha256Async(tmpPath);
-                if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
-                {
-                    try { File.Delete(tmpPath); } catch { }
-                    throw new InvalidOperationException("Verificação de integridade SHA-256 falhou! Download descartado.");
-                }
-            }
+            var actual = await SHA256.HashDataAsync(locked, ct);
+            if (!CryptographicOperations.FixedTimeEquals(actual, Convert.FromHexString(expected)))
+                throw new InvalidOperationException("Verificação de integridade SHA-256 falhou! Download descartado.");
+            return new VerifiedInstaller(outPath, locked);
         }
-
-        File.Move(tmpPath, outPath, overwrite: true);
-        return outPath;
+        catch
+        {
+            locked.Dispose();
+            try { File.Delete(outPath); } catch { }
+            throw;
+        }
     }
 }

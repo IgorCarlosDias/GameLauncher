@@ -106,7 +106,7 @@ namespace GameLauncher
         private const int ServiceStopTimeoutSeconds = 15;
         private const int AfterUpdateGraceSeconds = 20;
         private static readonly TimeSpan AutoStartRecheck = TimeSpan.FromSeconds(30);
-        private static readonly System.Net.Http.HttpClient PairingHttp = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        private static readonly System.Net.Http.HttpClient PairingHttp = LocalAdminKeyHandler.CreateClient(TimeSpan.FromSeconds(5));
 
         // Layout em pixels lógicos (96 DPI)
         private const int WindowWidth = 480;
@@ -860,7 +860,9 @@ namespace GameLauncher
                     int step = pct / 25 * 25;
                     if (step > lastStep && step > 0) { lastStep = step; Log($"Download: {step}%", LogLevel.Info); }
                 });
-                string installerPath = await server.Updates.DownloadAndVerifyDesktopInstallerAsync(info, progress);
+                // Fica travado contra escrita/exclusão até o instalador iniciar (verificação e execução do mesmo arquivo)
+                using VerifiedInstaller installer = await server.Updates.DownloadAndVerifyDesktopInstallerAsync(info, progress);
+                string installerPath = installer.Path;
 
                 Directory.CreateDirectory(server.Paths.LogsDir);
                 string setupLog = Path.Combine(server.Paths.LogsDir, DesktopUpdateLaunch.LogFileName(info.LatestVersion));

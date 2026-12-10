@@ -66,6 +66,43 @@ public static partial class FileTransferService
     }
 
     /// <summary>True quando o caminho é raiz de unidade, UNC, sistema/programas, menu Iniciar/Startup ou pasta protegida.</summary>
+    /// <summary>
+    /// Pastas que não podem virar "pasta de jogos": o launcher executa o que encontra nela.
+    /// Bloqueia Windows, ProgramData (inclui os dados do GameLauncher), Inicializar, raiz de unidade e
+    /// caminhos de rede. Program Files continua permitido (bibliotecas da Steam ficam lá).
+    /// </summary>
+    public static bool IsForbiddenGameFolder(string? rawPath)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath)) return true;
+        string full;
+        try { full = NormalizeDir(rawPath); }
+        catch { return true; }
+
+        if (full.StartsWith(@"\\", StringComparison.Ordinal) || full.StartsWith("//", StringComparison.Ordinal))
+            return true;
+
+        var root = Path.GetPathRoot(full);
+        if (!string.IsNullOrEmpty(root) && string.Equals(NormalizeDir(root), full, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        foreach (var sf in new[]
+        {
+            Environment.SpecialFolder.Windows, Environment.SpecialFolder.CommonApplicationData,
+            Environment.SpecialFolder.Startup, Environment.SpecialFolder.CommonStartup,
+            Environment.SpecialFolder.StartMenu, Environment.SpecialFolder.CommonStartMenu
+        })
+        {
+            var dir = Environment.GetFolderPath(sf);
+            if (string.IsNullOrWhiteSpace(dir)) continue;
+            try
+            {
+                if (IsSameOrInside(full, NormalizeDir(dir))) return true;
+            }
+            catch { }
+        }
+        return false;
+    }
+
     public static bool IsProtectedPath(string? rawPath, IEnumerable<string>? extraRoots = null)
     {
         if (string.IsNullOrWhiteSpace(rawPath)) return true;

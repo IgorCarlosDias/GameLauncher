@@ -278,18 +278,29 @@ export async function linkSteamAccount({ keepHost = true } = {}) {
     throw new Error("Serviço Cloud não configurado.");
   }
   const session = await getCloudSession();
-  const redirect = encodeURIComponent(getAuthRedirectUrl());
-  const linkParam = session?.access_token
-    ? `&link_token=${encodeURIComponent(session.access_token)}`
-    : "";
+  if (!session?.access_token) {
+    throw new Error("Entre na sua conta antes de vincular a Steam.");
+  }
+  // O token da sessão vai só no cabeçalho desta chamada; a URL da Steam leva um código de uso único
+  const response = await fetch(`${SUPABASE_URL}/functions/v1/auth-steam?action=link_start`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+      apikey: SUPABASE_ANON_KEY,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ redirect_to: getAuthRedirectUrl() }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data?.url) {
+    throw new Error(data?.error || "Não foi possível iniciar a vinculação com a Steam.");
+  }
   saveOAuthReturnIntent({
     action: "link_steam",
     returnTab: "steam",
     keepHost,
   });
-  openExternalAuthUrl(
-    `${SUPABASE_URL}/functions/v1/auth-steam?action=start&redirect_to=${redirect}${linkParam}`
-  );
+  openExternalAuthUrl(data.url);
 }
 
 export async function signUpWithEmail({ name, email, password }) {

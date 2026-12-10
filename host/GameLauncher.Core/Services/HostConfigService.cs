@@ -29,9 +29,7 @@ public sealed class HostPaths
         var envData = Environment.GetEnvironmentVariable("GAMELAUNCHER_DATA_DIR");
 
         RootDir = ResolveRootDir(explicitRootDir ?? envRoot);
-        DataDir = !string.IsNullOrWhiteSpace(explicitDataDir ?? envData)
-            ? Path.GetFullPath((explicitDataDir ?? envData)!)
-            : GetDefaultProgramDataDir();
+        DataDir = ResolveDataDir(explicitDataDir ?? envData);
 
         var candidateFrontendDist = Path.Combine(RootDir, "frontend", "dist");
         var candidateWww = Path.Combine(RootDir, "wwwroot");
@@ -49,6 +47,13 @@ public sealed class HostPaths
         Directory.CreateDirectory(DataDir);
         Directory.CreateDirectory(CoversDir);
         Directory.CreateDirectory(LogsDir);
+    }
+
+    /// <summary>Pasta de dados sem criar nada: explícita, GAMELAUNCHER_DATA_DIR ou %ProgramData%\GameLauncher.</summary>
+    public static string ResolveDataDir(string? explicitDataDir = null)
+    {
+        var dir = explicitDataDir ?? Environment.GetEnvironmentVariable("GAMELAUNCHER_DATA_DIR");
+        return !string.IsNullOrWhiteSpace(dir) ? Path.GetFullPath(dir) : GetDefaultProgramDataDir();
     }
 
     public static string GetDefaultProgramDataDir()
@@ -263,7 +268,9 @@ public sealed class HostConfigService
     public string AllowedTailscaleIps { get { lock (_lock) return FirstNonEmpty(Environment.GetEnvironmentVariable("ALLOWED_TAILSCALE_IPS"), _model.AllowedTailscaleIps); } }
     public string TailscaleMagicDnsHost { get { lock (_lock) return FirstNonEmpty(Environment.GetEnvironmentVariable("TAILSCALE_MAGICDNS_HOST"), _model.TailscaleMagicDnsHost); } }
     public string ExtraAllowedOrigins { get { lock (_lock) return FirstNonEmpty(Environment.GetEnvironmentVariable("EXTRA_ALLOWED_ORIGINS"), _model.ExtraAllowedOrigins); } }
-    public string GithubRepo { get { lock (_lock) return FirstNonEmpty(Environment.GetEnvironmentVariable("GITHUB_REPO"), _model.GithubRepo, DefaultGithubRepo); } }
+    // Origem das atualizações fixa no binário: o agente elevado e o serviço (SYSTEM) baixam e executam
+    // instaladores/APKs daqui, então nem o host-config.json nem variáveis de ambiente podem redirecionar.
+    public string GithubRepo => DefaultGithubRepo;
     public bool EnableCloudSaves { get { lock (_lock) return _model.EnableCloudSaves; } }
     public double TouchpadSensitivity { get { lock (_lock) return _model.Automation.TouchpadSensitivity; } }
 
