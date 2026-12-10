@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.ServiceProcess;
 using GameLauncher.Core.Services;
@@ -9,11 +10,17 @@ using Microsoft.Win32;
 
 namespace GameLauncher
 {
+    /// <summary>Retrato do host num instante, obtido fora da thread da interface.</summary>
     internal sealed class ServerStatus
     {
+        /// <summary>API/WebSocket ouvindo na porta TCP.</summary>
         public bool Backend { get; set; }
-        public bool ServiceInstalled { get; set; }
-        public string ServiceState { get; set; } = "Não instalado";
+        /// <summary>Descoberta na rede local ouvindo na porta UDP.</summary>
+        public bool Discovery { get; set; }
+        public ScmState Scm { get; set; } = ScmState.NotInstalled;
+        public bool ServiceInstalled => Scm != ScmState.NotInstalled;
+        public string Address { get; set; } = "127.0.0.1";
+        public bool HasLan => !string.IsNullOrWhiteSpace(Address) && Address != "127.0.0.1";
         public bool Online => Backend;
     }
 
@@ -65,16 +72,47 @@ namespace GameLauncher
             }
         }
 
+        /// <summary>
+        /// Consulta portas em escuta (sem abrir conexão com o serviço), o estado no SCM e o IP da rede local.
+        /// Pode levar dezenas de milissegundos: chame fora da thread da interface.
+        /// </summary>
         public ServerStatus Probe()
         {
-            bool be = IsPortListening(BackendPort);
-            var (installed, state) = QueryWindowsService();
+            var (tcp, udp) = ListeningPorts(BackendPort, DiscoveryPort);
             return new ServerStatus
             {
-                Backend = be,
-                ServiceInstalled = installed,
-                ServiceState = state
+                Backend = tcp,
+                Discovery = udp,
+                Scm = QueryScmState(),
+                Address = Address
             };
+        }
+
+        /// <summary>Checagem leve (só a tabela de portas TCP) para diálogos que precisam saber se a API responde.</summary>
+        public bool IsApiListening() => ListeningPorts(BackendPort, DiscoveryPort).Tcp;
+
+        public ScmState QueryScmState()
+        {
+            try
+            {
+                using var sc = new ServiceController(WindowsServiceName);
+                return sc.Status switch
+                {
+                    ServiceControllerStatus.Running => ScmState.Running,
+                    ServiceControllerStatus.StartPending or ServiceControllerStatus.ContinuePending => ScmState.StartPending,
+                    ServiceControllerStatus.StopPending or ServiceControllerStatus.PausePending => ScmState.StopPending,
+                    ServiceControllerStatus.Stopped or ServiceControllerStatus.Paused => ScmState.Stopped,
+                    _ => ScmState.Other
+                };
+            }
+            catch (InvalidOperationException)
+            {
+                return ScmState.NotInstalled; // serviço não registrado (modo portátil/desenvolvimento)
+            }
+            catch
+            {
+                return ScmState.Other;
+            }
         }
 
         public (bool Installed, string State) QueryWindowsService()
@@ -270,6 +308,23 @@ namespace GameLauncher
             catch
             {
                 return false;
+            }
+        }
+
+        private static (bool Tcp, bool Udp) ListeningPorts(int tcpPort, int udpPort)
+        {
+            try
+            {
+                var props = IPGlobalProperties.GetIPGlobalProperties();
+                bool tcp = props.GetActiveTcpListeners().Any(ep => ep.Port == tcpPort);
+                bool udp = props.GetActiveUdpListeners().Any(ep => ep.Port == udpPort);
+                return (tcp, udp);
+            }
+            catch
+            {
+                // Tabela de portas indisponível: volta ao teste de conexão (sem dado de UDP)
+                bool tcp = IsPortListening(tcpPort);
+                return (tcp, tcp);
             }
         }
 
