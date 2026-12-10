@@ -34,6 +34,7 @@ import {
 } from "../../lib/linkedHosts";
 import BrandMark from "../brand/BrandMark";
 import ProviderIcon from "./ProviderIcon";
+import "../../styles/host-menu.css";
 
 /**
  * Modal de conta e conexão automática com o PC Host.
@@ -409,7 +410,7 @@ export default function AuthModal({ open, reason = "", canDismiss = false, onClo
                   <KeyRound size={13} />
                   <span>Vincular novo PC (Código de 6 dígitos)</span>
                 </label>
-                <div style={{ display: "flex", gap: "0.45rem" }}>
+                <div className="pairing-code-row">
                   <input
                     id="pairing-code-input"
                     type="text"

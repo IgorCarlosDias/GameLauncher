@@ -589,8 +589,35 @@ app.MapPut("/settings", async (HttpContext ctx, HostConfigService cfg) =>
         return null;
     }
 
+    // Bloco "automation" (sensibilidade do touchpad, timers…): antes era ignorado e nunca persistia
+    HostAutomationPatch? automationPatch = null;
+    if (body.Value.TryGetProperty("automation", out var automationEl) && automationEl.ValueKind == JsonValueKind.Object)
+    {
+        JsonElement? a = automationEl;
+        static bool? GetBool(JsonElement? el, string prop)
+            => el.HasValue && el.Value.TryGetProperty(prop, out var p) && p.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? p.GetBoolean()
+                : null;
+        static int? GetOptInt(JsonElement? el, string prop)
+            => el.HasValue && el.Value.TryGetProperty(prop, out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetDouble(out double d) && double.IsFinite(d)
+                ? (int)Math.Round(d)
+                : null;
+
+        automationPatch = new HostAutomationPatch
+        {
+            AutoDetectGames = GetBool(a, "autoDetectGames"),
+            MonitorIntervalSec = GetOptInt(a, "monitorIntervalSec"),
+            ShutdownTimerSec = GetOptInt(a, "shutdownTimerSec"),
+            DefaultCloseMode = GetString(a, "defaultCloseMode"),
+            TouchpadSensitivity = GetDouble(a, "touchpadSensitivity"),
+            AutoBackupSaves = GetBool(a, "autoBackupSaves"),
+            MaxSaveBackupsPerGame = GetOptInt(a, "maxSaveBackupsPerGame")
+        };
+    }
+
     var patch = new HostSettingsPatch
     {
+        Automation = automationPatch,
         GameFolder = GetString(body, "gameFolder"),
         ServerIp = GetString(body, "serverIp"),
         Port = TryParsePort("port"),

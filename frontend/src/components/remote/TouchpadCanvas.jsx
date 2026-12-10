@@ -7,6 +7,7 @@ import {
   createAngleSnapState,
   resetAngleSnapState,
 } from "../../lib/touchpadMotion";
+import { TOUCHPAD_SENSITIVITY_DEFAULT, touchpadMultiplier } from "../../lib/touchpadSensitivity";
 
 /**
  * Superfície do trackpad do SyncRemote PC (somente a área de movimento; botões, rolagem e
@@ -15,7 +16,17 @@ import {
  * - Toque curto = clique esquerdo; toque simultâneo com 2 dedos = clique direito
  * - Rastro e guias desenhados em Areia e Terracota
  */
-export default function TouchpadCanvas({ sensitivity = 2.1, angleSnapEnabled = true, pcOnline = true, children }) {
+export default function TouchpadCanvas({
+  sensitivity = TOUCHPAD_SENSITIVITY_DEFAULT,
+  angleSnapEnabled = true,
+  pcOnline = true,
+  children,
+}) {
+  // Ref atualizada a cada mudança: o gesto em andamento passa a usar a nova sensibilidade na hora
+  const sensitivityRef = useRef(touchpadMultiplier(sensitivity));
+  useEffect(() => {
+    sensitivityRef.current = touchpadMultiplier(sensitivity);
+  }, [sensitivity]);
 
   const angleSnapEnabledRef = useRef(angleSnapEnabled);
   useEffect(() => {
@@ -292,7 +303,7 @@ export default function TouchpadCanvas({ sensitivity = 2.1, angleSnapEnabled = t
     state.snapLockedAxis = snapped.lockedAxis;
     state.snapLockStrength = snapped.lockStrength;
 
-    const baseSens = Number(sensitivity) || 2.1;
+    const baseSens = sensitivityRef.current;
     const stepSpeed = Math.hypot(snapped.dx, snapped.dy);
     const ballisticFactor = 1 + Math.min(1.25, stepSpeed * 0.028);
     const effectiveSens = baseSens * ballisticFactor;

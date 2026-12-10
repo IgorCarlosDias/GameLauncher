@@ -128,6 +128,68 @@ public sealed class HostConfigModel
 
     [JsonPropertyName("legacyEnvMigrated")]
     public bool LegacyEnvMigrated { get; set; }
+
+    /// <summary>Preferências de automação/controle salvas pelo app (sensibilidade do touchpad, timers…).</summary>
+    [JsonPropertyName("automation")]
+    public HostAutomationSettings Automation { get; set; } = new();
+}
+
+/// <summary>
+/// Preferências de automação persistidas no host-config.json. Antes desta classe o PUT /settings
+/// descartava o bloco "automation" e o GET não o devolvia, então o app sempre voltava aos padrões
+/// (ex.: sensibilidade do touchpad presa em 2.1).
+/// </summary>
+public sealed class HostAutomationSettings
+{
+    public const double DefaultTouchpadSensitivity = 2.1;
+    public const double MinTouchpadSensitivity = 0.0;
+    public const double MaxTouchpadSensitivity = 5.0;
+
+    [JsonPropertyName("autoDetectGames")]
+    public bool AutoDetectGames { get; set; } = true;
+
+    [JsonPropertyName("monitorIntervalSec")]
+    public int MonitorIntervalSec { get; set; } = 8;
+
+    [JsonPropertyName("shutdownTimerSec")]
+    public int ShutdownTimerSec { get; set; } = 30;
+
+    [JsonPropertyName("defaultCloseMode")]
+    public string DefaultCloseMode { get; set; } = "force";
+
+    [JsonPropertyName("touchpadSensitivity")]
+    public double TouchpadSensitivity { get; set; } = DefaultTouchpadSensitivity;
+
+    [JsonPropertyName("autoBackupSaves")]
+    public bool AutoBackupSaves { get; set; } = true;
+
+    [JsonPropertyName("maxSaveBackupsPerGame")]
+    public int MaxSaveBackupsPerGame { get; set; } = 2;
+
+    public static double ClampSensitivity(double value)
+        => double.IsFinite(value)
+            ? Math.Round(Math.Clamp(value, MinTouchpadSensitivity, MaxTouchpadSensitivity), 2)
+            : DefaultTouchpadSensitivity;
+
+    public void Normalize()
+    {
+        MonitorIntervalSec = Math.Clamp(MonitorIntervalSec, 2, 60);
+        ShutdownTimerSec = Math.Clamp(ShutdownTimerSec, 5, 600);
+        DefaultCloseMode = DefaultCloseMode == "soft" ? "soft" : "force";
+        TouchpadSensitivity = ClampSensitivity(TouchpadSensitivity);
+        MaxSaveBackupsPerGame = Math.Clamp(MaxSaveBackupsPerGame, 1, 50);
+    }
+}
+
+public sealed class HostAutomationPatch
+{
+    public bool? AutoDetectGames { get; set; }
+    public int? MonitorIntervalSec { get; set; }
+    public int? ShutdownTimerSec { get; set; }
+    public string? DefaultCloseMode { get; set; }
+    public double? TouchpadSensitivity { get; set; }
+    public bool? AutoBackupSaves { get; set; }
+    public int? MaxSaveBackupsPerGame { get; set; }
 }
 
 public sealed class HostSettingsPatch
@@ -145,6 +207,7 @@ public sealed class HostSettingsPatch
     public string? TailscaleMagicDnsHost { get; set; }
     public string? ExtraAllowedOrigins { get; set; }
     public bool? EnableCloudSaves { get; set; }
+    public HostAutomationPatch? Automation { get; set; }
 }
 
 /// <summary>
@@ -202,6 +265,7 @@ public sealed class HostConfigService
     public string ExtraAllowedOrigins { get { lock (_lock) return FirstNonEmpty(Environment.GetEnvironmentVariable("EXTRA_ALLOWED_ORIGINS"), _model.ExtraAllowedOrigins); } }
     public string GithubRepo { get { lock (_lock) return FirstNonEmpty(Environment.GetEnvironmentVariable("GITHUB_REPO"), _model.GithubRepo, DefaultGithubRepo); } }
     public bool EnableCloudSaves { get { lock (_lock) return _model.EnableCloudSaves; } }
+    public double TouchpadSensitivity { get { lock (_lock) return _model.Automation.TouchpadSensitivity; } }
 
     public void ReloadFromDisk()
     {
@@ -242,6 +306,8 @@ public sealed class HostConfigService
             _model.DiscoveryUdpPort = ValidatePort(_model.DiscoveryUdpPort, DefaultDiscoveryUdpPort);
             _model.ServerIp = string.IsNullOrWhiteSpace(_model.ServerIp) ? "127.0.0.1" : _model.ServerIp.Trim();
             _model.GithubRepo = string.IsNullOrWhiteSpace(_model.GithubRepo) ? DefaultGithubRepo : _model.GithubRepo.Trim();
+            _model.Automation ??= new HostAutomationSettings();
+            _model.Automation.Normalize();
 
             _rawStoredAuthToken = (_model.AuthToken ?? string.Empty).Trim();
             _plainAuthToken = string.IsNullOrEmpty(_rawStoredAuthToken)
@@ -402,6 +468,19 @@ public sealed class HostConfigService
             if (patch.TailscaleMagicDnsHost is not null) _model.TailscaleMagicDnsHost = SecurityGuard.SanitizeEnvValue(patch.TailscaleMagicDnsHost);
             if (patch.ExtraAllowedOrigins is not null) _model.ExtraAllowedOrigins = SecurityGuard.SanitizeEnvValue(patch.ExtraAllowedOrigins);
 
+            if (patch.Automation is { } auto)
+            {
+                var a = _model.Automation ??= new HostAutomationSettings();
+                if (auto.AutoDetectGames.HasValue) a.AutoDetectGames = auto.AutoDetectGames.Value;
+                if (auto.MonitorIntervalSec.HasValue) a.MonitorIntervalSec = auto.MonitorIntervalSec.Value;
+                if (auto.ShutdownTimerSec.HasValue) a.ShutdownTimerSec = auto.ShutdownTimerSec.Value;
+                if (auto.DefaultCloseMode is not null) a.DefaultCloseMode = auto.DefaultCloseMode;
+                if (auto.TouchpadSensitivity.HasValue) a.TouchpadSensitivity = auto.TouchpadSensitivity.Value;
+                if (auto.AutoBackupSaves.HasValue) a.AutoBackupSaves = auto.AutoBackupSaves.Value;
+                if (auto.MaxSaveBackupsPerGame.HasValue) a.MaxSaveBackupsPerGame = auto.MaxSaveBackupsPerGame.Value;
+                a.Normalize();
+            }
+
             if (!string.IsNullOrWhiteSpace(patch.AuthToken))
             {
                 _plainAuthToken = SecurityGuard.SanitizeEnvValue(patch.AuthToken);
@@ -447,7 +526,18 @@ public sealed class HostConfigService
                 uploadFolder = UploadFolder,
                 effectiveUploadFolder,
                 dataDir = Paths.DataDir,
-                version = AppVersion
+                version = AppVersion,
+                automation = new
+                {
+                    autoDetectGames = _model.Automation.AutoDetectGames,
+                    monitorIntervalSec = _model.Automation.MonitorIntervalSec,
+                    shutdownTimerSec = _model.Automation.ShutdownTimerSec,
+                    defaultCloseMode = _model.Automation.DefaultCloseMode,
+                    touchpadSensitivity = _model.Automation.TouchpadSensitivity,
+                    autoBackupSaves = _model.Automation.AutoBackupSaves,
+                    maxSaveBackupsPerGame = _model.Automation.MaxSaveBackupsPerGame,
+                    uploadFolder = UploadFolder
+                }
             };
         }
     }

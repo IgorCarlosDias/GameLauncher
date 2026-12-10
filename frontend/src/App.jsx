@@ -436,6 +436,7 @@ function SyncRemoteApp({ cloudSession, onRefreshCloudSession, onSwitchHost, onLo
               cloudSession={cloudSession}
               onRefreshCloudSession={onRefreshCloudSession}
               onReloadGames={() => library.load()}
+              onAutomationSaved={autoSettings.applySaved}
               onOpenConnection={openConnectionModal}
               appUpdate={appUpdate}
             />

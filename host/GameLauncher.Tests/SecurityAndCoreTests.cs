@@ -416,6 +416,53 @@ public sealed class SecurityAndCoreTests
     }
 
     [Fact]
+    public void TextFocusEdgeDetector_FiresOnlyOnFocusChanges()
+    {
+        var d = new TextFocusEdgeDetector();
+        Assert.Null(d.Update(new TextFocusState(false, 0)));
+        Assert.True(d.Update(new TextFocusState(true, 100)));   // entrou numa caixa
+        Assert.Null(d.Update(new TextFocusState(true, 100)));   // mesma caixa: não reabre
+        Assert.True(d.Update(new TextFocusState(true, 200)));   // outro campo
+        Assert.False(d.Update(new TextFocusState(false, 0)));   // saiu do campo
+        Assert.Null(d.Update(new TextFocusState(false, 0)));
+        Assert.True(d.Update(new TextFocusState(true, 200)));   // voltou ao campo
+        d.Reset();
+        Assert.True(d.Update(new TextFocusState(true, 200)));
+    }
+
+    [Fact]
+    public void HostConfigService_PersistsAutomationTouchpadSensitivityAcrossReloads()
+    {
+        var tmpRoot = Path.Combine(Path.GetTempPath(), $"gl_auto_root_{Guid.NewGuid():N}");
+        var tmpData = Path.Combine(Path.GetTempPath(), $"gl_auto_data_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpRoot);
+        Directory.CreateDirectory(tmpData);
+        var prevEph = Environment.GetEnvironmentVariable("GAMELAUNCHER_EPHEMERAL_ENV");
+        try
+        {
+            Environment.SetEnvironmentVariable("GAMELAUNCHER_EPHEMERAL_ENV", null);
+            var cfg = new HostConfigService(new HostPaths(tmpRoot, tmpData));
+            Assert.Equal(HostAutomationSettings.DefaultTouchpadSensitivity, cfg.TouchpadSensitivity);
+
+            cfg.UpdateSettings(new HostSettingsPatch { Automation = new HostAutomationPatch { TouchpadSensitivity = 3.7 } });
+            Assert.Equal(3.7, new HostConfigService(new HostPaths(tmpRoot, tmpData)).TouchpadSensitivity);
+
+            // ReloadFromDisk (chamado pelo GET /settings) não pode voltar ao padrão
+            cfg.ReloadFromDisk();
+            Assert.Equal(3.7, cfg.TouchpadSensitivity);
+
+            cfg.UpdateSettings(new HostSettingsPatch { Automation = new HostAutomationPatch { TouchpadSensitivity = -2 } });
+            Assert.Equal(0, cfg.TouchpadSensitivity);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GAMELAUNCHER_EPHEMERAL_ENV", prevEph);
+            try { Directory.Delete(tmpRoot, true); } catch { }
+            try { Directory.Delete(tmpData, true); } catch { }
+        }
+    }
+
+    [Fact]
     public void HostConfigService_WorksWithoutEnvOrBackendFolder_AndProtectsTokenWithDpapi()
     {
         var tmpRoot = Path.Combine(Path.GetTempPath(), $"gl_root_{Guid.NewGuid():N}");

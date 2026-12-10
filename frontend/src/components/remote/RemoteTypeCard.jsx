@@ -1,19 +1,30 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Send, Delete, Space, CornerDownLeft } from "lucide-react";
 import { systemApi } from "../../api";
 import { wsClient } from "../../hooks/useWebSocket";
 import { haptic } from "../../lib/haptics";
 import { useToast } from "../../hooks/useToast";
 import { usePersistentHold } from "../../hooks/useLongPress";
+import { focusAndShowKeyboard } from "../../lib/nativeKeyboard";
 
 /**
  * Conteúdo de digitação remota sob demanda (renderizado no Modal/Bottom-Sheet do Touchpad).
- * Preserva 100% da lógica de envio de texto, Enter e Backspace contínuo (hold).
+ * - Enter no teclado do celular = botão "Enviar" (digita o texto e pressiona Enter no PC)
+ * - `focusSignal`: a cada incremento (ex.: caixa de texto focada no PC) foca o campo e abre o teclado
  */
-export default function RemoteTypeCard({ pcOnline, autoFocus = false }) {
+export default function RemoteTypeCard({ pcOnline, autoFocus = false, focusSignal = 0 }) {
   const toast = useToast();
   const [keyboardText, setKeyboardText] = useState("");
   const [sendingKey, setSendingKey] = useState(false);
+  const inputRef = useRef(null);
+
+  // Abre o teclado ao montar (sheet) e sempre que o PC sinalizar foco numa caixa de texto.
+  // O pequeno atraso espera a animação do sheet terminar, senão o foco se perde.
+  useEffect(() => {
+    if (!pcOnline || (!autoFocus && !focusSignal)) return undefined;
+    const timer = setTimeout(() => focusAndShowKeyboard(inputRef.current), 160);
+    return () => clearTimeout(timer);
+  }, [autoFocus, focusSignal, pcOnline]);
 
   async function handleKey(key, label) {
     if (key === "enter") {
@@ -67,28 +78,31 @@ export default function RemoteTypeCard({ pcOnline, autoFocus = false }) {
 
   return (
     <div className="remote-keyboard-panel" aria-label="Digitação Remota">
-      <form onSubmit={(e) => handleSendText(e, false)} className="remote-type-form">
+      {/* Enter no teclado do celular submete o formulário = mesma ação do botão "Enviar" */}
+      <form onSubmit={(e) => handleSendText(e, true)} className="remote-type-form">
         <input
+          ref={inputRef}
           type="text"
           className="field__input remote-type-input"
           placeholder="Digite texto, pesquisa ou senha..."
           value={keyboardText}
           onChange={(e) => setKeyboardText(e.target.value)}
           disabled={!pcOnline}
-          autoFocus={autoFocus}
+          enterKeyHint="send"
+          autoComplete="off"
         />
         <div className="remote-type-actions">
           <button
-            type="submit"
+            type="button"
             className="btn btn-input-soft"
+            onClick={(e) => handleSendText(e, false)}
             disabled={!keyboardText || sendingKey || !pcOnline}
           >
             Digitar
           </button>
           <button
-            type="button"
+            type="submit"
             className="btn btn-input"
-            onClick={(e) => handleSendText(e, true)}
             disabled={!keyboardText || sendingKey || !pcOnline}
           >
             <Send size={15} />

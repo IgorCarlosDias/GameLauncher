@@ -190,6 +190,8 @@ public sealed class SessionAgentPipeServer : IDisposable
                     return new SessionIpcResponse { Ok = true, JsonPayload = JsonSerializer.Serialize(_sys.GetDisplayState()) };
                 case "display_set":
                     return new SessionIpcResponse { Ok = true, JsonPayload = JsonSerializer.Serialize(_sys.SetDisplayMode(req.Arg1 ?? "toggle")) };
+                case "text_focus_get":
+                    return new SessionIpcResponse { Ok = true, JsonPayload = JsonSerializer.Serialize(_sys.GetTextInputFocus()) };
                 case "steam_running_appid":
                     return new SessionIpcResponse { Ok = true, JsonPayload = NativeSystemControl.GetSteamRunningAppId() ?? string.Empty };
                 case "notify_file_received":
@@ -480,6 +482,19 @@ public sealed class SystemCommandDispatcher : IDisposable
             if (r is not null) return r.Ok;
         }
         return Local.SetDefaultAudioDevice(deviceId);
+    }
+
+    /// <summary>Consulta se há uma caixa de texto focada no PC (para abrir o teclado do celular automaticamente).</summary>
+    public async Task<TextFocusState> GetTextInputFocusAsync()
+    {
+        if (_isSessionZero)
+        {
+            var r = await TrySendToSessionAgentAsync(new SessionIpcRequest { Cmd = "text_focus_get" }, 300);
+            if (r is { Ok: true, JsonPayload: not null })
+                return JsonSerializer.Deserialize<TextFocusState>(r.JsonPayload) ?? new TextFocusState(false, 0);
+            return new TextFocusState(false, 0);
+        }
+        return Local.GetTextInputFocus();
     }
 
     public async Task<DisplayState> GetDisplayStateAsync()

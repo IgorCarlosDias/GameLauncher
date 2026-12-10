@@ -51,7 +51,7 @@ export default function RemotePage({
   onCloseGameSoft,
   onOpenPower,
   pcOnline,
-  sensitivity = 2.1,
+  sensitivity,
   onTouchpadModeChange,
 }) {
   const toast = useToast();
@@ -59,10 +59,32 @@ export default function RemotePage({
   const [arrowsMode, setArrowsMode] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [typeFocusSignal, setTypeFocusSignal] = useState(0);
+  const modeRef = useRef(mode);
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
   const [angleSnapEnabled, setAngleSnapEnabled] = useState(loadAngleSnapPreference);
   const lastRightClickTimeRef = useRef(0);
 
   const isPad = mode === "pad";
+
+  // Caixa de texto focada no PC (evento PC_TEXT_FOCUS do host): abre o teclado do celular.
+  // No modo Teclado foca o campo já visível; nos demais abre o sheet de digitação.
+  useEffect(() => {
+    if (!pcOnline) return undefined;
+    return wsClient.subscribeEvent(
+      "PC_TEXT_FOCUS",
+      (payload) => {
+        if (!payload?.focused) return;
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+        haptic.tap();
+        if (modeRef.current !== "keys") setKeyboardOpen(true);
+        setTypeFocusSignal((n) => n + 1);
+      },
+      { replayLast: false }
+    );
+  }, [pcOnline]);
 
   // Trava a viewport (sem rolagem) apenas no modo Trackpad
   useEffect(() => {
@@ -308,7 +330,7 @@ export default function RemotePage({
             <h3 id="type-title" className="control-block__title">
               Digitar no PC
             </h3>
-            <RemoteTypeCard pcOnline={pcOnline} />
+            <RemoteTypeCard pcOnline={pcOnline} focusSignal={typeFocusSignal} />
           </section>
           <section className="control-block" aria-labelledby="nav-title">
             <h3 id="nav-title" className="control-block__title">
@@ -351,7 +373,7 @@ export default function RemotePage({
         title="Digitar no computador"
         subtitle="Envie texto ou acione teclas rápidas"
       >
-        <RemoteTypeCard pcOnline={pcOnline} autoFocus />
+        <RemoteTypeCard pcOnline={pcOnline} autoFocus focusSignal={typeFocusSignal} />
       </Sheet>
 
       <Sheet
