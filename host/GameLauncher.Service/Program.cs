@@ -31,6 +31,8 @@ if (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") != "1")
 {
     try { hostTls = HostTlsCertificate.LoadOrCreate(hostPaths.DataDir, msg => Console.Error.WriteLine(msg)); }
     catch (Exception ex) { Console.Error.WriteLine($"HTTPS local indisponível: {ex.Message}"); }
+    if (hostTls is not null)
+        _ = Task.Run(() => TlsFirewallRule.Ensure(hostConfig.TlsPort, msg => Console.Error.WriteLine(msg)));
 }
 
 // Bind seletivo no Kestrel (127.0.0.1 + LAN + Tailscale — nunca 0.0.0.0)
