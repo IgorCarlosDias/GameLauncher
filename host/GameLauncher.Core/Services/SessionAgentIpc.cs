@@ -254,7 +254,6 @@ public sealed class SystemCommandDispatcher : IDisposable
 {
     public NativeSystemControl Local { get; }
     private readonly bool _isSessionZero;
-    private readonly SemaphoreSlim _pipeLock = new(1, 1);
 
     public event Action<int, bool, string, bool>? VolumeChanged;
     public event Action<string, string>? LocalFileReceived;
@@ -282,18 +281,45 @@ public sealed class SystemCommandDispatcher : IDisposable
         return state;
     }
 
-    private NamedPipeClientStream? _persistentPipe;
-    private StreamWriter? _pipeWriter;
-    private StreamReader? _pipeReader;
+    /// <summary>
+    /// Conexão persistente com o agente. Há duas: uma só para entrada (mouse/teclado) e outra para consultas
+    /// (foco de texto a cada 400 ms, Steam, áudio, tela). Assim uma consulta nunca segura o pipe enquanto o
+    /// trackpad está mexendo o cursor — era isso que dava as "travadinhas" periódicas no movimento.
+    /// O agente aceita várias conexões e atende cada uma na sua própria tarefa.
+    /// </summary>
+    private sealed class AgentChannel
+    {
+        public readonly SemaphoreSlim Lock = new(1, 1);
+        public NamedPipeClientStream? Pipe;
+        public StreamWriter? Writer;
+        public StreamReader? Reader;
+
+        public void Reset()
+        {
+            try { Writer?.Dispose(); } catch { }
+            try { Reader?.Dispose(); } catch { }
+            try { Pipe?.Dispose(); } catch { }
+            Writer = null;
+            Reader = null;
+            Pipe = null;
+        }
+    }
+
+    private readonly AgentChannel _inputChannel = new();
+    private readonly AgentChannel _queryChannel = new();
+
+    private static bool IsInputCommand(string? cmd) => cmd is "mouse_move" or "mouse_down" or "mouse_up"
+        or "mouse_click" or "mouse_scroll" or "key" or "type_text";
 
     private async Task<SessionIpcResponse?> TrySendToSessionAgentAsync(SessionIpcRequest req, int timeoutMs = 400)
     {
-        await _pipeLock.WaitAsync();
+        var ch = IsInputCommand(req.Cmd) ? _inputChannel : _queryChannel;
+        await ch.Lock.WaitAsync();
         try
         {
-            if (_persistentPipe is null || !_persistentPipe.IsConnected)
+            if (ch.Pipe is null || !ch.Pipe.IsConnected)
             {
-                ResetPersistentPipe();
+                ch.Reset();
                 // Identification: o servidor do pipe pode saber quem somos, mas não agir como SYSTEM
                 var client = new NamedPipeClientStream(".", SessionAgentPipeServer.PipeName, PipeDirection.InOut,
                     PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
@@ -305,40 +331,30 @@ public sealed class SystemCommandDispatcher : IDisposable
                     Console.Error.WriteLine("[SessionAgent] Pipe recusado (servidor não é o GameLauncher.exe instalado): " + reason);
                     return null;
                 }
-                _persistentPipe = client;
-                _pipeWriter = new StreamWriter(client, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true };
-                _pipeReader = new StreamReader(client, Encoding.UTF8, false, 4096, leaveOpen: true);
+                ch.Pipe = client;
+                ch.Writer = new StreamWriter(client, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true };
+                ch.Reader = new StreamReader(client, Encoding.UTF8, false, 4096, leaveOpen: true);
             }
 
             using var cts = new CancellationTokenSource(timeoutMs);
-            await _pipeWriter!.WriteLineAsync(JsonSerializer.Serialize(req));
-            var respLine = await _pipeReader!.ReadLineAsync(cts.Token);
+            await ch.Writer!.WriteLineAsync(JsonSerializer.Serialize(req));
+            var respLine = await ch.Reader!.ReadLineAsync(cts.Token);
             if (string.IsNullOrWhiteSpace(respLine))
             {
-                ResetPersistentPipe();
+                ch.Reset();
                 return null;
             }
             return JsonSerializer.Deserialize<SessionIpcResponse>(respLine);
         }
         catch
         {
-            ResetPersistentPipe();
+            ch.Reset();
             return null;
         }
         finally
         {
-            _pipeLock.Release();
+            ch.Lock.Release();
         }
-    }
-
-    private void ResetPersistentPipe()
-    {
-        try { _pipeWriter?.Dispose(); } catch { }
-        try { _pipeReader?.Dispose(); } catch { }
-        try { _persistentPipe?.Dispose(); } catch { }
-        _pipeWriter = null;
-        _pipeReader = null;
-        _persistentPipe = null;
     }
 
     public async Task MoveMouseAsync(int dx, int dy)
@@ -561,8 +577,10 @@ public sealed class SystemCommandDispatcher : IDisposable
 
     public void Dispose()
     {
-        ResetPersistentPipe();
+        _inputChannel.Reset();
+        _queryChannel.Reset();
         Local.Dispose();
-        _pipeLock.Dispose();
+        _inputChannel.Lock.Dispose();
+        _queryChannel.Lock.Dispose();
     }
 }

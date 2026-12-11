@@ -35,10 +35,9 @@ public sealed class WsConnectionManager
         public int InputCount;
         public readonly SemaphoreSlim SendLock = new(1, 1);
 
-        // Movimento do trackpad acumulado enquanto o anterior ainda está sendo aplicado no PC
-        public long PendingDx;
-        public long PendingDy;
-        public int MovePumpRunning;
+        // Movimentos do trackpad esperando para serem aplicados no PC (fila curta, em ordem)
+        public readonly Queue<(int Dx, int Dy)> PendingMoves = new();
+        public bool MovePumpRunning; // protegido por lock(PendingMoves)
         public Task MovePump = Task.CompletedTask;
     }
 
@@ -609,18 +608,41 @@ public sealed class WsConnectionManager
         });
 
     /// <summary>
-    /// Soma o deslocamento e garante um único "pump" aplicando no PC. Se o PC (ou o pipe do agente) estiver
-    /// mais lento que o celular, os movimentos são somados em vez de enfileirados: nada cresce em memória,
-    /// o loop de recepção continua livre e o cursor chega ao mesmo ponto final.
+    /// Até quantos movimentos ficam na fila antes de começar a somar (~8 quadros = 55–65 ms a 120/144 Hz).
+    /// Abaixo disso cada movimento é aplicado sozinho e em ordem, preservando o ritmo do dedo; acima, o PC
+    /// não está dando conta e somar evita que o atraso cresça.
+    /// </summary>
+    public const int MaxQueuedMoves = 8;
+
+    /// <summary>
+    /// Enfileira o deslocamento e garante um único "pump" aplicando no PC. O loop de recepção nunca espera
+    /// o cursor andar (PING/PONG seguem em dia) e a memória fica limitada à fila curta.
     /// Só é chamado pelo loop de recepção do próprio cliente (um por vez).
     /// </summary>
     private void QueueMouseMove(WsClient client, int dx, int dy)
     {
         if (dx == 0 && dy == 0) return;
-        Interlocked.Add(ref client.PendingDx, dx);
-        Interlocked.Add(ref client.PendingDy, dy);
-        if (Interlocked.CompareExchange(ref client.MovePumpRunning, 1, 0) == 0)
-            client.MovePump = PumpMouseMovesAsync(client);
+        dx = Math.Clamp(dx, -20000, 20000);
+        dy = Math.Clamp(dy, -20000, 20000);
+        lock (client.PendingMoves)
+        {
+            var q = client.PendingMoves;
+            if (q.Count >= MaxQueuedMoves)
+            {
+                // Atraso real: junta os dois mais antigos (o mais novo continua chegando por último)
+                var first = q.Dequeue();
+                var second = q.Dequeue();
+                var merged = (first.Dx + second.Dx, first.Dy + second.Dy);
+                var rest = q.ToArray();
+                q.Clear();
+                q.Enqueue(merged);
+                foreach (var m in rest) q.Enqueue(m);
+            }
+            q.Enqueue((dx, dy));
+            if (client.MovePumpRunning) return;
+            client.MovePumpRunning = true;
+        }
+        client.MovePump = PumpMouseMovesAsync(client);
     }
 
     private async Task PumpMouseMovesAsync(WsClient client)
@@ -628,21 +650,20 @@ public sealed class WsConnectionManager
         await Task.Yield(); // devolve o loop de recepção na hora
         while (true)
         {
-            long dx = Interlocked.Exchange(ref client.PendingDx, 0);
-            long dy = Interlocked.Exchange(ref client.PendingDy, 0);
-            if (dx == 0 && dy == 0)
+            (int Dx, int Dy) move;
+            lock (client.PendingMoves)
             {
-                Volatile.Write(ref client.MovePumpRunning, 0);
-                // Movimento chegou entre a leitura e a liberação: retoma se ninguém assumiu
-                if ((Interlocked.Read(ref client.PendingDx) == 0 && Interlocked.Read(ref client.PendingDy) == 0)
-                    || Interlocked.CompareExchange(ref client.MovePumpRunning, 1, 0) != 0)
+                if (client.PendingMoves.Count == 0)
+                {
+                    client.MovePumpRunning = false;
                     return;
-                continue;
+                }
+                move = client.PendingMoves.Dequeue();
             }
 
             try
             {
-                await _sys.MoveMouseAsync((int)Math.Clamp(dx, -20000, 20000), (int)Math.Clamp(dy, -20000, 20000));
+                await _sys.MoveMouseAsync(move.Dx, move.Dy);
             }
             catch { }
         }
