@@ -5,14 +5,13 @@
 #  - Iniciar / Parar o servidor (Frontend e Backend)
 #  - Liberar regras no Firewall do Windows (Rede Local + Tailscale)
 #  - Programar / Remover a inicializacao automatica com o Windows (Task Scheduler)
-#  - Abrir no Navegador com IP atual da maquina e porta do frontend
 #
 # Preparado para execucao direta ou automacao CLI
 # ============================================================================
 
 [CmdletBinding()]
 param(
-    [ValidateSet("Menu", "Start", "StartHidden", "Stop", "Firewall", "AutoStart", "RemoveAutoStart", "OpenBrowser", "Status")]
+    [ValidateSet("Menu", "Start", "StartHidden", "Stop", "Firewall", "AutoStart", "RemoveAutoStart", "Status")]
     [string]$Action = "Menu"
 )
 
@@ -90,12 +89,6 @@ function Get-GLFrontendUrl {
     $ip = Get-GLLocalIp
     $port = Get-GLFrontendPort
     return "http://${ip}:${port}"
-}
-
-function Open-GameLauncherBrowser {
-    $url = Get-GLFrontendUrl
-    Write-Host "`nAbrindo GameLauncher no navegador: $url" -ForegroundColor Green
-    Start-Process $url
 }
 
 function Get-GLStatus {
@@ -305,7 +298,6 @@ switch ($Action) {
     "Firewall"        { Setup-GameLauncherFirewall; exit 0 }
     "AutoStart"       { Setup-GameLauncherAutoStart; exit 0 }
     "RemoveAutoStart" { Remove-GameLauncherAutoStart; exit 0 }
-    "OpenBrowser"     { Open-GameLauncherBrowser; exit 0 }
     "Status"          {
         $st = Get-GLStatus
         Write-Host "Servidor Rodando: $($st.IsRunning)"
@@ -340,14 +332,13 @@ function Show-Menu {
         Write-Host " [1] Iniciar Servidor (Janela visivel / logs)" -ForegroundColor White
         Write-Host " [2] Iniciar Servidor em Segundo Plano (Oculto)" -ForegroundColor White
         Write-Host " [3] Parar Servidor (Liberar portas)" -ForegroundColor White
-        Write-Host " [4] Abrir GameLauncher no Navegador ($($status.Url))" -ForegroundColor Cyan
-        Write-Host " [5] Configurar Regras de Firewall (Rede Local + VPN)" -ForegroundColor White
-        Write-Host " [6] Programar Auto-Start no Windows (Sem senha / UAC)" -ForegroundColor White
-        Write-Host " [7] Desativar Auto-Start no Windows" -ForegroundColor White
-        Write-Host " [8] Diagnóstico e Instalação de Dependências (Node & NPM)" -ForegroundColor White
+        Write-Host " [4] Configurar Regras de Firewall (Rede Local + VPN)" -ForegroundColor White
+        Write-Host " [5] Programar Auto-Start no Windows (Sem senha / UAC)" -ForegroundColor White
+        Write-Host " [6] Desativar Auto-Start no Windows" -ForegroundColor White
+        Write-Host " [7] Diagnóstico e Instalação de Dependências (Node & NPM)" -ForegroundColor White
         Write-Host " [0] Sair" -ForegroundColor Gray
         Write-Host ""
-        $choice = Read-Host "Escolha uma opcao [0-8]"
+        $choice = Read-Host "Escolha uma opcao [0-7]"
 
         switch ($choice) {
             "1" {
@@ -362,25 +353,21 @@ function Show-Menu {
                 Start-Sleep -Seconds 2
             }
             "4" {
-                Open-GameLauncherBrowser
-                Start-Sleep -Seconds 1
-            }
-            "5" {
                 Setup-GameLauncherFirewall
                 Write-Host "`nPressione qualquer tecla para voltar ao menu..." -ForegroundColor Gray
                 $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
             }
-            "6" {
+            "5" {
                 Setup-GameLauncherAutoStart
                 Write-Host "`nPressione qualquer tecla para voltar ao menu..." -ForegroundColor Gray
                 $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
             }
-            "7" {
+            "6" {
                 Remove-GameLauncherAutoStart
                 Write-Host "`nPressione qualquer tecla para voltar ao menu..." -ForegroundColor Gray
                 $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
             }
-            "8" {
+            "7" {
                 Invoke-GLCheckPrerequisites
                 Write-Host "`nPressione qualquer tecla para voltar ao menu..." -ForegroundColor Gray
                 $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
