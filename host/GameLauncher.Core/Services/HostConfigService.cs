@@ -276,6 +276,7 @@ public sealed class HostConfigService
     public string GithubRepo => DefaultGithubRepo;
     public bool EnableCloudSaves { get { lock (_lock) return _model.EnableCloudSaves; } }
     public double TouchpadSensitivity { get { lock (_lock) return _model.Automation.TouchpadSensitivity; } }
+    public bool AutoDetectGames { get { lock (_lock) return _model.Automation.AutoDetectGames; } }
 
     public void ReloadFromDisk()
     {

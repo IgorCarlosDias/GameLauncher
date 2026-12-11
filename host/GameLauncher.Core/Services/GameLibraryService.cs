@@ -20,6 +20,46 @@ public sealed class GameLibraryService
     private readonly ConcurrentDictionary<long, ActiveGameState> _activeGames = new();
     private readonly ConcurrentDictionary<long, DateTime> _activeStartUtc = new();
 
+    /// <summary>
+    /// Jogos encerrados/dispensados pelo app que não devem voltar a ser detectados enquanto o mesmo processo
+    /// (tokens "pid:N" / "steam:ID") seguir aberto ou até o prazo expirar.
+    /// </summary>
+    private readonly ConcurrentDictionary<long, (DateTime Until, HashSet<string> Tokens)> _ignoredDetections = new();
+
+    private long _pollCounter;
+
+    /// <summary>
+    /// Biblioteca em memória para a detecção (evita consultar o banco a cada varredura). Invalidada ao
+    /// reescanear a pasta; o prazo cobre edições feitas por outras rotas (nome, capa).
+    /// </summary>
+    private volatile List<GameRecord>? _gamesCache;
+    private DateTime _gamesCacheUntil;
+    private static readonly TimeSpan GamesCacheTtl = TimeSpan.FromSeconds(60);
+
+    public bool HasActiveGames => !_activeGames.IsEmpty;
+
+    public void InvalidateGamesCache() => _gamesCache = null;
+
+    private async Task<List<GameRecord>> GetGamesCachedAsync()
+    {
+        var cached = _gamesCache;
+        if (cached is not null && DateTime.UtcNow < _gamesCacheUntil) return cached;
+        var fresh = await _db.GetAllGamesAsync();
+        _gamesCacheUntil = DateTime.UtcNow + GamesCacheTtl;
+        _gamesCache = fresh;
+        return fresh;
+    }
+
+    /// <summary>Executáveis de launchers/sistema que não identificam um jogo específico.</summary>
+    private static readonly HashSet<string> GenericExecutables = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "explorer.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "conhost.exe", "wscript.exe", "cscript.exe",
+        "rundll32.exe", "svchost.exe", "javaw.exe", "java.exe", "steam.exe", "steamwebhelper.exe",
+        "epicgameslauncher.exe", "riotclientservices.exe", "riotclientux.exe", "battle.net.exe", "eadesktop.exe",
+        "origin.exe", "upc.exe", "ubisoftconnect.exe", "galaxyclient.exe", "playnite.desktopapp.exe",
+        "playnite.fullscreenapp.exe", "launcher.exe"
+    };
+
     public event Action<List<ActiveGameState>>? ActiveGamesChanged;
 
     /// <summary>Tempo de jogo de um jogo mudou (fim de sessão) — usado para sincronizar com a nuvem.</summary>
@@ -56,7 +96,8 @@ public sealed class GameLibraryService
                 ElapsedSeconds = elapsed,
                 Pid = g.Pid,
                 ProcessName = g.ProcessName,
-                SteamId = g.SteamId
+                SteamId = g.SteamId,
+                Source = g.Source
             });
         }
         return list;
@@ -127,7 +168,10 @@ public sealed class GameLibraryService
             }
         }
 
-        return await _db.GetAllGamesAsync();
+        var all = await _db.GetAllGamesAsync();
+        _gamesCacheUntil = DateTime.UtcNow + GamesCacheTtl;
+        _gamesCache = all;
+        return all;
     }
 
     public async Task<(bool Success, string Message, ActiveGameState? Active)> LaunchGameAsync(long gameId)
@@ -166,6 +210,8 @@ public sealed class GameLibraryService
             ("$lp", nowIso),
             ("$id", game.Id));
 
+        _ignoredDetections.TryRemove(game.Id, out _);
+
         var state = new ActiveGameState
         {
             GameId = game.Id,
@@ -184,10 +230,15 @@ public sealed class GameLibraryService
         return (true, $"Iniciando {state.Name}...", state);
     }
 
-    public async Task<object?> FinishActiveGameSessionAsync(long gameId)
+    /// <param name="userInitiated">
+    /// Encerrado/dispensado pelo app: o jogo não volta a ser detectado enquanto o mesmo processo seguir aberto.
+    /// </param>
+    public async Task<object?> FinishActiveGameSessionAsync(long gameId, bool userInitiated = false)
     {
         if (!_activeGames.TryRemove(gameId, out var state))
             return null;
+
+        if (userInitiated) IgnoreDetectionFor(state);
 
         _activeStartUtc.TryRemove(gameId, out var startedUtc);
         var endedUtc = DateTime.UtcNow;
@@ -246,7 +297,7 @@ public sealed class GameLibraryService
         if (!killedTarget)
             await _sys.KillForegroundAsync();
 
-        object? closed = current is not null ? await FinishActiveGameSessionAsync(current.GameId) : null;
+        object? closed = current is not null ? await FinishActiveGameSessionAsync(current.GameId, userInitiated: true) : null;
         return new
         {
             success = true,
@@ -258,7 +309,11 @@ public sealed class GameLibraryService
 
     public async Task PollRunningGamesAsync()
     {
-        if (_activeGames.IsEmpty) return;
+        long poll = Interlocked.Increment(ref _pollCounter);
+        bool detectExternal = _config.AutoDetectGames;
+        // Com jogo já em execução, a busca por novos jogos roda com menos frequência para poupar CPU
+        if (detectExternal && !_activeGames.IsEmpty && poll % 4 != 0) detectExternal = false;
+        if (_activeGames.IsEmpty && !detectExternal) return;
 
         var runningProcs = NativeSystemControl.ListProcesses();
         var runningSteamApp = await _sys.GetSteamRunningAppIdAsync();
@@ -292,8 +347,130 @@ public sealed class GameLibraryService
             }
         }
 
+        if (detectExternal && await DetectExternalGamesAsync(runningProcs, runningSteamApp))
+            changed = true;
+
         if (changed)
             ActiveGamesChanged?.Invoke(GetActiveGamesSnapshot());
+    }
+
+    /// <summary>
+    /// Passa a monitorar jogos da biblioteca abertos direto no PC (fora do app): pelo AppID que a Steam
+    /// informa como em execução ou pelo executável do atalho.
+    /// </summary>
+    private async Task<bool> DetectExternalGamesAsync(List<(string ExeName, int Pid)> runningProcs, string? runningSteamApp)
+    {
+        var games = await GetGamesCachedAsync();
+        if (games.Count == 0) return false;
+
+        var candidates = FindRunningCandidates(games, runningProcs, runningSteamApp);
+        PruneIgnoredDetections(candidates);
+
+        bool adopted = false;
+        var now = DateTime.UtcNow;
+        foreach (var (game, pid, exeName, token) in candidates)
+        {
+            if (_activeGames.ContainsKey(game.Id)) continue;
+            if (_ignoredDetections.TryGetValue(game.Id, out var ignored) && (ignored.Until > now || ignored.Tokens.Contains(token)))
+                continue;
+
+            var startUtc = (pid.HasValue ? NativeSystemControl.TryGetProcessStartUtc(pid.Value) : null) ?? now;
+            if (startUtc > now) startUtc = now;
+
+            var state = new ActiveGameState
+            {
+                GameId = game.Id,
+                Name = game.CustomName ?? game.Name,
+                Cover = game.Cover,
+                StartedAt = startUtc.ToString("O"),
+                Pid = pid,
+                ProcessName = exeName,
+                SteamId = game.SteamId,
+                Source = "auto"
+            };
+            if (!_activeGames.TryAdd(game.Id, state)) continue;
+            _activeStartUtc[game.Id] = startUtc;
+            adopted = true;
+
+            await _db.ExecuteAsync(
+                "UPDATE games SET play_count = COALESCE(play_count, 0) + 1, last_played = $lp WHERE id = $id",
+                ("$lp", now.ToString("O")),
+                ("$id", game.Id));
+        }
+        return adopted;
+    }
+
+    /// <summary>Jogos da biblioteca em execução agora. Puro: recebe a lista de processos e o AppID da Steam.</summary>
+    public static List<(GameRecord Game, int? Pid, string? ExeName, string Token)> FindRunningCandidates(
+        IReadOnlyList<GameRecord> games,
+        IReadOnlyList<(string ExeName, int Pid)> runningProcs,
+        string? runningSteamApp)
+    {
+        var result = new List<(GameRecord, int?, string?, string)>();
+        var seen = new HashSet<long>();
+
+        if (!string.IsNullOrWhiteSpace(runningSteamApp))
+        {
+            var steamGame = games.FirstOrDefault(g => string.Equals(g.SteamId, runningSteamApp, StringComparison.Ordinal));
+            if (steamGame is not null && seen.Add(steamGame.Id))
+            {
+                // O executável real de um jogo da Steam é desconhecido: o fim é detectado pelo AppID
+                var exe = IsSpecificExe(steamGame.ResolvedExe) ? steamGame.ResolvedExe : null;
+                result.Add((steamGame, null, exe, $"steam:{runningSteamApp}"));
+            }
+        }
+
+        // Executável -> jogo, apenas quando o executável pertence a um único jogo da biblioteca
+        var byExe = games
+            .Where(g => !string.Equals(g.Extension, ".url", StringComparison.OrdinalIgnoreCase) && IsSpecificExe(g.ResolvedExe))
+            .GroupBy(g => g.ResolvedExe!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(grp => grp.Count() == 1)
+            .ToDictionary(grp => grp.Key, grp => grp.First(), StringComparer.OrdinalIgnoreCase);
+        if (byExe.Count == 0) return result;
+
+        foreach (var (exeName, pid) in runningProcs)
+        {
+            if (!byExe.TryGetValue(exeName, out var game) || !seen.Add(game.Id)) continue;
+            // Jogo da Steam iniciado pelo executável: o AppID cuida do fim da sessão quando estiver rodando
+            result.Add((game, pid, game.ResolvedExe!.Trim(), $"pid:{pid}"));
+        }
+        return result;
+    }
+
+    private static bool IsSpecificExe(string? exe) =>
+        !string.IsNullOrWhiteSpace(exe)
+        && exe.Trim().EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+        && !GenericExecutables.Contains(exe.Trim())
+        && !NativeSystemControl.ProtectedSystemExes.Contains(exe.Trim());
+
+    private void IgnoreDetectionFor(ActiveGameState state)
+    {
+        var tokens = new HashSet<string>(StringComparer.Ordinal);
+        if (!string.IsNullOrWhiteSpace(state.SteamId)) tokens.Add($"steam:{state.SteamId}");
+        if (state.Pid is > 0) tokens.Add($"pid:{state.Pid}");
+        if (IsSpecificExe(state.ProcessName))
+        {
+            try
+            {
+                foreach (var (exe, pid) in NativeSystemControl.ListProcesses())
+                    if (exe.Equals(state.ProcessName!.Trim(), StringComparison.OrdinalIgnoreCase)) tokens.Add($"pid:{pid}");
+            }
+            catch { }
+        }
+        // Prazo curto cobre o tempo do processo morrer após o encerramento; os tokens cobrem o "dispensar"
+        _ignoredDetections[state.GameId] = (DateTime.UtcNow.AddSeconds(30), tokens);
+    }
+
+    private void PruneIgnoredDetections(List<(GameRecord Game, int? Pid, string? ExeName, string Token)> candidates)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var kv in _ignoredDetections.ToArray())
+        {
+            var live = candidates.Where(c => c.Game.Id == kv.Key).Select(c => c.Token).ToHashSet(StringComparer.Ordinal);
+            kv.Value.Tokens.RemoveWhere(t => !live.Contains(t));
+            if (kv.Value.Until <= now && kv.Value.Tokens.Count == 0)
+                _ignoredDetections.TryRemove(kv.Key, out _);
+        }
     }
 
     // ===== Pure Parsing & Duration Utilities =====

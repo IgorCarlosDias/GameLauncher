@@ -371,4 +371,12 @@ public sealed class ActiveGameState
 
     [JsonPropertyName("steamId")]
     public string? SteamId { get; set; }
+
+    /// <summary>Alias de <see cref="GameId"/>: o app identifica jogos em execução por <c>id</c>.</summary>
+    [JsonPropertyName("id")]
+    public long Id => GameId;
+
+    /// <summary>"manual" (iniciado pelo app) ou "auto" (detectado em execução no PC).</summary>
+    [JsonPropertyName("source")]
+    public string Source { get; set; } = "manual";
 }

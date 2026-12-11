@@ -114,7 +114,8 @@ public sealed class HostBackgroundWorker : BackgroundService
                     }
                 }
 
-                if (tick % 3 == 0)
+                // Com jogo aberto: a cada 3 s (fim de sessão preciso). PC parado: a cada 5 s (só procura jogos abertos fora do app)
+                if (tick % (_library.HasActiveGames ? 3 : 5) == 0)
                 {
                     await _library.PollRunningGamesAsync();
                     var runningNow = _library.GetActiveGamesSnapshot().Count;

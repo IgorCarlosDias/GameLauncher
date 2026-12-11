@@ -401,12 +401,12 @@ app.MapPost("/system/clear-active", async (HttpRequest req, GameLibraryService l
     var id = GetLong(body, "id");
     if (id.HasValue)
     {
-        await library.FinishActiveGameSessionAsync(id.Value);
+        await library.FinishActiveGameSessionAsync(id.Value, userInitiated: true);
     }
     else
     {
         foreach (var g in library.GetActiveGamesSnapshot())
-            await library.FinishActiveGameSessionAsync(g.GameId);
+            await library.FinishActiveGameSessionAsync(g.GameId, userInitiated: true);
     }
     return Results.Ok(new { success = true, activeGames = library.GetActiveGamesSnapshot() });
 });

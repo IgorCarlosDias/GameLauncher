@@ -1199,6 +1199,17 @@ public sealed class NativeSystemControl : IDisposable
         return list;
     }
 
+    /// <summary>Hora (UTC) em que o processo foi iniciado; null se não for possível consultar.</summary>
+    public static DateTime? TryGetProcessStartUtc(int pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            return p.StartTime.ToUniversalTime();
+        }
+        catch { return null; }
+    }
+
     public static string? GetSteamRunningAppId()
     {
         try
