@@ -315,8 +315,17 @@ public sealed class GameLibraryService
         if (detectExternal && !_activeGames.IsEmpty && poll % 4 != 0) detectExternal = false;
         if (_activeGames.IsEmpty && !detectExternal) return;
 
-        var runningProcs = NativeSystemControl.ListProcesses();
-        var runningSteamApp = await _sys.GetSteamRunningAppIdAsync();
+        // Só paga pelo que alguém vai usar: lista de processos e consulta da Steam (via pipe) são caras
+        var games = detectExternal ? await GetGamesCachedAsync() : null;
+        var activeNow = _activeGames.Values;
+        bool needSteam = activeNow.Any(g => !string.IsNullOrWhiteSpace(g.SteamId))
+            || (games is not null && games.Any(g => !string.IsNullOrWhiteSpace(g.SteamId)));
+        bool needProcs = activeNow.Any(g => !string.IsNullOrWhiteSpace(g.ProcessName))
+            || (games is not null && GetExeIndex(games).Count > 0);
+        if (!needSteam && !needProcs) return;
+
+        var runningProcs = needProcs ? NativeSystemControl.ListProcesses() : new List<(string ExeName, int Pid)>();
+        var runningSteamApp = needSteam ? await _sys.GetSteamRunningAppIdAsync() : null;
         bool changed = false;
 
         foreach (var kv in _activeGames.ToArray())
@@ -421,11 +430,7 @@ public sealed class GameLibraryService
         }
 
         // Executável -> jogo, apenas quando o executável pertence a um único jogo da biblioteca
-        var byExe = games
-            .Where(g => !string.Equals(g.Extension, ".url", StringComparison.OrdinalIgnoreCase) && IsSpecificExe(g.ResolvedExe))
-            .GroupBy(g => g.ResolvedExe!.Trim(), StringComparer.OrdinalIgnoreCase)
-            .Where(grp => grp.Count() == 1)
-            .ToDictionary(grp => grp.Key, grp => grp.First(), StringComparer.OrdinalIgnoreCase);
+        var byExe = GetExeIndex(games);
         if (byExe.Count == 0) return result;
 
         foreach (var (exeName, pid) in runningProcs)
@@ -435,6 +440,26 @@ public sealed class GameLibraryService
             result.Add((game, pid, game.ResolvedExe!.Trim(), $"pid:{pid}"));
         }
         return result;
+    }
+
+    // Índice exe -> jogo reaproveitado enquanto a lista em cache for a mesma (evita GroupBy/ToDictionary a cada varredura)
+    private static readonly object _exeIndexLock = new();
+    private static IReadOnlyList<GameRecord>? _exeIndexSource;
+    private static Dictionary<string, GameRecord> _exeIndex = new(StringComparer.OrdinalIgnoreCase);
+
+    private static Dictionary<string, GameRecord> GetExeIndex(IReadOnlyList<GameRecord> games)
+    {
+        lock (_exeIndexLock)
+        {
+            if (ReferenceEquals(_exeIndexSource, games)) return _exeIndex;
+            _exeIndex = games
+                .Where(g => !string.Equals(g.Extension, ".url", StringComparison.OrdinalIgnoreCase) && IsSpecificExe(g.ResolvedExe))
+                .GroupBy(g => g.ResolvedExe!.Trim(), StringComparer.OrdinalIgnoreCase)
+                .Where(grp => grp.Count() == 1)
+                .ToDictionary(grp => grp.Key, grp => grp.First(), StringComparer.OrdinalIgnoreCase);
+            _exeIndexSource = games;
+            return _exeIndex;
+        }
     }
 
     private static bool IsSpecificExe(string? exe) =>

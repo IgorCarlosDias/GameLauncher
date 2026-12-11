@@ -104,6 +104,9 @@ public sealed class WsConnectionManager
     }
 
     public int ConnectedCount => _clients.Count;
+
+    /// <summary>Disparado quando um celular abre o WebSocket: permite aos loops de fundo dormirem sem polling enquanto não há ninguém conectado.</summary>
+    public event Action? ClientConnected;
     public int CurrentVolume => _volume;
     public bool CurrentMuted => _muted;
     public List<AudioDeviceInfo> CurrentDevices => _devices;
@@ -205,6 +208,7 @@ public sealed class WsConnectionManager
             Token = preAuthenticated ? headerToken : null
         };
         _clients[client.Id] = client;
+        try { ClientConnected?.Invoke(); } catch { }
 
         using var authCts = new CancellationTokenSource();
         if (preAuthenticated)

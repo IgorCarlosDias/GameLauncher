@@ -96,28 +96,53 @@ public sealed class HostBackgroundWorker : BackgroundService
         // Foco de digitação no PC: quando uma caixa de texto ganha foco, avisa o app para abrir o teclado
         _ = Task.Run(() => RunTextFocusWatcherAsync(stoppingToken), stoppingToken);
 
-        long tick = 0;
+        // Loop por prazos (deadlines) em vez de acordar a cada 1 s: dorme até o próximo evento realmente
+        // devido e é acordado na hora quando um celular conecta (ClientConnected).
+        using var wake = new SemaphoreSlim(0, 1);
+        void Wake() { if (wake.CurrentCount == 0) { try { wake.Release(); } catch (SemaphoreFullException) { } } }
+        _ws.ClientConnected += Wake;
+
+        const int ActiveGamePollMs = 3000;   // jogo aberto: fim de sessão preciso
+        const int ClientPollMs = 5000;       // celular conectado: detecção de jogo em até 5 s
+        const int IdlePollMs = 15000;        // ninguém conectado: início do jogo usa a hora real do processo, sem perda de playtime
+        const int StatsMs = 4000, HeartbeatMs = 5000, PairCheckMs = 30000;
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        long nextGame = 0, nextStats = StatsMs, nextHeartbeat = HeartbeatMs, nextPair = PairCheckMs;
         int lastRunningCount = -1;
+        bool hadClients = false;
+
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(1000, stoppingToken);
-                tick++;
+                long now = clock.ElapsedMilliseconds;
+                bool hasClients = _ws.ConnectedCount > 0;
+                if (hasClients && !hadClients)
+                {
+                    // Primeiro celular conectado: reinicia as cadências para ele receber stats/heartbeat no ritmo normal
+                    nextStats = now + StatsMs;
+                    nextHeartbeat = now + HeartbeatMs;
+                    nextGame = Math.Min(nextGame, now + ClientPollMs);
+                }
+                hadClients = hasClients;
 
                 // PC pareado (ou re-pareado) com uma conta: hidrata/sobe os tempos locais na hora
-                if (tick % 30 == 0 && !disablePairingHeartbeat)
+                if (now >= nextPair)
                 {
-                    var currentHostId = _pairing.GetSyncIdentity().HostId;
-                    if (!string.Equals(currentHostId, lastSyncHostId, StringComparison.Ordinal))
+                    nextPair = now + PairCheckMs;
+                    if (!disablePairingHeartbeat)
                     {
-                        lastSyncHostId = currentHostId;
-                        if (!string.IsNullOrEmpty(currentHostId)) _playtimeSync.RequestSync("paired");
+                        var currentHostId = _pairing.GetSyncIdentity().HostId;
+                        if (!string.Equals(currentHostId, lastSyncHostId, StringComparison.Ordinal))
+                        {
+                            lastSyncHostId = currentHostId;
+                            if (!string.IsNullOrEmpty(currentHostId)) _playtimeSync.RequestSync("paired");
+                        }
                     }
                 }
 
-                // Com jogo aberto: a cada 3 s (fim de sessão preciso). PC parado: a cada 5 s (só procura jogos abertos fora do app)
-                if (tick % (_library.HasActiveGames ? 3 : 5) == 0)
+                if (now >= nextGame)
                 {
                     await _library.PollRunningGamesAsync();
                     var runningNow = _library.GetActiveGamesSnapshot().Count;
@@ -126,10 +151,12 @@ public sealed class HostBackgroundWorker : BackgroundService
                         _pairing.RequestImmediateHeartbeat(runningNow > lastRunningCount ? "game_started" : "game_stopped");
                     }
                     lastRunningCount = runningNow;
+                    nextGame = clock.ElapsedMilliseconds + (_library.HasActiveGames ? ActiveGamePollMs : hasClients ? ClientPollMs : IdlePollMs);
                 }
 
-                if (tick % 4 == 0 && _ws.ConnectedCount > 0)
+                if (hasClients && now >= nextStats)
                 {
+                    nextStats = now + StatsMs;
                     var stats = _sys.Local.GetSystemStats();
                     await _ws.BroadcastAsync(new
                     {
@@ -146,8 +173,9 @@ public sealed class HostBackgroundWorker : BackgroundService
                     });
                 }
 
-                if (tick % 5 == 0 && _ws.ConnectedCount > 0)
+                if (hasClients && now >= nextHeartbeat)
                 {
+                    nextHeartbeat = now + HeartbeatMs;
                     await _ws.BroadcastAsync(new
                     {
                         type = "HEARTBEAT",
@@ -157,6 +185,12 @@ public sealed class HostBackgroundWorker : BackgroundService
                         timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                     });
                 }
+
+                // Próximo prazo: sem celular conectado, stats/heartbeat não entram na conta
+                long due = Math.Min(nextGame, nextPair);
+                if (_ws.ConnectedCount > 0) due = Math.Min(due, Math.Min(nextStats, nextHeartbeat));
+                int sleepMs = (int)Math.Clamp(due - clock.ElapsedMilliseconds, 100, IdlePollMs);
+                await wake.WaitAsync(sleepMs, stoppingToken);
             }
             catch (OperationCanceledException)
             {
@@ -165,8 +199,10 @@ public sealed class HostBackgroundWorker : BackgroundService
             catch (Exception ex)
             {
                 _logger.LogDebug(ex, "[Worker] Erro transitório no loop de monitoramento");
+                try { await Task.Delay(1000, stoppingToken); } catch (OperationCanceledException) { break; }
             }
         }
+        _ws.ClientConnected -= Wake;
     }
 
     private async Task RunTextFocusWatcherAsync(CancellationToken stoppingToken)
@@ -174,18 +210,24 @@ public sealed class HostBackgroundWorker : BackgroundService
         if (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") == "1") return;
 
         var detector = new TextFocusEdgeDetector();
+        using var arrived = new SemaphoreSlim(0, 1);
+        void OnArrived() { if (arrived.CurrentCount == 0) { try { arrived.Release(); } catch (SemaphoreFullException) { } } }
+        _ws.ClientConnected += OnArrived;
+        try
+        {
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(400, stoppingToken);
-
-                // Só consulta o foco enquanto houver celular conectado (custo zero com o app fechado)
+                // Sem celular conectado: dorme até alguém conectar (zero acordadas); timeout longo só como rede de segurança
                 if (_ws.ConnectedCount == 0)
                 {
                     detector.Reset();
+                    await arrived.WaitAsync(TimeSpan.FromSeconds(30), stoppingToken);
                     continue;
                 }
+
+                await Task.Delay(400, stoppingToken); // com celular conectado mantém os 400 ms (teclado abre rápido)
 
                 var state = await _sys.GetTextInputFocusAsync();
                 var edge = detector.Update(state);
@@ -208,6 +250,8 @@ public sealed class HostBackgroundWorker : BackgroundService
                 _logger.LogDebug(ex, "[TextFocus] Erro transitório ao consultar o foco de digitação");
             }
         }
+        }
+        finally { _ws.ClientConnected -= OnArrived; }
     }
 
     public override async Task StopAsync(CancellationToken cancellationToken)

@@ -718,7 +718,9 @@ public sealed class NativeSystemControl : IDisposable
                 Thread.Sleep(500);
             }
 
-            signal.WaitOne(250);
+            // Mudanças de volume/mudo acordam a thread na hora via callback (signal.Set). O timeout só serve
+            // para notar troca do dispositivo padrão, então 1 s basta (antes 250 ms = 4 acordadas/s com COM).
+            signal.WaitOne(1000);
         }
 
         if (currentVol is not null)
@@ -1196,9 +1198,59 @@ public sealed class NativeSystemControl : IDisposable
         KillPid((int)pid);
     }
 
+    // Snapshot Toolhelp32: nome do .exe + PID direto do kernel, sem abrir handle nem montar um objeto
+    // Process por processo (Process.GetProcesses custa dezenas de ms de CPU e muita alocação a cada varredura).
+    private const uint TH32CS_SNAPPROCESS = 0x2;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct PROCESSENTRY32W
+    {
+        public uint dwSize;
+        public uint cntUsage;
+        public uint th32ProcessID;
+        public IntPtr th32DefaultHeapID;
+        public uint th32ModuleID;
+        public uint cntThreads;
+        public uint th32ParentProcessID;
+        public int pcPriClassBase;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool Process32FirstW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool Process32NextW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+
     public static List<(string ExeName, int Pid)> ListProcesses()
     {
-        var list = new List<(string, int)>();
+        var list = new List<(string, int)>(256);
+        var snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap != IntPtr.Zero && snap != new IntPtr(-1))
+        {
+            try
+            {
+                var entry = new PROCESSENTRY32W { dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32W>() };
+                if (Process32FirstW(snap, ref entry))
+                {
+                    do
+                    {
+                        if (entry.th32ProcessID != 0 && !string.IsNullOrEmpty(entry.szExeFile))
+                            list.Add((entry.szExeFile, (int)entry.th32ProcessID));
+                    }
+                    while (Process32NextW(snap, ref entry));
+                }
+                return list;
+            }
+            catch { list.Clear(); }
+            finally { CloseHandle(snap); }
+        }
+
+        // Fallback (snapshot indisponível)
         foreach (var p in Process.GetProcesses())
         {
             try { list.Add((p.ProcessName + ".exe", p.Id)); }
