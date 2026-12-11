@@ -11,13 +11,16 @@ namespace GameLauncher.Service;
 /// <summary>
 /// Gerenciador nativo ASP.NET Core WebSocket (/ws) com paridade total de eventos e segurança:
 /// rejeita ?token=, exige header Bearer/x-api-token ou primeira mensagem { type: "AUTH", token } em 3s (close 4001),
-/// frame máximo 32 KB e rate limit de 120 msgs/seg.
+/// frame máximo 32 KB e rate limit de 120 comandos/seg. Movimento do trackpad tem teto próprio (mais alto) e é
+/// coalescido: o loop de recepção nunca espera o mouse andar, então PING/PONG não atrasam com o trackpad em uso.
 /// </summary>
 public sealed class WsConnectionManager
 {
     public const int AuthTimeoutMs = 3000;
     public const int MaxFrameBytes = 32 * 1024;
     public const int MaxMessagesPerSec = 120;
+    /// <summary>Teto de mensagens de qualquer tipo (inclui MOUSE_MOVE, enviado a cada quadro em telas de 120/144 Hz).</summary>
+    public const int MaxInputMessagesPerSec = 1000;
 
     private sealed class WsClient
     {
@@ -29,7 +32,14 @@ public sealed class WsConnectionManager
         public string? Token;
         public long MsgWindowStartMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         public int MsgCount;
+        public int InputCount;
         public readonly SemaphoreSlim SendLock = new(1, 1);
+
+        // Movimento do trackpad acumulado enquanto o anterior ainda está sendo aplicado no PC
+        public long PendingDx;
+        public long PendingDy;
+        public int MovePumpRunning;
+        public Task MovePump = Task.CompletedTask;
     }
 
     private readonly ConcurrentDictionary<string, WsClient> _clients = new();
@@ -271,6 +281,13 @@ public sealed class WsConnectionManager
             if (result.MessageType != WebSocketMessageType.Text)
                 continue;
 
+            // Mensagem inteira num único frame (o caso do trackpad): usa o buffer direto, sem cópia
+            if (result.EndOfMessage && ms.Length == 0)
+            {
+                await HandleMessageAsync(client, buffer.AsMemory(0, result.Count), authCts);
+                continue;
+            }
+
             ms.Write(buffer, 0, result.Count);
             if (ms.Length > MaxFrameBytes)
             {
@@ -280,30 +297,33 @@ public sealed class WsConnectionManager
 
             if (!result.EndOfMessage) continue;
 
-            var text = Encoding.UTF8.GetString(ms.ToArray());
+            await HandleMessageAsync(client, ms.GetBuffer().AsMemory(0, (int)ms.Length), authCts);
             ms.SetLength(0);
-
-            await HandleMessageAsync(client, text, authCts);
         }
     }
 
-    private async Task HandleMessageAsync(WsClient client, string rawText, CancellationTokenSource authCts)
+    /// <summary>
+    /// Trata uma mensagem. <paramref name="raw"/> aponta para o buffer de recepção e só vale durante esta chamada:
+    /// nenhum JsonElement pode ser guardado além dela.
+    /// </summary>
+    private async Task HandleMessageAsync(WsClient client, ReadOnlyMemory<byte> raw, CancellationTokenSource authCts)
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (now - client.MsgWindowStartMs >= 1000)
         {
             client.MsgWindowStartMs = now;
             client.MsgCount = 0;
+            client.InputCount = 0;
         }
-        client.MsgCount++;
-        if (client.MsgCount > MaxMessagesPerSec)
+        // Teto bruto antes do parse: protege contra flood de qualquer tipo
+        if (++client.InputCount > MaxInputMessagesPerSec)
         {
             await SafeCloseAsync(client.Socket, WebSocketCloseStatus.PolicyViolation, "rate_limited");
             return;
         }
 
         JsonDocument doc;
-        try { doc = JsonDocument.Parse(rawText); }
+        try { doc = JsonDocument.Parse(raw); }
         catch { return; }
 
         using (doc)
@@ -312,6 +332,16 @@ public sealed class WsConnectionManager
             if (root.ValueKind != JsonValueKind.Object) return;
 
             var action = (GetString(root, "action") ?? GetString(root, "type") ?? string.Empty).Trim().ToUpperInvariant();
+
+            // Movimento do trackpad sai do limite de comandos: o app manda um por quadro (120/144 Hz) e
+            // derrubar a conexão por isso era a "queda" ao usar o trackpad sem parar.
+            bool isMove = action == "MOUSE_MOVE"
+                || (action == "MOUSE" && string.Equals(GetString(root, "mouseAction") ?? GetString(root, "subAction") ?? "move", "move", StringComparison.OrdinalIgnoreCase));
+            if (!isMove && ++client.MsgCount > MaxMessagesPerSec)
+            {
+                await SafeCloseAsync(client.Socket, WebSocketCloseStatus.PolicyViolation, "rate_limited");
+                return;
+            }
 
             if (!client.Authenticated)
             {
@@ -434,22 +464,27 @@ public sealed class WsConnectionManager
                 }
 
                 case "MOUSE_MOVE":
-                    await _sys.MoveMouseAsync(GetInt(root, "dx"), GetInt(root, "dy"));
+                    QueueMouseMove(client, GetInt(root, "dx"), GetInt(root, "dy"));
                     break;
 
+                // Botões e rolagem esperam o movimento pendente: o clique cai onde o cursor deveria estar
                 case "MOUSE_DOWN":
+                    await client.MovePump;
                     await _sys.MouseDownAsync(GetString(root, "button") ?? "left");
                     break;
 
                 case "MOUSE_UP":
+                    await client.MovePump;
                     await _sys.MouseUpAsync(GetString(root, "button") ?? "left");
                     break;
 
                 case "MOUSE_CLICK":
+                    await client.MovePump;
                     await _sys.MouseClickAsync(GetString(root, "button") ?? "left");
                     break;
 
                 case "MOUSE_SCROLL":
+                    await client.MovePump;
                     await _sys.MouseScrollAsync(GetInt(root, "delta"));
                     break;
 
@@ -476,11 +511,11 @@ public sealed class WsConnectionManager
                     var sub = (GetString(root, "mouseAction") ?? GetString(root, "subAction") ?? "move").ToLowerInvariant();
                     switch (sub)
                     {
-                        case "move": await _sys.MoveMouseAsync(GetInt(root, "dx"), GetInt(root, "dy")); break;
-                        case "down": await _sys.MouseDownAsync(GetString(root, "button") ?? "left"); break;
-                        case "up": await _sys.MouseUpAsync(GetString(root, "button") ?? "left"); break;
-                        case "click": await _sys.MouseClickAsync(GetString(root, "button") ?? "left"); break;
-                        case "scroll": await _sys.MouseScrollAsync(GetInt(root, "delta")); break;
+                        case "move": QueueMouseMove(client, GetInt(root, "dx"), GetInt(root, "dy")); break;
+                        case "down": await client.MovePump; await _sys.MouseDownAsync(GetString(root, "button") ?? "left"); break;
+                        case "up": await client.MovePump; await _sys.MouseUpAsync(GetString(root, "button") ?? "left"); break;
+                        case "click": await client.MovePump; await _sys.MouseClickAsync(GetString(root, "button") ?? "left"); break;
+                        case "scroll": await client.MovePump; await _sys.MouseScrollAsync(GetInt(root, "delta")); break;
                     }
                     break;
                 }
@@ -572,6 +607,46 @@ public sealed class WsConnectionManager
             mode = disp.Mode,
             label = disp.Label
         });
+
+    /// <summary>
+    /// Soma o deslocamento e garante um único "pump" aplicando no PC. Se o PC (ou o pipe do agente) estiver
+    /// mais lento que o celular, os movimentos são somados em vez de enfileirados: nada cresce em memória,
+    /// o loop de recepção continua livre e o cursor chega ao mesmo ponto final.
+    /// Só é chamado pelo loop de recepção do próprio cliente (um por vez).
+    /// </summary>
+    private void QueueMouseMove(WsClient client, int dx, int dy)
+    {
+        if (dx == 0 && dy == 0) return;
+        Interlocked.Add(ref client.PendingDx, dx);
+        Interlocked.Add(ref client.PendingDy, dy);
+        if (Interlocked.CompareExchange(ref client.MovePumpRunning, 1, 0) == 0)
+            client.MovePump = PumpMouseMovesAsync(client);
+    }
+
+    private async Task PumpMouseMovesAsync(WsClient client)
+    {
+        await Task.Yield(); // devolve o loop de recepção na hora
+        while (true)
+        {
+            long dx = Interlocked.Exchange(ref client.PendingDx, 0);
+            long dy = Interlocked.Exchange(ref client.PendingDy, 0);
+            if (dx == 0 && dy == 0)
+            {
+                Volatile.Write(ref client.MovePumpRunning, 0);
+                // Movimento chegou entre a leitura e a liberação: retoma se ninguém assumiu
+                if ((Interlocked.Read(ref client.PendingDx) == 0 && Interlocked.Read(ref client.PendingDy) == 0)
+                    || Interlocked.CompareExchange(ref client.MovePumpRunning, 1, 0) != 0)
+                    return;
+                continue;
+            }
+
+            try
+            {
+                await _sys.MoveMouseAsync((int)Math.Clamp(dx, -20000, 20000), (int)Math.Clamp(dy, -20000, 20000));
+            }
+            catch { }
+        }
+    }
 
     public async Task BroadcastAsync(object payload, string? excludeClientId = null)
     {

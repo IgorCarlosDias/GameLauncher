@@ -6,6 +6,11 @@
     <AssemblyName>GameLauncher.Service</AssemblyName>
     <RootNamespace>GameLauncher.Service</RootNamespace>
     <ApplicationIcon>..\..\app.ico</ApplicationIcon>
+    <!-- O SDK Web liga o GC de servidor (um heap por núcleo, coleta tardia): com o trackpad gerando lixo
+         a cada quadro o conjunto de trabalho só subia. GC de estação + concorrente devolve memória cedo e
+         não pausa a recepção do WebSocket. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.1" />

@@ -13,6 +13,9 @@ import {
   touchpadGain,
 } from "../../lib/touchpadSensitivity";
 
+// ~100 mensagens de movimento: acima disso a rede não está dando conta e os deltas passam a ser somados
+const MOVE_BACKPRESSURE_BYTES = 4096;
+
 /**
  * Superfície do trackpad do SyncRemote PC (somente a área de movimento; botões, rolagem e
  * setas ficam em componentes próprios da tela de Controle).
@@ -98,6 +101,13 @@ export default function TouchpadCanvas({
     const sendX = Math.trunc(state.accum.x);
     const sendY = Math.trunc(state.accum.y);
     if (sendX === 0 && sendY === 0) return;
+
+    // Rede lenta: o socket ainda tem fila. Segura o movimento no acumulador (o próximo envio leva a soma)
+    // em vez de empilhar mensagens na memória do celular, o que atrasava o PING e derrubava a conexão.
+    if (wsClient.bufferedAmount > MOVE_BACKPRESSURE_BYTES) {
+      scheduleMoveFlush();
+      return;
+    }
 
     const sentViaWs = wsClient.send({
       action: "MOUSE_MOVE",

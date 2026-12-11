@@ -386,6 +386,11 @@ class WebSocketClientManager {
     this.dropSocket({ reconnect: false });
   }
 
+  /** Bytes ainda na fila de envio do socket (0 sem conexão). Usado pelo trackpad para não empilhar movimentos. */
+  get bufferedAmount() {
+    return this.ws && this.ws.readyState === WebSocket.OPEN ? this.ws.bufferedAmount : 0;
+  }
+
   send(payload) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       return false;

@@ -305,6 +305,66 @@ public sealed class ApiAndWebSocketIntegrationTests : IDisposable
         }
     }
 
+    private async Task<WebSocket> ConnectAuthenticatedAsync()
+    {
+        var ws = await _factory.Server.CreateWebSocketClient().ConnectAsync(new Uri("ws://localhost/ws"), CancellationToken.None);
+        await ws.SendAsync(Encoding.UTF8.GetBytes($"{{\"type\":\"AUTH\",\"token\":\"{TestToken}\"}}"), WebSocketMessageType.Text, true, CancellationToken.None);
+        var buf = new byte[8192];
+        var r = await ws.ReceiveAsync(buf, CancellationToken.None);
+        Assert.Contains("AUTH_OK", Encoding.UTF8.GetString(buf, 0, r.Count));
+        return ws;
+    }
+
+    /// <summary>Lê até achar <paramref name="type"/>; devolve false se o servidor fechar antes.</summary>
+    private static async Task<bool> WaitForTypeAsync(WebSocket ws, string type, TimeSpan timeout)
+    {
+        var buf = new byte[16384];
+        using var cts = new CancellationTokenSource(timeout);
+        try
+        {
+            while (true)
+            {
+                var rx = await ws.ReceiveAsync(buf, cts.Token);
+                if (rx.MessageType == WebSocketMessageType.Close) return false;
+                if (rx.MessageType == WebSocketMessageType.Text && Encoding.UTF8.GetString(buf, 0, rx.Count).Contains($"\"type\":\"{type}\""))
+                    return true;
+            }
+        }
+        catch (OperationCanceledException) { return false; }
+    }
+
+    [Fact]
+    public async Task WebSocket_TrackpadAt144HzKeepsConnectionAndAnswersPing()
+    {
+        using var ws = await ConnectAuthenticatedAsync();
+
+        // 2 s de trackpad numa tela de 144 Hz (~290 MOUSE_MOVE), acima do antigo limite de 120 msg/s.
+        // dx/dy = 0 percorre o caminho inteiro sem mexer no cursor real da máquina de teste.
+        var move = Encoding.UTF8.GetBytes("{\"action\":\"MOUSE_MOVE\",\"dx\":0,\"dy\":0}");
+        for (int i = 0; i < 290; i++)
+            await ws.SendAsync(move, WebSocketMessageType.Text, true, CancellationToken.None);
+
+        await ws.SendAsync(Encoding.UTF8.GetBytes("{\"type\":\"PING\",\"timestamp\":1}"), WebSocketMessageType.Text, true, CancellationToken.None);
+        Assert.True(await WaitForTypeAsync(ws, "PONG", TimeSpan.FromSeconds(4)));
+        Assert.Equal(WebSocketState.Open, ws.State);
+    }
+
+    [Fact]
+    public async Task WebSocket_CommandFloodStillClosesWithRateLimit()
+    {
+        using var ws = await ConnectAuthenticatedAsync();
+
+        var ping = Encoding.UTF8.GetBytes("{\"type\":\"PING\",\"timestamp\":1}");
+        for (int i = 0; i < GameLauncher.Service.WsConnectionManager.MaxMessagesPerSec + 10; i++)
+            await ws.SendAsync(ping, WebSocketMessageType.Text, true, CancellationToken.None);
+
+        var buf = new byte[16384];
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        WebSocketReceiveResult rx;
+        do { rx = await ws.ReceiveAsync(buf, cts.Token); } while (rx.MessageType != WebSocketMessageType.Close);
+        Assert.Equal(WebSocketCloseStatus.PolicyViolation, ws.CloseStatus);
+    }
+
     [Fact]
     public async Task WebSocket_RejectsQueryStringToken()
     {
