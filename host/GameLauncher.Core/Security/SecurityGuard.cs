@@ -310,6 +310,38 @@ public static partial class SecurityGuard
         return allowlist.Contains(normalized);
     }
 
+    /// <summary>
+    /// Proteção contra DNS rebinding: um site malicioso aberto por alguém da rede faz o próprio domínio
+    /// apontar para o IP do PC e lê as rotas públicas como "mesma origem" (sem cabeçalho Origin).
+    /// Só aceita Host que seja IP literal, localhost, o nome do PC, o MagicDNS configurado ou um host
+    /// de EXTRA_ALLOWED_ORIGINS. O app sempre usa IP (LAN/Tailscale).
+    /// </summary>
+    public static bool IsAllowedHostHeader(string? host, string? magicDnsHost = null, string? extraOrigins = null, string? machineName = null)
+    {
+        var clean = (host ?? string.Empty).Trim().TrimEnd('.');
+        if (clean.Length == 0) return false;
+        if (clean.StartsWith('[') && clean.EndsWith(']')) clean = clean[1..^1];
+        if (IPAddress.TryParse(clean, out _)) return true;
+        if (clean.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
+
+        var machine = (machineName ?? Environment.MachineName).Trim();
+        if (machine.Length > 0 &&
+            (clean.Equals(machine, StringComparison.OrdinalIgnoreCase) ||
+             clean.Equals(machine + ".local", StringComparison.OrdinalIgnoreCase)))
+            return true;
+
+        var magic = (magicDnsHost ?? string.Empty).Trim().TrimEnd('.');
+        if (magic.Length > 0 && clean.Equals(magic, StringComparison.OrdinalIgnoreCase)) return true;
+
+        foreach (var origin in (extraOrigins ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
+                clean.Equals(uri.Host, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>Comparação fail-closed em tempo constante.</summary>
     public static bool VerifyTokenTimingSafe(string? provided, string? expected)
     {

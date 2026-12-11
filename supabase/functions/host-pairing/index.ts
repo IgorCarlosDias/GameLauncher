@@ -53,6 +53,54 @@ async function describeAccount(admin: any, userId: string): Promise<string> {
   return "";
 }
 
+// ===== Validação dos dados enviados pelo PC (create e heartbeat) =====
+// "create" não exige login: sem estes limites, qualquer um gravava textos de qualquer tamanho no banco.
+const IPV4_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+const MAC_RE = /^[0-9a-f]{2}([:-][0-9a-f]{2}){5}$/i;
+const DEVICE_TOKEN_RE = /^gl_dev_[0-9a-f]{64}$/;
+
+function cleanText(value: unknown, max: number): string {
+  return String(value ?? "")
+    .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
+
+function cleanIp(value: unknown): string {
+  const ip = String(value ?? "").trim();
+  return IPV4_RE.test(ip) ? ip : "";
+}
+
+function cleanMac(value: unknown): string {
+  const mac = String(value ?? "").trim();
+  return MAC_RE.test(mac) ? mac.toUpperCase() : "";
+}
+
+function cleanPort(value: unknown): number {
+  const port = Number(value);
+  return Number.isInteger(port) && port > 0 && port <= 65535 ? port : 3060;
+}
+
+// Campos de rede/versão comuns a create e heartbeat
+function hostFields(payload: Record<string, unknown>) {
+  return {
+    lan_ip: cleanIp(payload.lan_ip),
+    tailscale_ip: cleanIp(payload.tailscale_ip),
+    port: cleanPort(payload.port),
+    mac_address: cleanMac(payload.mac_address),
+    broadcast_ip: cleanIp(payload.broadcast_ip),
+    app_version: cleanText(payload.app_version, 32),
+  };
+}
+
+// IP de origem só como hash (limite de criação de códigos por origem, sem guardar o IP)
+async function clientIpHash(req: Request): Promise<string> {
+  const forwarded = req.headers.get("x-forwarded-for") || req.headers.get("cf-connecting-ip") || "";
+  const ip = forwarded.split(",")[0].trim();
+  return ip ? await sha256Hex(`gl-pairing:${ip}`) : "";
+}
+
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -94,7 +142,7 @@ Deno.serve(async (req) => {
 
   // 1. PC Host solicita um código temporário de 6 dígitos
   if (action === "create") {
-    const hostname = String(payload.hostname || "").trim();
+    const hostname = cleanText(payload.hostname, 64);
     const hostSecret = String(payload.host_secret || payload.local_secret || "").trim();
     const pairingDeviceToken = String(payload.pairing_device_token || "").trim();
     if (!hostname || !hostSecret) {
@@ -103,7 +151,23 @@ Deno.serve(async (req) => {
     if (!isPlausibleSecret(hostSecret)) {
       return jsonResponse({ error: "host_secret inválido" }, 400);
     }
+    if (pairingDeviceToken && !DEVICE_TOKEN_RE.test(pairingDeviceToken)) {
+      return jsonResponse({ error: "pairing_device_token inválido" }, 400);
+    }
     const hostSecretHash = await sha256Hex(hostSecret);
+
+    // Limite por origem e teto global de códigos pendentes (o espaço tem só 900 mil códigos)
+    const ipHash = await clientIpHash(req);
+    const { data: refusal, error: guardErr } = await admin.rpc("host_pairing_create_guard", { p_ip_hash: ipHash });
+    if (guardErr) {
+      return jsonResponse({ error: "Não foi possível gerar o código agora. Tente novamente." }, 503);
+    }
+    if (refusal === "rate_limited") {
+      return jsonResponse({ error: "Muitos códigos gerados a partir desta rede. Aguarde alguns minutos." }, 429);
+    }
+    if (refusal) {
+      return jsonResponse({ error: "Serviço de pareamento ocupado. Tente novamente em instantes." }, 503);
+    }
 
     // Limpa códigos expirados antigos
     await admin
@@ -120,15 +184,11 @@ Deno.serve(async (req) => {
         code,
         poll_token: pollToken,
         hostname,
-        lan_ip: String(payload.lan_ip || ""),
-        tailscale_ip: String(payload.tailscale_ip || ""),
-        port: Number(payload.port) || 3060,
-        mac_address: String(payload.mac_address || ""),
-        broadcast_ip: String(payload.broadcast_ip || ""),
+        ...hostFields(payload),
         host_secret_hash: hostSecretHash,
         pairing_device_token: pairingDeviceToken || null,
-        os_version: String(payload.os_version || "Windows"),
-        app_version: String(payload.app_version || ""),
+        os_version: cleanText(payload.os_version, 64) || "Windows",
+        creator_ip_hash: ipHash || null,
         ...tlsFields(payload),
         expires_at: expiresAt,
       });
@@ -202,12 +262,7 @@ Deno.serve(async (req) => {
     const { data, error } = await admin
       .from("hosts")
       .update({
-        lan_ip: String(payload.lan_ip || ""),
-        tailscale_ip: String(payload.tailscale_ip || ""),
-        port: Number(payload.port) || 3060,
-        mac_address: String(payload.mac_address || ""),
-        broadcast_ip: String(payload.broadcast_ip || ""),
-        app_version: String(payload.app_version || ""),
+        ...hostFields(payload),
         ...tlsFields(payload),
         last_seen_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),

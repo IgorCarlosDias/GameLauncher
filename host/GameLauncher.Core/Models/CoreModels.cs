@@ -88,7 +88,14 @@ public static class PairedDeviceNames
     public const string LegacyDefault = "Dispositivo Android";
 
     /// <summary>Remove controle/invisíveis e "&lt;&gt;", normaliza espaços e limita a 60 caracteres visíveis.</summary>
-    public static string Sanitize(string? raw)
+    public static string Sanitize(string? raw) => Sanitize(raw, MaxLength);
+
+    /// <summary>
+    /// Mesmo saneamento com outro limite. Usado também no rótulo da conta exibido no diálogo de aprovação
+    /// do PC: sem isto, quebras de linha e caracteres de direção (RLO) no nome do perfil permitiam montar
+    /// um texto enganoso induzindo o dono a clicar em "Transferir".
+    /// </summary>
+    public static string Sanitize(string? raw, int maxLength)
     {
         if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
         var sb = new System.Text.StringBuilder(raw.Length);
@@ -112,7 +119,7 @@ public static class PairedDeviceNames
         }
         var text = sb.ToString().Trim();
         var info = new System.Globalization.StringInfo(text);
-        return info.LengthInTextElements <= MaxLength ? text : info.SubstringByTextElements(0, MaxLength).Trim();
+        return info.LengthInTextElements <= maxLength ? text : info.SubstringByTextElements(0, maxLength).Trim();
     }
 
     /// <summary>

@@ -53,6 +53,19 @@ public sealed class HostPairingService : IDisposable
 
     public static readonly TimeSpan PendingApprovalTimeout = TimeSpan.FromMinutes(10);
 
+    public const int MaxAccountLabelLength = 120;
+
+    /// <summary>
+    /// Token de aparelho sem uso por este período deixa de valer (celular perdido/vendido, token copiado
+    /// de um backup antigo). Quem usa o app nesse intervalo nunca expira; depois basta parear de novo.
+    /// </summary>
+    public static readonly TimeSpan DeviceTokenIdleLifetime = TimeSpan.FromDays(180);
+
+    /// <summary>Último uso é gravado em disco no máximo uma vez neste intervalo por aparelho.</summary>
+    public static readonly TimeSpan LastUsedPersistInterval = TimeSpan.FromHours(12);
+
+    private readonly Dictionary<string, DateTime> _lastPersistedUse = new(StringComparer.Ordinal);
+
     private readonly object _lock = new();
     private readonly string _identityFilePath;
     private readonly Func<(string SupabaseUrl, string SupabaseKey)> _configProvider;
@@ -170,7 +183,8 @@ public sealed class HostPairingService : IDisposable
         }
         catch
         {
-            // Recria abaixo se corrompido
+            // Corrompido: guarda uma cópia para recuperação manual antes de recriar
+            try { if (File.Exists(filePath)) File.Copy(filePath, filePath + $".corrupt-{DateTime.UtcNow:yyyyMMddHHmmss}", overwrite: false); } catch { }
         }
 
         var fresh = new HostIdentity
@@ -211,7 +225,11 @@ public sealed class HostPairingService : IDisposable
 
         var dir = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        File.WriteAllText(filePath, JsonSerializer.Serialize(toDisk, JsonOpts), new UTF8Encoding(false));
+        // Gravação atômica: queda de energia no meio da escrita não deixa a identidade truncada
+        // (arquivo corrompido = todos os aparelhos desvinculados e host_id perdido).
+        var tmp = filePath + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(toDisk, JsonOpts), new UTF8Encoding(false));
+        File.Move(tmp, filePath, overwrite: true);
         return normalized;
     }
 
@@ -227,10 +245,11 @@ public sealed class HostPairingService : IDisposable
                 Name = PairedDeviceNames.Sanitize(d.Name),
                 TokenHash = d.TokenHash,
                 CreatedAt = string.IsNullOrWhiteSpace(d.CreatedAt) ? DateTime.UtcNow.ToString("O") : d.CreatedAt,
-                LastUsedAt = d.LastUsedAt ?? string.Empty,
+                // Sem registro de uso (versões antigas não gravavam): conta a partir de agora, sem derrubar ninguém
+                LastUsedAt = string.IsNullOrWhiteSpace(d.LastUsedAt) ? DateTime.UtcNow.ToString("O") : d.LastUsedAt,
                 Role = PairedDeviceRoles.Normalize(d.Role),
                 AccountId = (d.AccountId ?? string.Empty).Trim(),
-                AccountLabel = Truncate(d.AccountLabel ?? string.Empty, 120),
+                AccountLabel = PairedDeviceNames.Sanitize(d.AccountLabel, MaxAccountLabelLength),
                 InstallId = NormalizeInstallId(d.InstallId)
             })
             .ToList();
@@ -263,28 +282,54 @@ public sealed class HostPairingService : IDisposable
         if (string.IsNullOrWhiteSpace(candidateToken)) return DeviceTokenState.Invalid;
         var candidateHash = HashToken(candidateToken.Trim());
 
+        bool expiredRemoved = false;
         lock (_lock)
         {
             foreach (var dev in _identity.PairedDevices)
             {
                 if (HashEquals(candidateHash, dev.TokenHash))
                 {
-                    dev.LastUsedAt = DateTime.UtcNow.ToString("O");
+                    var now = DateTime.UtcNow;
+                    if (IsDeviceTokenExpired(dev.LastUsedAt, now))
+                    {
+                        _identity.PairedDevices.Remove(dev);
+                        _identity = SaveIdentity(_identity, _identityFilePath);
+                        _log?.Invoke($"[Pairing] Token de aparelho expirado por inatividade (> {DeviceTokenIdleLifetime.TotalDays:0} dias): {dev.Id}");
+                        expiredRemoved = true;
+                        break;
+                    }
+
+                    dev.LastUsedAt = now.ToString("O");
+                    if (!_lastPersistedUse.TryGetValue(dev.Id, out var persisted) || now - persisted >= LastUsedPersistInterval)
+                    {
+                        _lastPersistedUse[dev.Id] = now;
+                        try { _identity = SaveIdentity(_identity, _identityFilePath); } catch { }
+                    }
                     role = PairedDeviceRoles.Normalize(dev.Role);
                     return DeviceTokenState.Valid;
                 }
             }
 
             DropExpiredPendingLocked();
-            if (_pendingApproval is not null && HashEquals(candidateHash, _pendingApproval.TokenHash))
+            if (!expiredRemoved && _pendingApproval is not null && HashEquals(candidateHash, _pendingApproval.TokenHash))
                 return DeviceTokenState.PendingApproval;
 
             // Código já usado no celular, mas o PC ainda não terminou de processar (até ~3s)
-            if (_activePairing is not null && !string.IsNullOrEmpty(_activePairing.PendingDeviceToken) &&
+            if (!expiredRemoved && _activePairing is not null && !string.IsNullOrEmpty(_activePairing.PendingDeviceToken) &&
                 HashEquals(candidateHash, HashToken(_activePairing.PendingDeviceToken)))
                 return DeviceTokenState.PendingApproval;
         }
+        if (expiredRemoved) RaiseDevicesChanged();
         return DeviceTokenState.Invalid;
+    }
+
+    /// <summary>Último uso mais antigo que <see cref="DeviceTokenIdleLifetime"/>. Data ilegível conta como uso agora.</summary>
+    public static bool IsDeviceTokenExpired(string? lastUsedAtIso, DateTime nowUtc)
+    {
+        if (!DateTime.TryParse(lastUsedAtIso, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var lastUsed))
+            return false;
+        return nowUtc - lastUsed > DeviceTokenIdleLifetime;
     }
 
     private static bool HashEquals(string candidateHashHex, string? storedHashHex)
@@ -693,7 +738,7 @@ public sealed class HostPairingService : IDisposable
                 {
                     HostId = hostId ?? string.Empty,
                     AccountId = cleanUser,
-                    AccountLabel = Truncate(accountLabel ?? string.Empty, 120),
+                    AccountLabel = PairedDeviceNames.Sanitize(accountLabel, MaxAccountLabelLength),
                     DeviceName = name,
                     InstallId = install,
                     TokenHash = tokenHash,
@@ -829,7 +874,7 @@ public sealed class HostPairingService : IDisposable
         LastUsedAt = string.Empty,
         Role = role,
         AccountId = accountId ?? string.Empty,
-        AccountLabel = Truncate(accountLabel ?? string.Empty, 120),
+        AccountLabel = PairedDeviceNames.Sanitize(accountLabel, MaxAccountLabelLength),
         InstallId = NormalizeInstallId(installId)
     };
 

@@ -1103,6 +1103,15 @@ public sealed class NativeSystemControl : IDisposable
         }
         string? cwd = !string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir) ? dir : null;
 
+        // Agente elevado: o jogo nunca herda o token de administrador (desvio do UAC via .lnk/.exe gravável).
+        // Abre com o token do shell do usuário; sem ele, falha fechada.
+        if (Security.UnelevatedLauncher.IsCurrentProcessElevated())
+        {
+            if (Security.UnelevatedLauncher.TryLaunch(filePath, cwd, arguments, out var launchError)) return true;
+            Console.Error.WriteLine($"[Launch] Jogo não iniciado sem elevação: {launchError}");
+            return false;
+        }
+
         if (!isUri && File.Exists(filePath) && filePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
         {
             try

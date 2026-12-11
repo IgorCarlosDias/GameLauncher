@@ -33,6 +33,11 @@ AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}/releases
 DefaultDirName={autopf}\{#MyAppName}
+; O servico roda como LocalSystem e o agente elevado: a pasta precisa ser gravavel so por administradores.
+; Pastas fora de Program Files (ex.: C:\GameLauncher, D:\Apps) herdam "Usuarios autenticados: Modificar"
+; e permitiriam trocar o executavel/DLLs do servico. Instalacoes antigas em pasta propria migram para ca.
+DisableDirPage=yes
+UsePreviousAppDir=no
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
@@ -241,8 +246,7 @@ begin
 end;
 
 // %ProgramData%\GameLauncher somente para SYSTEM (S-1-5-18) e Administradores (S-1-5-32-544).
-// SIDs em vez de nomes para funcionar em qualquer idioma do Windows. O /reset faz arquivos de versoes
-// antigas (com "Usuarios: Modificar" explicito) herdarem apenas essas regras.
+// SIDs em vez de nomes para funcionar em qualquer idioma do Windows.
 procedure HardenDataDirAcl;
 var
   Dir, Icacls: String;
@@ -252,8 +256,29 @@ begin
   Icacls := ExpandConstant('{sys}\icacls.exe');
   if not Exec(Icacls, '"' + Dir + '" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /C /Q', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
     Log('icacls (raiz) falhou: ' + IntToStr(ResultCode));
+  // Dono da raiz = Administradores (pasta pre-criada por um usuario comum continuaria dele).
+  // Sem /T: uma junction plantada dentro da pasta levaria o icacls a alterar pastas do sistema.
+  // Donos e permissoes dos itens internos sao corrigidos pelo servico (SYSTEM) ao iniciar,
+  // que desfaz links de outras contas antes (DataDirectoryAcl.Harden).
+  if not Exec(Icacls, '"' + Dir + '" /setowner *S-1-5-32-544 /C /Q', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+    Log('icacls (dono) falhou: ' + IntToStr(ResultCode));
+end;
+
+// Pasta de instalacao: SYSTEM/Administradores com controle total, Usuarios e apps empacotados so leitura/execucao,
+// dono Administradores. Defesa em profundidade alem de Program Files (instalacoes antigas, ACL alterada).
+procedure HardenAppDirAcl;
+var
+  Dir, Icacls: String;
+  ResultCode: Integer;
+begin
+  Dir := ExpandConstant('{app}');
+  Icacls := ExpandConstant('{sys}\icacls.exe');
+  if not Exec(Icacls, '"' + Dir + '" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX *S-1-15-2-1:(OI)(CI)RX /C /Q', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+    Log('icacls (app) falhou: ' + IntToStr(ResultCode));
+  if not Exec(Icacls, '"' + Dir + '" /setowner *S-1-5-32-544 /T /C /Q', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+    Log('icacls (dono app) falhou: ' + IntToStr(ResultCode));
   if not Exec(Icacls, '"' + Dir + '\*" /reset /T /C /Q', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
-    Log('icacls (reset) falhou: ' + IntToStr(ResultCode));
+    Log('icacls (reset app) falhou: ' + IntToStr(ResultCode));
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -266,6 +291,7 @@ begin
     ForceDirectories(ProgDataDir);
     WriteInitialConfigIfMissing(ProgDataDir + '\host-config.json', HostConfigPage.Values[0]);
     HardenDataDirAcl;
+    HardenAppDirAcl;
   end
   else if CurStep = ssDone then
     SetupSucceeded := True;

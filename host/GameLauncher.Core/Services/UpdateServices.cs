@@ -322,18 +322,48 @@ public sealed partial class UpdateServices
 
         if (!File.Exists(localPath))
         {
+            // Só baixa a versão mais recente publicada: qualquer aparelho pareado (inclusive convidado) pedia
+            // versões antigas arbitrárias, que ficavam em cache no PC (rebaixamento e disco).
+            var gh = await FetchLatestGithubReleaseAsync(false);
+            var latest = gh.HasValue && gh.Value.TryGetProperty("tag_name", out var lt) ? NormalizeVersion(lt.GetString()) : null;
+            if (latest is null || CompareSemver(targetVer, latest) != 0) return null;
+
+            var baseUrl = $"https://github.com/{_config.GithubRepo}/releases/download/v{targetVer}/{fileName}";
+            // O hash publicado na release é a referência; antes o host devolvia o hash do próprio download
+            string? expected;
+            try { expected = ParseSha256Content(await _http.GetStringAsync(baseUrl + ".sha256")); }
+            catch { expected = null; }
+            if (expected is null) return null;
+
             Directory.CreateDirectory(distDir);
-            var url = $"https://github.com/{_config.GithubRepo}/releases/download/v{targetVer}/{fileName}";
-            using var resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
-            if (!resp.IsSuccessStatusCode) return null;
-            var tmp = localPath + ".tmp";
-            await using (var outStream = File.Create(tmp))
-                await resp.Content.CopyToAsync(outStream);
-            File.Move(tmp, localPath, overwrite: true);
+            var tmp = localPath + $".{Guid.NewGuid():N}.tmp";
+            try
+            {
+                using (var resp = await _http.GetAsync(baseUrl, HttpCompletionOption.ResponseHeadersRead))
+                {
+                    if (!resp.IsSuccessStatusCode) return null;
+                    await using var outStream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    await resp.Content.CopyToAsync(outStream);
+                }
+                if (!string.Equals(await ComputeFileSha256Async(tmp), expected, StringComparison.OrdinalIgnoreCase)) return null;
+                await File.WriteAllTextAsync(localPath + ".sha256", $"{expected}  {fileName}\n");
+                File.Move(tmp, localPath, overwrite: true);
+            }
+            finally
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
         }
 
         var fi = new FileInfo(localPath);
         var sha = await ComputeFileSha256Async(localPath);
+        // Cache local com .sha256 divergente (arquivo alterado no disco): não serve
+        var shaFile = localPath + ".sha256";
+        if (File.Exists(shaFile))
+        {
+            var recorded = ParseSha256Content(await File.ReadAllTextAsync(shaFile));
+            if (recorded is not null && !string.Equals(recorded, sha, StringComparison.OrdinalIgnoreCase)) return null;
+        }
         return (localPath, fileName, sha, fi.Length);
     }
 

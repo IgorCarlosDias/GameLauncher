@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Security;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using System.Windows.Forms;
@@ -115,16 +116,21 @@ namespace GameLauncher
 
         private static bool Register()
         {
-            string xmlPath = Path.Combine(Path.GetTempPath(), $"gl-autostart-{Guid.NewGuid():N}.xml");
+            // Sem elevação: o próprio executável instalado (Program Files) faz o registro elevado.
+            // Antes o XML ia para %TEMP% e o schtasks elevado o lia de lá: um processo comum da mesma conta
+            // podia trocar o arquivo nesse intervalo e criar uma tarefa elevada com outro comando.
+            if (!IsElevated()) return RunElevated(CurrentExe, "--register-autostart");
+
+            string xmlPath = Path.Combine(ProtectedTempDir(), $"gl-autostart-{Guid.NewGuid():N}.xml");
             try
             {
                 using var identity = WindowsIdentity.GetCurrent();
                 string xml = BuildTaskXml(CurrentExe, identity.Name, identity.User?.Value ?? identity.Name);
-                // schtasks /XML espera UTF-16 com BOM
-                File.WriteAllText(xmlPath, xml, Encoding.Unicode);
+                // schtasks /XML espera UTF-16 com BOM; arquivo só para SYSTEM e Administradores
+                WriteProtectedFile(xmlPath, Encoding.Unicode.GetPreamble(), Encoding.Unicode.GetBytes(xml));
 
                 string args = $"/Create /TN \"{TaskName}\" /XML \"{xmlPath}\" /F";
-                return IsElevated() ? RunHidden("schtasks.exe", args) == 0 : RunElevated("schtasks.exe", args);
+                return RunHidden("schtasks.exe", args) == 0;
             }
             catch
             {
@@ -134,6 +140,25 @@ namespace GameLauncher
             {
                 try { File.Delete(xmlPath); } catch { }
             }
+        }
+
+        /// <summary>%ProgramData%\GameLauncher\updates (só SYSTEM/Administradores após a instalação).</summary>
+        private static string ProtectedTempDir()
+        {
+            var dir = Path.Combine(GameLauncher.Core.Services.HostPaths.GetDefaultProgramDataDir(), "updates");
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+
+        private static void WriteProtectedFile(string path, byte[] preamble, byte[] content)
+        {
+            var security = new FileSecurity();
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), FileSystemRights.FullControl, AccessControlType.Allow));
+            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), FileSystemRights.FullControl, AccessControlType.Allow));
+            using var fs = new FileInfo(path).Create(FileMode.CreateNew, FileSystemRights.FullControl, FileShare.Read, 4096, FileOptions.None, security);
+            fs.Write(preamble, 0, preamble.Length);
+            fs.Write(content, 0, content.Length);
         }
 
         private static bool Unregister()

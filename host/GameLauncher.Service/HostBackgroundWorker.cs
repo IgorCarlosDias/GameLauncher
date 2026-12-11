@@ -70,7 +70,9 @@ public sealed class HostBackgroundWorker : BackgroundService
                     requiresAuth: true,
                     wol,
                     _config.ServerIp);
-            }, msg => _logger.LogInformation("{Msg}", msg));
+            }, msg => _logger.LogInformation("{Msg}", msg),
+            isAllowedSource: ip => SecurityGuard.IsAllowedClientIp(ip, _config.ServerIp,
+                new SecurityOptions(AllowedTailscaleIps: _config.AllowedTailscaleIps)));
         }
 
         bool disablePairingHeartbeat = Environment.GetEnvironmentVariable("GAMELAUNCHER_DISABLE_HEARTBEAT") == "1";

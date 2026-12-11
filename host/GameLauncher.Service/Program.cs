@@ -18,11 +18,19 @@ builder.Host.UseWindowsService(o => o.ServiceName = "GameLauncherService");
 
 // Caminhos (%ProgramData%\GameLauncher) e configuração nativa tipada (zero .env / zero pasta backend\)
 var hostPaths = new HostPaths();
-var hostConfig = new HostConfigService(hostPaths);
 
 // Dados do host (identidade, config, banco, instaladores) só para SYSTEM e Administradores.
-// Corrige também instalações antigas que davam "Usuários: Modificar" à pasta.
-_ = Task.Run(() => DataDirectoryAcl.Harden(hostPaths.DataDir, msg => Console.Error.WriteLine(msg)));
+// Roda ANTES de ler config/identidade: arquivos pré-criados por um usuário comum (dono = ele) ou links
+// plantados na pasta seriam lidos/gravados como SYSTEM se a proteção corresse em paralelo.
+DataDirectoryAcl.Harden(hostPaths.DataDir, msg => Console.Error.WriteLine(msg));
+var hostConfig = new HostConfigService(hostPaths);
+
+// Pasta de instalação gravável por contas comuns = troca do serviço/DLLs executados como SYSTEM
+if (DataDirectoryAcl.IsLocalSystem())
+{
+    foreach (var problem in DataDirectoryAcl.FindNonAdminWritableAncestors(AppContext.BaseDirectory))
+        Console.Error.WriteLine($"[Segurança] ALERTA: pasta de instalação gravável por conta sem privilégio: {problem}. Reinstale em Program Files.");
+}
 
 // Certificado TLS próprio do PC: HTTPS/WSS na rede local, com a chave pública fixada no app pelo pareamento.
 // Se falhar, o serviço segue só em HTTP (o app continua usando a porta antiga).
@@ -43,6 +51,9 @@ if (Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTING") != "1")
         // Teto absoluto; o limite real por rota (4 MB por padrão, 512 MB no envio de arquivos)
         // é aplicado pelo SecurityMiddleware a partir da metadata da rota.
         k.Limits.MaxRequestBodySize = 512L * 1024 * 1024;
+        // Teto de conexões: WebSockets ainda não autenticados seguram o socket por até 3 s
+        k.Limits.MaxConcurrentConnections = 256;
+        k.Limits.MaxConcurrentUpgradedConnections = 64;
         var bindAddresses = SecurityGuard.GetSelectiveBindAddresses(hostConfig.ServerIp);
         foreach (var addr in bindAddresses)
         {
@@ -267,6 +278,14 @@ app.MapPut("/games/{id:long}", async (long id, HttpRequest req, DatabaseService 
     var customName = GetString(body, "customName") ?? GetString(body, "custom_name") ?? game.CustomName;
     var genre = GetString(body, "genre") ?? game.Genre;
     var steamId = GetString(body, "steamId") ?? GetString(body, "steam_id") ?? game.SteamId;
+
+    // Texto livre vai para a UI do app e do PC e para a nuvem: sem controles/bidi e com tamanho limitado.
+    // steamId entra em steam://rungameid/{id}: só dígitos (sem "//args" repassados ao jogo).
+    if (customName is not null) customName = PairedDeviceNames.Sanitize(customName, 120) is { Length: > 0 } cn ? cn : null;
+    if (genre is not null) genre = PairedDeviceNames.Sanitize(genre, 60) is { Length: > 0 } gn ? gn : null;
+    steamId = string.IsNullOrWhiteSpace(steamId) ? null : steamId.Trim();
+    if (steamId is not null && !System.Text.RegularExpressions.Regex.IsMatch(steamId, @"^\d{1,10}$"))
+        return Results.BadRequest(new { success = false, message = "Steam AppID inválido (somente números)." });
     var cover = game.Cover;
     var requestedCover = GetString(body, "cover") ?? GetString(body, "coverUrl");
     if (!string.IsNullOrWhiteSpace(requestedCover))
@@ -456,14 +475,14 @@ app.MapPost("/games/{id:long}/saves/detect", async (long id, HostConfigService c
     if (!string.IsNullOrWhiteSpace(detected))
         await db.ExecuteAsync("UPDATE games SET save_path = $sp WHERE id = $id", ("$sp", detected), ("$id", id));
     return Results.Ok(new { success = !string.IsNullOrWhiteSpace(detected), savePath = detected ?? string.Empty });
-});
+}).OwnerOnly();
 
 app.MapPost("/games/{id:long}/saves/backup", async (long id, DatabaseService db, SaveBackupService saves) =>
 {
     var game = await db.GetGameByIdAsync(id);
     if (game is null) return Results.NotFound(new { success = false, message = "Jogo não encontrado." });
     return Results.Ok(await saves.BackupGameAsync(game, "manual"));
-});
+}).OwnerOnly();
 
 app.MapPost("/games/{id:long}/saves/restore", async (long id, HttpRequest req, DatabaseService db, SaveBackupService saves) =>
 {
@@ -494,7 +513,7 @@ app.MapPost("/saves/backup-all", async (DatabaseService db, SaveBackupService sa
         done++;
     }
     return Results.Ok(new { success = true, backedUp = done });
-});
+}).OwnerOnly();
 
 // ===== Tempos de Jogo =====
 app.MapGet("/times", async (DatabaseService db) =>

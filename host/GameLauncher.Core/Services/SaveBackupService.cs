@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using GameLauncher.Core.Models;
+using GameLauncher.Core.Security;
 
 namespace GameLauncher.Core.Services;
 
@@ -141,6 +142,10 @@ public sealed class SaveBackupService
         if (!Directory.Exists(validation.ResolvedPath))
             return new { success = false, message = "A pasta de save configurada não existe neste PC." };
 
+        // O serviço lê como SYSTEM: uma junction na pasta de save viraria leitura de arquivos protegidos
+        if (ReparsePointGuard.HasReparsePointInPath(validation.ResolvedPath))
+            return new { success = false, message = "A pasta de save é um atalho de pasta (junction/link) e não pode ser copiada com segurança." };
+
         var backupsDir = Path.Combine(_paths.DataDir, "save_backups");
         Directory.CreateDirectory(backupsDir);
 
@@ -152,19 +157,7 @@ public sealed class SaveBackupService
         long uncompressed = 0;
         int fileCount = 0;
 
-        using (var fs = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None))
-        using (var archive = new ZipArchive(fs, ZipArchiveMode.Create))
-        {
-            foreach (var file in Directory.EnumerateFiles(validation.ResolvedPath, "*", SearchOption.AllDirectories))
-            {
-                var rel = Path.GetRelativePath(validation.ResolvedPath, file).Replace('\\', '/');
-                if (rel.StartsWith("..", StringComparison.Ordinal)) continue;
-                var info = new FileInfo(file);
-                uncompressed += info.Length;
-                fileCount++;
-                archive.CreateEntryFromFile(file, rel, CompressionLevel.Optimal);
-            }
-        }
+        (fileCount, uncompressed) = WriteSafeZip(validation.ResolvedPath, zipPath);
 
         if (fileCount == 0)
         {
@@ -248,23 +241,60 @@ public sealed class SaveBackupService
         if (!File.Exists(rec.StoragePath))
             return new { success = false, message = "Arquivo de backup local não encontrado." };
 
+        // A restauração grava como SYSTEM: destino redirecionado por junction/link permitiria escrever em pastas do sistema
+        if (ReparsePointGuard.HasReparsePointInPath(validation.ResolvedPath))
+            return new { success = false, message = "O destino da restauração é um atalho de pasta (junction/link): restauração recusada." };
+
         // Backup de segurança antes de restaurar
         if (Directory.Exists(validation.ResolvedPath))
         {
             var safetyDir = Path.Combine(_paths.DataDir, "save_safety_backups");
             Directory.CreateDirectory(safetyDir);
             var safetyZip = Path.Combine(safetyDir, $"pre_restore_{game.Id}_{DateTime.UtcNow:yyyyMMdd_HHmmss}.zip");
-            try { ZipFile.CreateFromDirectory(validation.ResolvedPath, safetyZip); } catch { }
+            try { WriteSafeZip(validation.ResolvedPath, safetyZip); } catch { }
         }
 
-        ExtractZipSafe(rec.StoragePath, validation.ResolvedPath);
+        try
+        {
+            ExtractZipSafe(rec.StoragePath, validation.ResolvedPath);
+        }
+        catch (InvalidDataException ex)
+        {
+            return new { success = false, message = ex.Message };
+        }
         return new { success = true, message = "Save restaurado com sucesso.", restoredTo = validation.ResolvedPath };
     }
 
-    /// <summary>Extração ZIP segura com proteção estrita contra Zip-Slip (path traversal).</summary>
+    /// <summary>
+    /// Compacta a pasta sem seguir junctions/links e sem hardlinks (o serviço lê como SYSTEM).
+    /// Devolve (arquivos, bytes descompactados).
+    /// </summary>
+    public static (int FileCount, long Uncompressed) WriteSafeZip(string sourceDir, string zipPath)
+    {
+        int fileCount = 0;
+        long uncompressed = 0;
+        using var fs = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        using var archive = new ZipArchive(fs, ZipArchiveMode.Create);
+        foreach (var file in ReparsePointGuard.EnumerateRegularFiles(sourceDir))
+        {
+            var rel = Path.GetRelativePath(sourceDir, file).Replace('\\', '/');
+            if (rel.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(rel)) continue;
+            uncompressed += new FileInfo(file).Length;
+            fileCount++;
+            archive.CreateEntryFromFile(file, rel, CompressionLevel.Optimal);
+        }
+        return (fileCount, uncompressed);
+    }
+
+    /// <summary>
+    /// Extração ZIP segura: bloqueia Zip-Slip e, como grava como SYSTEM, recusa qualquer junction/link no
+    /// caminho de destino e nunca escreve através de link simbólico ou hardlink já existente.
+    /// </summary>
     public static void ExtractZipSafe(string zipPath, string destinationDir)
     {
         var destFull = Path.GetFullPath(destinationDir);
+        if (ReparsePointGuard.HasReparsePointInPath(destFull))
+            throw new InvalidDataException("Destino da restauração é um atalho de pasta (junction/link).");
         Directory.CreateDirectory(destFull);
         var destPrefix = destFull.EndsWith(Path.DirectorySeparatorChar) ? destFull : destFull + Path.DirectorySeparatorChar;
 
@@ -278,7 +308,15 @@ public sealed class SaveBackupService
 
             var parent = Path.GetDirectoryName(outPath);
             if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
-            entry.ExtractToFile(outPath, overwrite: true);
+            // Revalida logo antes de gravar: uma subpasta trocada por junction depois da primeira checagem
+            if (ReparsePointGuard.HasReparsePointInPath(outPath))
+                throw new InvalidDataException($"Caminho redirecionado por junction/link na restauração: {entry.FullName}");
+
+            // Arquivo existente com outro nome (hardlink) seria alterado fora da pasta: remove o vínculo e cria um novo
+            if (File.Exists(outPath)) File.Delete(outPath);
+            using var input = entry.Open();
+            using var output = new FileStream(outPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            input.CopyTo(output);
         }
     }
 

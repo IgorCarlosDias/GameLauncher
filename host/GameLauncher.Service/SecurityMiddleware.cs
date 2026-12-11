@@ -61,6 +61,15 @@ public sealed class SecurityMiddleware
         if (bodyLimit is { IsReadOnly: false })
             bodyLimit.MaxRequestBodySize = maxBody;
 
+        // 0. DNS rebinding: Host precisa ser IP, localhost, nome do PC ou host configurado
+        if (!SecurityGuard.IsAllowedHostHeader(ctx.Request.Host.Host, _config.TailscaleMagicDnsHost, _config.ExtraAllowedOrigins))
+        {
+            _logger.LogWarning("[Segurança] Cabeçalho Host recusado (possível DNS rebinding) de {Ip}", SecurityGuard.MaskIpForLog(remoteIp));
+            ctx.Response.StatusCode = StatusCodes.Status421MisdirectedRequest;
+            await ctx.Response.WriteAsJsonAsync(new { success = false, code = "HOST_NOT_ALLOWED", message = "Endereço de acesso não permitido." });
+            return;
+        }
+
         // 1. Filtro de Sub-rede + Tailscale ACL
         // ACL Tailscale vem da configuração persistida (com prioridade para ALLOWED_TAILSCALE_IPS)
         var perimeterOpts = new SecurityOptions(AllowedTailscaleIps: _config.AllowedTailscaleIps);
